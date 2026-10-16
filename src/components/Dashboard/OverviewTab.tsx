@@ -1,0 +1,562 @@
+import React from 'react';
+import {
+  DollarSign,
+  Scale,
+  Clock,
+  CheckCircle2,
+  AlertTriangle,
+  CreditCard,
+  Banknote,
+  ArrowRight,
+  Plus,
+  Send,
+  Boxes,
+  Sparkles,
+  ChevronRight,
+  TrendingUp,
+} from 'lucide-react';
+import {
+  LaundryOrder,
+  DashboardSummary,
+  StoreProfile,
+  OrderStatus,
+} from '../../types';
+import {
+  formatRupiah,
+  formatDateTime,
+  generateReadyWhatsAppUrl,
+  generateWhatsAppReceiptUrl,
+} from '../../utils/formatters';
+
+interface OverviewTabProps {
+  summary: DashboardSummary;
+  orders: LaundryOrder[];
+  storeProfile: StoreProfile;
+  onNavigateTab: (tab: string) => void;
+  onUpdateOrderStatus: (orderId: string, newStatus: OrderStatus) => void;
+  onSelectOrder: (order: LaundryOrder) => void;
+}
+
+export const OverviewTab: React.FC<OverviewTabProps> = ({
+  summary,
+  orders,
+  storeProfile,
+  onNavigateTab,
+  onUpdateOrderStatus,
+  onSelectOrder,
+}) => {
+  // Filter active and ready orders for pipeline
+  const activeOrders = orders.filter(o =>
+    ['received', 'washing', 'drying', 'ironing'].includes(o.status)
+  );
+  const readyOrders = orders.filter(o => o.status === 'ready');
+  const recentOrders = orders.slice(0, 6);
+
+  const getStatusBadge = (status: OrderStatus) => {
+    switch (status) {
+      case 'received':
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">Antrean</span>;
+      case 'washing':
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-cyan-100 text-cyan-800 border border-cyan-200">Sedang Cuci</span>;
+      case 'drying':
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">Pengeringan</span>;
+      case 'ironing':
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-100 text-purple-800 border border-purple-200">Sedang Disetrika</span>;
+      case 'ready':
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 animate-pulse">Siap Diambil</span>;
+      case 'completed':
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 border border-blue-200">Selesai</span>;
+      case 'canceled':
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-800 border border-rose-200">Batal</span>;
+      default:
+        return null;
+    }
+  };
+
+  const getNextStatus = (current: OrderStatus): OrderStatus | null => {
+    switch (current) {
+      case 'received': return 'washing';
+      case 'washing': return 'drying';
+      case 'drying': return 'ironing';
+      case 'ironing': return 'ready';
+      case 'ready': return 'completed';
+      default: return null;
+    }
+  };
+
+  const getNextStatusLabel = (current: OrderStatus): string => {
+    switch (current) {
+      case 'received': return 'Mulai Cuci';
+      case 'washing': return 'Ke Pengering';
+      case 'drying': return 'Mulai Setrika';
+      case 'ironing': return 'Siap Diambil';
+      case 'ready': return 'Selesai / Diambil';
+      default: return 'Lanjut';
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Welcome & Quick Action Banner */}
+      <div className="bg-gradient-to-r from-cyan-900 via-blue-900 to-indigo-950 rounded-2xl p-6 text-white shadow-lg relative overflow-hidden">
+        <div className="absolute -right-8 -bottom-8 w-60 h-60 bg-cyan-500/10 rounded-full blur-2xl" />
+        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 text-cyan-300 text-xs font-semibold uppercase tracking-wider">
+              <Sparkles size={16} />
+              <span>Dashboard Terintegrasi Washly</span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold mt-1 tracking-tight">
+              {storeProfile.storeName}
+            </h1>
+            <p className="text-cyan-100/80 text-sm mt-1 max-w-xl">
+              Pencatatan kiloan, setrika, opsi sabun, stok minuman/snack, dan pembayaran Cash/QRIS terpadu.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              onClick={() => onNavigateTab('laundry_pos')}
+              className="flex items-center gap-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold px-4 py-2.5 rounded-xl shadow-md transition-all active:scale-95 text-sm"
+            >
+              <Plus size={18} />
+              <span>Kasir Laundry Baru</span>
+            </button>
+            <button
+              onClick={() => onNavigateTab('retail_pos')}
+              className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white font-medium px-4 py-2.5 rounded-xl border border-white/20 transition-all text-sm backdrop-blur-xs"
+            >
+              <Boxes size={18} />
+              <span>Jual Retail Minuman/Sabun</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Primary KPI Metrics */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Omset Hari Ini */}
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-shadow">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Omset Hari Ini
+            </span>
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
+              <DollarSign size={20} />
+            </div>
+          </div>
+          <div className="mt-3">
+            <div className="text-2xl font-extrabold text-slate-900">
+              {formatRupiah(summary.todayRevenue)}
+            </div>
+            <div className="flex items-center gap-3 mt-2 text-xs text-slate-500">
+              <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md font-semibold">
+                <Banknote size={12} /> Cash: {formatRupiah(summary.cashRevenue)}
+              </span>
+              <span className="inline-flex items-center gap-1 text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-md font-semibold">
+                <CreditCard size={12} /> QRIS: {formatRupiah(summary.qrisRevenue)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Total Kg Dicuci */}
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-shadow">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Total Cucian Hari Ini
+            </span>
+            <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center font-bold">
+              <Scale size={20} />
+            </div>
+          </div>
+          <div className="mt-3">
+            <div className="text-2xl font-extrabold text-slate-900">
+              {summary.todayKg.toFixed(1)} <span className="text-base font-medium text-slate-500">kg</span>
+            </div>
+            <p className="text-xs text-slate-500 mt-2 flex items-center gap-1">
+              <TrendingUp size={13} className="text-cyan-600" />
+              <span>Bulan ini: <strong>{summary.monthKg.toFixed(1)} kg</strong></span>
+            </p>
+          </div>
+        </div>
+
+        {/* Pesanan Aktif / Dalam Proses */}
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-shadow">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Sedang Dikerjakan
+            </span>
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
+              <Clock size={20} />
+            </div>
+          </div>
+          <div className="mt-3">
+            <div className="text-2xl font-extrabold text-slate-900">
+              {summary.activeOrdersCount} <span className="text-base font-medium text-slate-500">pesanan</span>
+            </div>
+            <p className="text-xs text-slate-500 mt-2">
+              Dalam tahap cuci, jemur, atau setrika
+            </p>
+          </div>
+        </div>
+
+        {/* Siap Diambil / Selesai */}
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-shadow">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Siap Diambil
+            </span>
+            <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold">
+              <CheckCircle2 size={20} />
+            </div>
+          </div>
+          <div className="mt-3">
+            <div className="text-2xl font-extrabold text-slate-900">
+              {summary.readyOrdersCount} <span className="text-base font-medium text-slate-500">paket</span>
+            </div>
+            <p className="text-xs text-purple-700 font-medium mt-2 flex items-center gap-1">
+              <span>Siap dikabari via WhatsApp</span>
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Attention / Alert Bar if there are unpaid or low stock items */}
+      {(summary.unpaidOrdersCount > 0 || summary.lowStockItemsCount > 0) && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {summary.unpaidOrdersCount > 0 && (
+            <div className="flex items-center justify-between p-4 bg-amber-50/80 border border-amber-200 rounded-2xl text-amber-900">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-xl bg-amber-200/80 text-amber-800">
+                  <AlertTriangle size={20} />
+                </div>
+                <div>
+                  <div className="font-bold text-sm">
+                    {summary.unpaidOrdersCount} Pesanan Belum Lunas
+                  </div>
+                  <div className="text-xs text-amber-700">
+                    Total tagihan tertunda: <strong>{formatRupiah(summary.unpaidTotalAmount)}</strong>
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => onNavigateTab('orders')}
+                className="px-3 py-1.5 bg-amber-200 hover:bg-amber-300 text-amber-900 rounded-xl text-xs font-bold transition-colors"
+              >
+                Lihat Tagihan
+              </button>
+            </div>
+          )}
+
+          {summary.lowStockItemsCount > 0 && (
+            <div className="flex items-center justify-between p-4 bg-rose-50/80 border border-rose-200 rounded-2xl text-rose-900">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-xl bg-rose-200/80 text-rose-800">
+                  <Boxes size={20} />
+                </div>
+                <div>
+                  <div className="font-bold text-sm">
+                    {summary.lowStockItemsCount} Barang Stok Menipis
+                  </div>
+                  <div className="text-xs text-rose-700">
+                    Sabun, minuman, atau plastik butuh restock segera
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => onNavigateTab('inventory')}
+                className="px-3 py-1.5 bg-rose-200 hover:bg-rose-300 text-rose-900 rounded-xl text-xs font-bold transition-colors"
+              >
+                Restock Sekarang
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Ready Orders: Quick WhatsApp notification dispatch */}
+      {readyOrders.length > 0 && (
+        <div className="bg-emerald-50/60 border border-emerald-200 rounded-2xl p-5 shadow-2xs">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-emerald-500 text-white flex items-center justify-center font-bold">
+                <Send size={16} />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm sm:text-base">
+                  Cucian Siap Diambil ({readyOrders.length})
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Kirim notifikasi WhatsApp 1-klik ke pelanggan bahwa cucian sudah rapi dan wangi
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => onNavigateTab('orders')}
+              className="text-xs font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-1"
+            >
+              Lihat Semua <ChevronRight size={14} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {readyOrders.map((order) => {
+              const waUrl = generateReadyWhatsAppUrl(order, storeProfile);
+              return (
+                <div
+                  key={order.id}
+                  className="bg-white p-4 rounded-xl border border-emerald-200/70 shadow-2xs flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-900 text-sm">
+                        {order.customerName}
+                      </span>
+                      <span className="text-[11px] font-mono text-slate-400">
+                        {order.invoiceNo}
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-600 mt-1">
+                      {order.weightKg} kg • {order.serviceName}
+                    </div>
+                    <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-100 text-xs">
+                      <span className="font-extrabold text-slate-900">
+                        {formatRupiah(order.totalAmount)}
+                      </span>
+                      <span
+                        className={`font-semibold px-2 py-0.5 rounded-md text-[11px] ${
+                          order.paymentStatus === 'paid'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-amber-50 text-amber-700'
+                        }`}
+                      >
+                        {order.paymentStatus === 'paid' ? 'Lunas' : 'Belum Lunas'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 pt-2 flex items-center gap-2">
+                    <a
+                      href={waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2 px-3 rounded-lg flex items-center justify-center gap-1.5 transition-colors shadow-2xs"
+                    >
+                      <Send size={13} />
+                      <span>Kirim WA</span>
+                    </a>
+                    <button
+                      onClick={() => onUpdateOrderStatus(order.id, 'completed')}
+                      className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold py-2 px-3 rounded-lg transition-colors"
+                      title="Tandai sudah diambil oleh pelanggan"
+                    >
+                      Diambil
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Active Work Pipeline: In Progress Orders */}
+      <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h3 className="font-bold text-slate-900 text-base">
+              Antrean Cucian Dalam Proses ({activeOrders.length})
+            </h3>
+            <p className="text-xs text-slate-500">
+              Perbarui tahapan status cucian secara langsung dengan satu klik
+            </p>
+          </div>
+          <button
+            onClick={() => onNavigateTab('orders')}
+            className="text-xs font-bold text-cyan-700 hover:text-cyan-800 flex items-center gap-1"
+          >
+            Buka Tabel Pesanan <ChevronRight size={14} />
+          </button>
+        </div>
+
+        {activeOrders.length === 0 ? (
+          <div className="text-center py-10 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+            <CheckCircle2 size={36} className="mx-auto text-emerald-500" />
+            <h4 className="font-bold text-slate-800 mt-2 text-sm">Semua Cucian Telah Selesai!</h4>
+            <p className="text-xs text-slate-500 mt-1">Tidak ada cucian yang sedang diproses saat ini.</p>
+            <button
+              onClick={() => onNavigateTab('laundry_pos')}
+              className="mt-3 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-xl text-xs font-bold"
+            >
+              + Input Cucian Baru
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {activeOrders.map((order) => {
+              const nextStatus = getNextStatus(order.status);
+              const nextLabel = getNextStatusLabel(order.status);
+              return (
+                <div
+                  key={order.id}
+                  className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white hover:border-cyan-300 hover:shadow-sm transition-all flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-900 text-sm">
+                        {order.customerName}
+                      </span>
+                      {getStatusBadge(order.status)}
+                    </div>
+                    <div className="text-xs text-slate-600 mt-1">
+                      <span className="font-semibold">{order.weightKg} kg</span> • {order.serviceName}
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5 mt-2.5">
+                      {order.isExpress && (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800">
+                          ⚡ EXPRESS
+                        </span>
+                      )}
+                      <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-700">
+                        {order.ironOption ? 'Gosok: Ya' : 'Gosok: Tidak'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-700">
+                        {order.soapOption === 'shop_soap' ? 'Sabun Toko' : 'Sabun Sendiri'}
+                      </span>
+                    </div>
+
+                    {order.notes && (
+                      <p className="text-[11px] text-slate-500 italic mt-2 line-clamp-1">
+                        "{order.notes}"
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between">
+                    <div>
+                      <div className="text-[11px] text-slate-400">Total</div>
+                      <div className="text-xs font-extrabold text-slate-900">
+                        {formatRupiah(order.totalAmount)}
+                      </div>
+                    </div>
+
+                    {nextStatus && (
+                      <button
+                        onClick={() => onUpdateOrderStatus(order.id, nextStatus)}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold shadow-xs active:scale-95 transition-all"
+                      >
+                        <span>{nextLabel}</span>
+                        <ArrowRight size={13} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Recent Orders Overview */}
+      <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h3 className="font-bold text-slate-900 text-base">Riwayat Transaksi Terkini</h3>
+            <p className="text-xs text-slate-500">6 transaksi terakhir yang tercatat di kasir</p>
+          </div>
+          <button
+            onClick={() => onNavigateTab('orders')}
+            className="text-xs font-bold text-cyan-700 hover:text-cyan-800 flex items-center gap-1"
+          >
+            Lihat Semua Transaksi <ChevronRight size={14} />
+          </button>
+        </div>
+
+        <div className="overflow-x-auto -mx-5 px-5">
+          <table className="w-full text-left text-sm text-slate-700">
+            <thead>
+              <tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                <th className="pb-3">No. Nota</th>
+                <th className="pb-3">Pelanggan</th>
+                <th className="pb-3">Layanan</th>
+                <th className="pb-3">Berat</th>
+                <th className="pb-3">Total</th>
+                <th className="pb-3">Bayar</th>
+                <th className="pb-3">Status</th>
+                <th className="pb-3 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {recentOrders.map((order) => {
+                const waUrl = generateWhatsAppReceiptUrl(order, storeProfile);
+                return (
+                  <tr key={order.id} className="hover:bg-slate-50/70 transition-colors">
+                    <td className="py-3 font-mono text-xs font-semibold text-slate-900">
+                      {order.invoiceNo}
+                    </td>
+                    <td className="py-3">
+                      <div className="font-semibold text-slate-900 text-xs sm:text-sm">
+                        {order.customerName}
+                      </div>
+                      <div className="text-[11px] text-slate-400">{order.customerPhone}</div>
+                    </td>
+                    <td className="py-3 text-xs">
+                      {order.serviceName}
+                      {order.retailItems && order.retailItems.length > 0 && (
+                        <span className="ml-1 text-[10px] text-cyan-700 bg-cyan-50 px-1.5 py-0.5 rounded font-medium">
+                          +{order.retailItems.length} retail
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3 text-xs font-semibold">
+                      {order.weightKg} kg
+                    </td>
+                    <td className="py-3 font-bold text-slate-900 text-xs sm:text-sm">
+                      {formatRupiah(order.totalAmount)}
+                    </td>
+                    <td className="py-3">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                          order.paymentStatus === 'paid'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-amber-50 text-amber-700 border border-amber-200'
+                        }`}
+                      >
+                        {order.paymentStatus === 'paid' ? 'Lunas' : 'Belum Lunas'}
+                      </span>
+                    </td>
+                    <td className="py-3">
+                      {getStatusBadge(order.status)}
+                    </td>
+                    <td className="py-3 text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition-colors"
+                          title="Kirim Nota via WA"
+                        >
+                          <Send size={15} />
+                        </a>
+                        <button
+                          onClick={() => onSelectOrder(order)}
+                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 transition-colors"
+                          title="Lihat Detail Nota"
+                        >
+                          <ChevronRight size={16} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};

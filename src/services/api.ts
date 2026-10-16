@@ -1,0 +1,306 @@
+// Frontend API Client connecting React to the Express + PostgreSQL Backend
+// With seamless fallback to Local-First Storage if backend is unreachable
+
+import {
+  LaundryOrder,
+  InventoryItem,
+  PricingConfig,
+  StoreProfile,
+  StockMovement,
+  DashboardSummary,
+  OrderStatus,
+  PaymentStatus,
+  PaymentMethod,
+} from '../types';
+import { storage } from './storage';
+
+const API_URL_KEY = 'washly_backend_api_url';
+
+export const getBackendApiUrl = (): string => {
+  return (
+    localStorage.getItem(API_URL_KEY) ||
+    import.meta.env.VITE_API_URL ||
+    'http://localhost:5000'
+  );
+};
+
+export const setBackendApiUrl = (url: string): void => {
+  localStorage.setItem(API_URL_KEY, url.trim().replace(/\/$/, ''));
+};
+
+class ApiService {
+  private baseUrl = getBackendApiUrl();
+
+  private async request<T>(endpoint: string, options?: RequestInit): Promise<T | null> {
+    try {
+      const url = `${getBackendApiUrl()}${endpoint}`;
+      const res = await fetch(url, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(options?.headers || {}),
+        },
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP error! status: ${res.status}`);
+      }
+      return await res.json();
+    } catch (e) {
+      // Backend is offline or unreachable - log and return null for fallback
+      console.warn(`[Washly API] Backend unreachable at ${endpoint}, falling back to local storage`, e);
+      return null;
+    }
+  }
+
+  // Health check to see if backend is running
+  async checkHealth(): Promise<boolean> {
+    try {
+      const res = await fetch(`${getBackendApiUrl()}/api/health`, { method: 'GET' });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  // ORDERS
+  async getOrders(): Promise<LaundryOrder[]> {
+    const data = await this.request<any[]>('/api/orders');
+    if (data) {
+      // Map PostgreSQL snake_case to frontend camelCase
+      return data.map((o) => ({
+        id: o.id,
+        invoiceNo: o.invoice_no,
+        customerName: o.customer_name,
+        customerPhone: o.customer_phone,
+        customerAddress: o.customer_address,
+        serviceType: o.service_type,
+        serviceName: o.service_name,
+        weightKg: parseFloat(o.weight_kg),
+        unitPrice: parseFloat(o.unit_price),
+        baseAmount: parseFloat(o.base_amount),
+        isExpress: o.is_express,
+        expressFee: parseFloat(o.express_fee),
+        dropOffType: o.drop_off_type,
+        dropOffFee: parseFloat(o.drop_off_fee),
+        soapOption: o.soap_option,
+        soapFee: parseFloat(o.soap_fee),
+        perfumeOption: o.perfume_option,
+        perfumeFee: parseFloat(o.perfume_fee),
+        ironOption: o.iron_option,
+        retailItems: o.retail_items || [],
+        retailTotal: parseFloat(o.retail_total),
+        subtotal: parseFloat(o.subtotal),
+        discount: parseFloat(o.discount),
+        totalAmount: parseFloat(o.total_amount),
+        paymentMethod: o.payment_method,
+        paymentStatus: o.payment_status,
+        amountPaid: parseFloat(o.amount_paid),
+        change: parseFloat(o.change),
+        status: o.status,
+        notes: o.notes,
+        createdAt: o.created_at,
+        estimatedCompletionAt: o.estimated_completion_at,
+        completedAt: o.completed_at,
+      }));
+    }
+    return storage.getOrders();
+  }
+
+  async createOrder(order: Omit<LaundryOrder, 'id' | 'invoiceNo' | 'createdAt'>): Promise<LaundryOrder> {
+    const data = await this.request<any>('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify(order),
+    });
+    if (data) {
+      // Sync local storage as backup cache
+      const formatted: LaundryOrder = {
+        ...order,
+        id: data.id,
+        invoiceNo: data.invoice_no,
+        createdAt: data.created_at,
+      };
+      return formatted;
+    }
+    return storage.createOrder(order);
+  }
+
+  async updateOrderStatus(orderId: string, status: OrderStatus): Promise<void> {
+    const data = await this.request(`/api/orders/${orderId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+    if (!data) {
+      storage.updateOrderStatus(orderId, status);
+    }
+  }
+
+  async updateOrderPayment(
+    orderId: string,
+    paymentStatus: PaymentStatus,
+    amountPaid: number,
+    paymentMethod: PaymentMethod
+  ): Promise<void> {
+    const data = await this.request(`/api/orders/${orderId}/payment`, {
+      method: 'PATCH',
+      body: JSON.stringify({ paymentStatus, amountPaid, paymentMethod }),
+    });
+    if (!data) {
+      storage.updateOrderPayment(orderId, paymentStatus, amountPaid, paymentMethod);
+    }
+  }
+
+  async deleteOrder(orderId: string): Promise<void> {
+    const data = await this.request(`/api/orders/${orderId}`, {
+      method: 'DELETE',
+    });
+    if (!data) {
+      storage.deleteOrder(orderId);
+    }
+  }
+
+  // INVENTORY
+  async getInventory(): Promise<InventoryItem[]> {
+    const data = await this.request<any[]>('/api/inventory');
+    if (data) {
+      return data.map((i) => ({
+        id: i.id,
+        name: i.name,
+        category: i.category,
+        sku: i.sku,
+        costPrice: parseFloat(i.cost_price),
+        sellingPrice: parseFloat(i.selling_price),
+        stockQuantity: parseFloat(i.stock_quantity),
+        unit: i.unit,
+        minStockAlert: parseFloat(i.min_stock_alert),
+        autoDeductOnWashKg: parseFloat(i.auto_deduct_on_wash_kg) || 0,
+        notes: i.notes,
+        updatedAt: i.updated_at,
+      }));
+    }
+    return storage.getInventory();
+  }
+
+  async addInventoryItem(item: Omit<InventoryItem, 'id' | 'updatedAt'>): Promise<void> {
+    const data = await this.request('/api/inventory', {
+      method: 'POST',
+      body: JSON.stringify(item),
+    });
+    if (!data) {
+      storage.addInventoryItem(item);
+    }
+  }
+
+  async adjustStock(
+    itemId: string,
+    delta: number,
+    type: 'in' | 'out_sale' | 'out_wash' | 'adjustment',
+    notes: string
+  ): Promise<void> {
+    const data = await this.request(`/api/inventory/${itemId}/adjust`, {
+      method: 'POST',
+      body: JSON.stringify({ delta, type, notes }),
+    });
+    if (!data) {
+      storage.adjustStock(itemId, delta, type, notes);
+    }
+  }
+
+  async deleteInventoryItem(itemId: string): Promise<void> {
+    const data = await this.request(`/api/inventory/${itemId}`, {
+      method: 'DELETE',
+    });
+    if (!data) {
+      storage.deleteInventoryItem(itemId);
+    }
+  }
+
+  async getStockMovements(): Promise<StockMovement[]> {
+    const data = await this.request<any[]>('/api/inventory/movements');
+    if (data) {
+      return data.map((m) => ({
+        id: m.id,
+        itemId: m.item_id,
+        itemName: m.item_name,
+        type: m.type,
+        quantity: parseFloat(m.quantity),
+        remainingStock: parseFloat(m.remaining_stock),
+        costOrPrice: parseFloat(m.cost_or_price),
+        notes: m.notes,
+        createdAt: m.created_at,
+        orderId: m.order_id,
+      }));
+    }
+    return storage.getStockMovements();
+  }
+
+  // PRICING CONFIG
+  async getPricingConfig(): Promise<PricingConfig> {
+    const data = await this.request<any>('/api/pricing');
+    if (data) {
+      return {
+        wash_iron_per_kg: parseFloat(data.wash_iron_per_kg),
+        wash_dry_per_kg: parseFloat(data.wash_dry_per_kg),
+        wash_wet_per_kg: parseFloat(data.wash_wet_per_kg),
+        iron_only_per_kg: parseFloat(data.iron_only_per_kg),
+        bedcover_small: parseFloat(data.bedcover_small),
+        bedcover_large: parseFloat(data.bedcover_large),
+        blanket: parseFloat(data.blanket),
+        express_surcharge_per_kg: parseFloat(data.express_surcharge_per_kg),
+        shop_soap_fee_per_kg: parseFloat(data.shop_soap_fee_per_kg),
+        perfume_extra_fee_per_kg: parseFloat(data.perfume_extra_fee_per_kg),
+        pickup_delivery_fee: parseFloat(data.pickup_delivery_fee),
+        min_weight_kg: parseFloat(data.min_weight_kg),
+      };
+    }
+    return storage.getPricingConfig();
+  }
+
+  async savePricingConfig(config: PricingConfig): Promise<void> {
+    const data = await this.request('/api/pricing', {
+      method: 'PUT',
+      body: JSON.stringify(config),
+    });
+    if (!data) {
+      storage.savePricingConfig(config);
+    }
+  }
+
+  // STORE PROFILE
+  async getStoreProfile(): Promise<StoreProfile> {
+    const data = await this.request<any>('/api/store');
+    if (data) {
+      return {
+        storeName: data.store_name,
+        tagline: data.tagline,
+        address: data.address,
+        phone: data.phone,
+        ownerName: data.owner_name,
+        qrisImageUrl: data.qris_image_url,
+        bankAccountInfo: data.bank_account_info,
+        receiptFooterMessage: data.receipt_footer_message,
+      };
+    }
+    return storage.getStoreProfile();
+  }
+
+  async saveStoreProfile(profile: StoreProfile): Promise<void> {
+    const data = await this.request('/api/store', {
+      method: 'PUT',
+      body: JSON.stringify(profile),
+    });
+    if (!data) {
+      storage.saveStoreProfile(profile);
+    }
+  }
+
+  // DASHBOARD SUMMARY
+  async getDashboardSummary(): Promise<DashboardSummary> {
+    const data = await this.request<DashboardSummary>('/api/store/summary');
+    if (data) {
+      return data;
+    }
+    return storage.getDashboardSummary();
+  }
+}
+
+export const api = new ApiService();

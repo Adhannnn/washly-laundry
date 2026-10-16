@@ -1,0 +1,681 @@
+import React, { useState } from 'react';
+import {
+  Boxes,
+  Plus,
+  ArrowDownLeft,
+  ArrowUpRight,
+  AlertTriangle,
+  Search,
+  Filter,
+  Package,
+  Trash2,
+  Edit2,
+  RefreshCw,
+  History,
+  Check,
+  X,
+} from 'lucide-react';
+import {
+  InventoryItem,
+  StockMovement,
+  ProductCategory,
+} from '../../types';
+import { formatRupiah, formatDateTime } from '../../utils/formatters';
+
+interface InventoryTabProps {
+  inventory: InventoryItem[];
+  movements: StockMovement[];
+  onAddItem: (item: Omit<InventoryItem, 'id' | 'updatedAt'>) => void;
+  onAdjustStock: (
+    itemId: string,
+    delta: number,
+    type: 'in' | 'out_sale' | 'out_wash' | 'adjustment',
+    notes: string
+  ) => void;
+  onDeleteItem: (itemId: string) => void;
+}
+
+export const InventoryTab: React.FC<InventoryTabProps> = ({
+  inventory,
+  movements,
+  onAddItem,
+  onAdjustStock,
+  onDeleteItem,
+}) => {
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [activeSubTab, setActiveSubTab] = useState<'items' | 'movements'>('items');
+
+  // Add Item Modal State
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [category, setCategory] = useState<ProductCategory>('soap');
+  const [sku, setSku] = useState('');
+  const [costPrice, setCostPrice] = useState<number>(0);
+  const [sellingPrice, setSellingPrice] = useState<number>(0);
+  const [stockQuantity, setStockQuantity] = useState<number>(10);
+  const [unit, setUnit] = useState('liter');
+  const [minStockAlert, setMinStockAlert] = useState<number>(5);
+  const [autoDeductOnWashKg, setAutoDeductOnWashKg] = useState<number>(0);
+  const [notes, setNotes] = useState('');
+
+  // Restock / Quick Adjust Modal State
+  const [adjustItem, setAdjustItem] = useState<InventoryItem | null>(null);
+  const [adjustQty, setAdjustQty] = useState<number>(10);
+  const [adjustType, setAdjustType] = useState<'in' | 'adjustment'>('in');
+  const [adjustNotes, setAdjustNotes] = useState('Restock kulakan barang');
+
+  const filteredItems = inventory.filter((item) => {
+    const matchCategory = selectedCategory === 'all' || item.category === selectedCategory;
+    const matchSearch =
+      item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      item.sku.toLowerCase().includes(searchQuery.toLowerCase());
+    return matchCategory && matchSearch;
+  });
+
+  const lowStockItems = inventory.filter(i => i.stockQuantity <= i.minStockAlert);
+  const totalStockValuation = inventory.reduce(
+    (acc, curr) => acc + curr.costPrice * curr.stockQuantity,
+    0
+  );
+
+  const handleOpenAddItem = () => {
+    setName('');
+    setCategory('soap');
+    setSku('PRD-' + Math.floor(100 + Math.random() * 900));
+    setCostPrice(0);
+    setSellingPrice(0);
+    setStockQuantity(10);
+    setUnit('pcs');
+    setMinStockAlert(3);
+    setAutoDeductOnWashKg(0);
+    setNotes('');
+    setIsAddModalOpen(true);
+  };
+
+  const handleSaveNewItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+
+    onAddItem({
+      name: name.trim(),
+      category,
+      sku: sku.trim() || 'SKU-' + Date.now().toString().slice(-4),
+      costPrice,
+      sellingPrice,
+      stockQuantity,
+      unit: unit.trim() || 'pcs',
+      minStockAlert,
+      autoDeductOnWashKg: autoDeductOnWashKg > 0 ? autoDeductOnWashKg : undefined,
+      notes: notes.trim() || undefined,
+    });
+
+    setIsAddModalOpen(false);
+  };
+
+  const handleConfirmAdjust = () => {
+    if (!adjustItem || adjustQty <= 0) return;
+    const delta = adjustType === 'in' ? adjustQty : -adjustQty;
+    onAdjustStock(adjustItem.id, delta, adjustType, adjustNotes);
+    setAdjustItem(null);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
+        <div>
+          <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+            <Boxes className="text-cyan-600" />
+            <span>Manajemen Stok & Inventaris</span>
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            Pencatatan persediaan sabun cuci, pewangi, minuman dingin, snack, dan plastik packing
+          </p>
+        </div>
+
+        <button
+          onClick={handleOpenAddItem}
+          className="flex items-center gap-2 bg-cyan-600 hover:bg-cyan-700 text-white font-bold px-4 py-2.5 rounded-xl shadow-xs text-xs sm:text-sm active:scale-95 transition-all self-start sm:self-auto"
+        >
+          <Plus size={18} />
+          <span>+ Tambah Barang Baru</span>
+        </button>
+      </div>
+
+      {/* KPI Cards for Inventory */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {/* Total Barang */}
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-500 uppercase tracking-wider">
+            <span>Total Item Terdaftar</span>
+            <Package size={18} className="text-cyan-600" />
+          </div>
+          <div className="text-2xl font-extrabold text-slate-900 mt-2">
+            {inventory.length} <span className="text-sm font-normal text-slate-500">produk</span>
+          </div>
+        </div>
+
+        {/* Nilai Aset Stok */}
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-500 uppercase tracking-wider">
+            <span>Estimasi Nilai Modal Stok</span>
+            <Boxes size={18} className="text-emerald-600" />
+          </div>
+          <div className="text-2xl font-extrabold text-slate-900 mt-2">
+            {formatRupiah(totalStockValuation)}
+          </div>
+        </div>
+
+        {/* Peringatan Stok Menipis */}
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-500 uppercase tracking-wider">
+            <span>Peringatan Stok Menipis</span>
+            <AlertTriangle size={18} className="text-amber-500" />
+          </div>
+          <div className="text-2xl font-extrabold text-slate-900 mt-2">
+            <span className={lowStockItems.length > 0 ? 'text-amber-600' : 'text-slate-900'}>
+              {lowStockItems.length}
+            </span>{' '}
+            <span className="text-sm font-normal text-slate-500">butuh restock</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Tab Switcher: Daftar Stok Barang vs Riwayat Mutasi */}
+      <div className="flex items-center gap-2 border-b border-slate-200">
+        <button
+          onClick={() => setActiveSubTab('items')}
+          className={`pb-3 px-3 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+            activeSubTab === 'items'
+              ? 'border-cyan-600 text-cyan-800'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Boxes size={16} />
+          <span>Daftar Stok Produk ({inventory.length})</span>
+        </button>
+        <button
+          onClick={() => setActiveSubTab('movements')}
+          className={`pb-3 px-3 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+            activeSubTab === 'movements'
+              ? 'border-cyan-600 text-cyan-800'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <History size={16} />
+          <span>Riwayat Mutasi Stok Keluar-Masuk</span>
+        </button>
+      </div>
+
+      {activeSubTab === 'items' && (
+        <div className="space-y-4">
+          {/* Filters & Search */}
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row gap-3 items-center justify-between">
+            <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
+              {[
+                { id: 'all', label: 'Semua Kategori' },
+                { id: 'soap', label: '🫧 Sabun & Pewangi' },
+                { id: 'beverage', label: '🥤 Minuman' },
+                { id: 'snack', label: '🍪 Snack' },
+                { id: 'supplies', label: '📦 Plastik / Supplies' },
+              ].map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => setSelectedCategory(c.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
+                    selectedCategory === c.id
+                      ? 'bg-cyan-600 text-white shadow-2xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-full sm:w-64">
+              <Search size={15} className="absolute left-3 top-2.5 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Cari nama atau kode barang..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-9 pr-3.5 py-1.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-cyan-500/20"
+              />
+            </div>
+          </div>
+
+          {/* Table */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm text-slate-700">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                    <th className="py-3 px-4">Nama Produk & SKU</th>
+                    <th className="py-3 px-4">Kategori</th>
+                    <th className="py-3 px-4">Harga Beli / Modal</th>
+                    <th className="py-3 px-4">Harga Jual</th>
+                    <th className="py-3 px-4">Sisa Stok</th>
+                    <th className="py-3 px-4">Status Stok</th>
+                    <th className="py-3 px-4 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredItems.map((item) => {
+                    const isLow = item.stockQuantity <= item.minStockAlert;
+                    return (
+                      <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-3.5 px-4">
+                          <div className="font-bold text-slate-900 text-xs sm:text-sm">
+                            {item.name}
+                          </div>
+                          <div className="text-[11px] text-slate-400 font-mono mt-0.5">
+                            SKU: {item.sku}
+                            {item.autoDeductOnWashKg ? ` • -${item.autoDeductOnWashKg}${item.unit}/kg cuci` : ''}
+                          </div>
+                        </td>
+
+                        <td className="py-3.5 px-4 text-xs">
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 uppercase">
+                            {item.category}
+                          </span>
+                        </td>
+
+                        <td className="py-3.5 px-4 text-xs font-semibold text-slate-600">
+                          {formatRupiah(item.costPrice)}
+                        </td>
+
+                        <td className="py-3.5 px-4 text-xs font-bold text-slate-900">
+                          {item.sellingPrice > 0 ? formatRupiah(item.sellingPrice) : 'Hanya Pakai'}
+                        </td>
+
+                        <td className="py-3.5 px-4">
+                          <div className="text-sm font-black text-slate-900">
+                            {item.stockQuantity}{' '}
+                            <span className="text-xs font-medium text-slate-500">
+                              {item.unit}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            Min alert: {item.minStockAlert} {item.unit}
+                          </div>
+                        </td>
+
+                        <td className="py-3.5 px-4">
+                          {isLow ? (
+                            <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 flex items-center gap-1 w-fit animate-pulse">
+                              <AlertTriangle size={12} />
+                              <span>Stok Menipis</span>
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 flex items-center gap-1 w-fit">
+                              <Check size={12} />
+                              <span>Aman</span>
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-4 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {/* Restock Button */}
+                            <button
+                              onClick={() => {
+                                setAdjustItem(item);
+                                setAdjustType('in');
+                                setAdjustQty(10);
+                                setAdjustNotes('Restock kulakan barang');
+                              }}
+                              className="px-2.5 py-1.5 rounded-xl bg-cyan-50 hover:bg-cyan-100 text-cyan-800 text-xs font-bold transition-colors flex items-center gap-1"
+                            >
+                              <Plus size={13} />
+                              <span>Restock</span>
+                            </button>
+
+                            {/* Delete Button */}
+                            <button
+                              onClick={() => {
+                                if (confirm(`Hapus barang ${item.name}?`)) {
+                                  onDeleteItem(item.id);
+                                }
+                              }}
+                              className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors"
+                              title="Hapus barang"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {filteredItems.length === 0 && (
+              <div className="text-center py-10 text-slate-400 text-sm">
+                Belum ada produk dalam kategori ini.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SUBTAB 2: Stock Movements History */}
+      {activeSubTab === 'movements' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+          <div className="p-4 border-b border-slate-200 flex items-center justify-between">
+            <div>
+              <h3 className="font-bold text-slate-900 text-sm">Riwayat Mutasi Persediaan</h3>
+              <p className="text-xs text-slate-500">
+                Log audit setiap penambahan stok, pemakaian laundry, dan penjualan retail kasir
+              </p>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm text-slate-700">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                  <th className="py-3 px-4">Waktu</th>
+                  <th className="py-3 px-4">Barang</th>
+                  <th className="py-3 px-4">Tipe Mutasi</th>
+                  <th className="py-3 px-4">Jumlah</th>
+                  <th className="py-3 px-4">Sisa Stok</th>
+                  <th className="py-3 px-4">Keterangan</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {movements.map((mov) => {
+                  const isPositive = mov.type === 'in';
+                  return (
+                    <tr key={mov.id} className="hover:bg-slate-50/70 transition-colors text-xs">
+                      <td className="py-3 px-4 text-slate-500">
+                        {formatDateTime(mov.createdAt)}
+                      </td>
+                      <td className="py-3 px-4 font-bold text-slate-900">
+                        {mov.itemName}
+                      </td>
+                      <td className="py-3 px-4">
+                        {mov.type === 'in' && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                            Stok Masuk (Kulakan)
+                          </span>
+                        )}
+                        {mov.type === 'out_sale' && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
+                            Penjualan Retail Kasir
+                          </span>
+                        )}
+                        {mov.type === 'out_wash' && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800">
+                            Pemakaian Cuci Laundry
+                          </span>
+                        )}
+                        {mov.type === 'adjustment' && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                            Koreksi Opname
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 font-bold">
+                        <span className={isPositive ? 'text-emerald-700' : 'text-slate-800'}>
+                          {isPositive ? `+${mov.quantity}` : `-${mov.quantity}`}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 font-semibold text-slate-700">
+                        {mov.remainingStock}
+                      </td>
+                      <td className="py-3 px-4 text-slate-500">
+                        {mov.notes}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 1: Tambah Barang Baru */}
+      {isAddModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <h3 className="text-lg font-bold text-slate-900">
+                Tambah Barang / Produk Baru
+              </h3>
+              <button
+                onClick={() => setIsAddModalOpen(false)}
+                className="p-1 rounded-full text-slate-400 hover:bg-slate-100"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveNewItem} className="space-y-3.5 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Nama Produk <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Contoh: Sabun Cair Rinso Matic 1L / Teh Botol"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold focus:ring-2 focus:ring-cyan-500/20"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Kategori</label>
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value as ProductCategory)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"
+                  >
+                    <option value="soap">🫧 Sabun & Pewangi</option>
+                    <option value="beverage">🥤 Minuman Dingin</option>
+                    <option value="snack">🍪 Snack & Makanan</option>
+                    <option value="supplies">📦 Plastik & Supplies Toko</option>
+                    <option value="other">Lainnya</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Satuan Unit</label>
+                  <input
+                    type="text"
+                    placeholder="liter / botol / pcs / sachet"
+                    value={unit}
+                    onChange={(e) => setUnit(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Harga Beli / Modal (Rp)</label>
+                  <input
+                    type="number"
+                    value={costPrice || ''}
+                    onChange={(e) => setCostPrice(parseFloat(e.target.value) || 0)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Harga Jual Pelanggan (Rp)</label>
+                  <input
+                    type="number"
+                    placeholder="0 jika tidak dijual eceran"
+                    value={sellingPrice || ''}
+                    onChange={(e) => setSellingPrice(parseFloat(e.target.value) || 0)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-cyan-800"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Stok Awal</label>
+                  <input
+                    type="number"
+                    value={stockQuantity}
+                    onChange={(e) => setStockQuantity(parseFloat(e.target.value) || 0)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Batas Peringatan Stok Tipis</label>
+                  <input
+                    type="number"
+                    value={minStockAlert}
+                    onChange={(e) => setMinStockAlert(parseFloat(e.target.value) || 0)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
+                  />
+                </div>
+              </div>
+
+              {category === 'soap' && (
+                <div className="p-3 bg-cyan-50/70 border border-cyan-200 rounded-xl">
+                  <label className="block font-bold text-cyan-950 mb-0.5">
+                    Auto-Potong Stok Saat Cuci Laundry (Liter / Unit per 1 kg)
+                  </label>
+                  <p className="text-[10px] text-cyan-800 mb-1.5">
+                    Jika diisi 0.05, maka setiap ada cucian 10 kg dengan sabun toko, stok otomatis berkurang 0.5 liter.
+                  </p>
+                  <input
+                    type="number"
+                    step="0.01"
+                    placeholder="0.05"
+                    value={autoDeductOnWashKg || ''}
+                    onChange={(e) => setAutoDeductOnWashKg(parseFloat(e.target.value) || 0)}
+                    className="w-full px-3 py-1.5 rounded-lg border border-cyan-300 text-xs font-bold bg-white"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Catatan</label>
+                <input
+                  type="text"
+                  placeholder="Lokasi simpan di lemari belakang kasir"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+
+              <div className="pt-3 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAddModalOpen(false)}
+                  className="flex-1 py-2.5 rounded-xl border border-slate-300 font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold shadow-md"
+                >
+                  Simpan Barang
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 2: Quick Restock / Adjust */}
+      {adjustItem && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+            <h3 className="text-lg font-bold text-slate-900">
+              Restock / Penyesuaian Stok
+            </h3>
+            <p className="text-xs text-slate-500">
+              Produk: <strong>{adjustItem.name}</strong> (Sisa saat ini: {adjustItem.stockQuantity} {adjustItem.unit})
+            </p>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Jenis Mutasi:</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAdjustType('in')}
+                    className={`py-2 rounded-xl font-bold border ${
+                      adjustType === 'in'
+                        ? 'bg-cyan-600 text-white border-cyan-600'
+                        : 'bg-white text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    + Stok Masuk (Restock)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAdjustType('adjustment')}
+                    className={`py-2 rounded-xl font-bold border ${
+                      adjustType === 'adjustment'
+                        ? 'bg-rose-600 text-white border-rose-600'
+                        : 'bg-white text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    - Koreksi / Rusak
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Jumlah ({adjustItem.unit}):
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={adjustQty}
+                  onChange={(e) => setAdjustQty(parseFloat(e.target.value) || 0)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-base font-extrabold text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Keterangan / Alasan:</label>
+                <input
+                  type="text"
+                  value={adjustNotes}
+                  onChange={(e) => setAdjustNotes(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="pt-2 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAdjustItem(null)}
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-100"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmAdjust}
+                className="flex-1 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold shadow-md"
+              >
+                Simpan Perubahan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
