@@ -40,5 +40,14 @@ services:
       postgres:
         condition: service_healthy
 
+  # 3. Cloudflare Tunnel (100% Free - Otomatis Online ke Internet)
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: washly-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://washly-backend:5000
+    depends_on:
+      - washly-backend
+
 volumes:
   pgdata:

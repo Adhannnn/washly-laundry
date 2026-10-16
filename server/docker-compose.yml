@@ -1,6 +1,7 @@
 version: '3.8'
 
 services:
+  # 1. Database PostgreSQL
   postgres:
     image: postgres:16-alpine
     container_name: washly-postgres
@@ -19,6 +20,7 @@ services:
       timeout: 5s
       retries: 5
 
+  # 2. Backend Express API
   washly-backend:
     build: .
     container_name: washly-backend
@@ -35,6 +37,15 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
+  # 3. Cloudflare Tunnel (100% Free - Otomatis Online ke Internet)
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: washly-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://washly-backend:5000
+    depends_on:
+      - washly-backend
 
 volumes:
   pgdata:
