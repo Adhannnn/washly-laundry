@@ -70,15 +70,21 @@ Aplikasi ini dapat di-host secara gratis selamanya dengan uptime 99.99%.
 
 Jika Anda memiliki laptop yang selalu aktif via SSH dengan PostgreSQL yang sudah berjalan:
 
-### 1. Jalankan Backend Express di Laptop
+### 1. Jalankan Backend Express di Laptop via Docker
+
+**Opsi Docker (Paling Praktis):**
 ```bash
-# Masuk ke folder server
+# Jalankan container di background
+docker compose up -d
+
+# Cek logs
+docker compose logs -f
+```
+
+*Atau tanpa Docker (langsung Node.js):*
+```bash
 cd server
-
-# Install dependensi (hanya pertama kali)
 npm install
-
-# Jalankan backend
 npm start
 ```
 *Backend akan otomatis mendeteksi database PostgreSQL Anda dan membuat seluruh tabel yang dibutuhkan.*

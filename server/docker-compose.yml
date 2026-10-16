@@ -1,0 +1,18 @@
+version: '3.8'
+
+services:
+  washly-backend:
+    build: .
+    container_name: washly-backend
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    environment:
+      - PORT=5000
+      - PGHOST=${PGHOST:-host.docker.internal}
+      - PGPORT=${PGPORT:-5432}
+      - PGUSER=${PGUSER:-postgres}
+      - PGPASSWORD=${PGPASSWORD:-postgres}
+      - PGDATABASE=${PGDATABASE:-washly_db}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
