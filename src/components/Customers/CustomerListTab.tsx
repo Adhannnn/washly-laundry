@@ -40,8 +40,10 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
     const map = new Map<string, CustomerSummary>();
 
     orders.forEach((order) => {
-      // Use phone as primary identifier, fallback to name
-      const key = order.customerPhone?.trim() || order.customerName?.trim().toLowerCase();
+      // Normalize phone: strip non-digits and normalize leading 0 to 62
+      const digits = order.customerPhone?.replace(/\D/g, '') || '';
+      const normalizedPhone = digits.startsWith('0') ? '62' + digits.slice(1) : digits;
+      const key = normalizedPhone || order.customerName?.trim().toLowerCase();
       if (!key) return;
 
       const existing = map.get(key);
@@ -369,12 +371,13 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredCustomers.map((cust, idx) => {
+          {filteredCustomers.map((cust) => {
             const initials = getCustomerInitials(cust.name);
+            const stableKey = cust.phone && cust.phone !== '-' ? cust.phone : cust.name;
 
             return (
               <div
-                key={idx}
+                key={stableKey}
                 className="bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md hover:border-cyan-300 transition-all p-5 flex flex-col justify-between"
               >
                 <div>
