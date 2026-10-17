@@ -21,7 +21,14 @@ function verifyPassword(password, storedHash) {
 }
 
 // Lightweight JWT-compatible token generation & verification using native HMAC-SHA256
-const JWT_SECRET = process.env.JWT_SECRET;
+const JWT_SECRET =
+  process.env.JWT_SECRET ||
+  (() => {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('FATAL: JWT_SECRET environment variable must be set in production!');
+    }
+    return crypto.randomBytes(32).toString('hex');
+  })();
 
 function generateToken(payload) {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');

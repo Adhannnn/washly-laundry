@@ -39,41 +39,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     setErrorMessage(null);
 
     try {
-      // 1. Try online login to PostgreSQL backend
       const res = await api.login(username.trim(), password);
       storage.saveUserSession(res.user, rememberMe);
       onLoginSuccess(res.user);
     } catch (err: any) {
-      console.warn('Backend login failed, checking offline demo credentials:', err.message);
-
-      // 2. Offline Fallback Credentials (allows POS to operate even if internet/backend drops)
-      const cleanU = username.trim().toLowerCase();
-      if (cleanU === 'admin' && password === 'washly123') {
-        const fallbackSession: UserSession = {
-          id: 'usr-admin-offline',
-          username: 'admin',
-          name: 'Owner Washly (Offline)',
-          role: 'owner',
-          token: 'offline-owner-token',
-        };
-        storage.saveUserSession(fallbackSession, rememberMe);
-        onLoginSuccess(fallbackSession);
-        return;
-      }
-
-      if (cleanU === 'kasir' && password === 'kasir123') {
-        const fallbackSession: UserSession = {
-          id: 'usr-kasir-offline',
-          username: 'kasir',
-          name: 'Kasir Outlet (Offline)',
-          role: 'cashier',
-          token: 'offline-cashier-token',
-        };
-        storage.saveUserSession(fallbackSession, rememberMe);
-        onLoginSuccess(fallbackSession);
-        return;
-      }
-
       setErrorMessage(
         err.message || 'Username atau password salah. Periksa kembali data login Anda.'
       );

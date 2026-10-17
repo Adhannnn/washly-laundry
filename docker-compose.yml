@@ -36,6 +36,7 @@ services:
       - PGUSER=postgres
       - PGPASSWORD=postgrespassword
       - PGDATABASE=washly_db
+      - JWT_SECRET=${JWT_SECRET:-washly_production_jwt_secret_token_secure_key_2026}
     depends_on:
       postgres:
         condition: service_healthy
