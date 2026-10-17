@@ -7,6 +7,7 @@ const ordersRouter = require('./routes/orders');
 const inventoryRouter = require('./routes/inventory');
 const pricingRouter = require('./routes/pricing');
 const storeRouter = require('./routes/store');
+const authRouter = require('./routes/auth');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -16,6 +17,7 @@ app.use(cors());
 app.use(express.json());
 
 // Routes
+app.use('/api/auth', authRouter);
 app.use('/api/orders', ordersRouter);
 app.use('/api/inventory', inventoryRouter);
 app.use('/api/pricing', pricingRouter);

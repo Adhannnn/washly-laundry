@@ -8,8 +8,11 @@ import {
   CheckCircle2,
   Clock,
   Store,
+  LogOut,
+  Crown,
+  User as UserIcon,
 } from 'lucide-react';
-import { StoreProfile, DashboardSummary } from '../types';
+import { StoreProfile, DashboardSummary, UserSession } from '../types';
 
 interface NavbarProps {
   storeProfile: StoreProfile;
@@ -19,6 +22,8 @@ interface NavbarProps {
   onOpenQuickPOS: () => void;
   isMobileMenuOpen: boolean;
   setIsMobileMenuOpen: (open: boolean) => void;
+  currentUser?: UserSession | null;
+  onLogout?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -28,6 +33,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenQuickPOS,
   isMobileMenuOpen,
   setIsMobileMenuOpen,
+  currentUser,
+  onLogout,
 }) => {
   const [currentTime, setCurrentTime] = useState<string>('');
 
@@ -64,7 +71,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
 
             <div
-              onClick={() => setActiveTab('dashboard')}
+              onClick={() => setActiveTab(currentUser?.role === 'cashier' ? 'laundry_pos' : 'dashboard')}
               className="flex items-center gap-3 cursor-pointer group"
             >
               <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-cyan-600 to-blue-600 flex items-center justify-center text-white shadow-md shadow-cyan-500/20 group-hover:scale-105 transition-transform">
@@ -87,7 +94,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Right: Realtime status, Alerts, and Quick Cashier Action */}
-          <div className="flex items-center gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3">
             {/* Clock display */}
             <div className="hidden lg:flex items-center gap-1.5 text-xs font-medium text-slate-500 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200">
               <Clock size={14} className="text-cyan-600" />
@@ -131,6 +138,48 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span className="hidden xs:inline font-semibold">+ Transaksi Baru</span>
               <span className="xs:hidden font-semibold">+ POS</span>
             </button>
+
+            {/* User Profile & Logout */}
+            {currentUser && (
+              <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
+                <div className="hidden sm:flex flex-col items-end text-right">
+                  <span className="text-xs font-bold text-slate-800 leading-tight">
+                    {currentUser.name}
+                  </span>
+                  <span
+                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full inline-flex items-center gap-1 mt-0.5 ${
+                      currentUser.role === 'owner'
+                        ? 'bg-purple-100 text-purple-700'
+                        : 'bg-cyan-100 text-cyan-700'
+                    }`}
+                  >
+                    {currentUser.role === 'owner' ? (
+                      <>
+                        <Crown className="w-3 h-3" /> Owner
+                      </>
+                    ) : (
+                      <>
+                        <UserIcon className="w-3 h-3" /> Kasir
+                      </>
+                    )}
+                  </span>
+                </div>
+
+                {onLogout && (
+                  <button
+                    onClick={() => {
+                      if (window.confirm('Apakah Anda yakin ingin keluar dari akun?')) {
+                        onLogout();
+                      }
+                    }}
+                    className="p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 border border-transparent hover:border-red-200 transition-colors"
+                    title="Keluar / Logout"
+                  >
+                    <LogOut size={16} />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>

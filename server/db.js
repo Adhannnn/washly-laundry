@@ -119,6 +119,16 @@ async function initDb() {
         estimated_completion_at TIMESTAMP WITH TIME ZONE,
         completed_at TIMESTAMP WITH TIME ZONE
       );
+
+      -- 6. Users & Authentication Table
+      CREATE TABLE IF NOT EXISTS users (
+        id VARCHAR(100) PRIMARY KEY,
+        username VARCHAR(50) UNIQUE NOT NULL,
+        password_hash VARCHAR(255) NOT NULL,
+        name VARCHAR(100) NOT NULL,
+        role VARCHAR(20) NOT NULL DEFAULT 'cashier', -- 'owner' | 'cashier'
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
     `);
 
     // Seed default store profile if empty
@@ -153,6 +163,24 @@ async function initDb() {
           ('inv-6', 'Chitato Sapi Panggang 68g', 'snack', 'SNC-001', 8500, 11000, 12, 'pcs', 3, 0, 'Snack etalase'),
           ('inv-7', 'Plastik Jinjing Laundry 5kg', 'supplies', 'SUP-001', 20000, 0, 10, 'pack', 2, 0, 'Plastik packing transparan');
       `);
+    }
+
+    // Seed default users if empty
+    const userRes = await client.query('SELECT COUNT(*) FROM users');
+    if (parseInt(userRes.rows[0].count, 10) === 0) {
+      const { hashPassword } = require('./utils/auth');
+      const adminPassHash = hashPassword('washly123');
+      const kasirPassHash = hashPassword('kasir123');
+
+      await client.query(
+        `INSERT INTO users (id, username, password_hash, name, role)
+         VALUES ($1, $2, $3, $4, $5), ($6, $7, $8, $9, $10)`,
+        [
+          'usr-admin', 'admin', adminPassHash, 'Owner Washly', 'owner',
+          'usr-kasir', 'kasir', kasirPassHash, 'Kasir Outlet', 'cashier',
+        ]
+      );
+      console.log('👤 Default accounts created: admin (owner) & kasir (cashier).');
     }
 
     console.log('✅ PostgreSQL database ready & migrations verified.');

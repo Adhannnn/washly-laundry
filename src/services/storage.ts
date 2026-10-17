@@ -10,6 +10,7 @@ import {
   PaymentStatus,
   PaymentMethod,
   DashboardSummary,
+  UserSession,
 } from '../types';
 import {
   defaultStoreProfile,
@@ -25,6 +26,7 @@ const KEYS = {
   INVENTORY: 'washly_inventory',
   STOCK_MOVEMENTS: 'washly_stock_movements',
   ORDERS: 'washly_orders',
+  SESSION: 'washly_user_session',
 };
 
 class StorageService {
@@ -422,6 +424,30 @@ class StorageService {
     localStorage.setItem(KEYS.INVENTORY, JSON.stringify(defaultInventory));
     localStorage.setItem(KEYS.STOCK_MOVEMENTS, JSON.stringify(defaultStockMovements));
     localStorage.setItem(KEYS.ORDERS, JSON.stringify(defaultOrders));
+  }
+
+  // USER SESSION
+  getUserSession(): UserSession | null {
+    try {
+      const data = localStorage.getItem(KEYS.SESSION) || sessionStorage.getItem(KEYS.SESSION);
+      return data ? JSON.parse(data) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  saveUserSession(session: UserSession, remember: boolean = true): void {
+    const json = JSON.stringify(session);
+    if (remember) {
+      localStorage.setItem(KEYS.SESSION, json);
+    } else {
+      sessionStorage.setItem(KEYS.SESSION, json);
+    }
+  }
+
+  clearUserSession(): void {
+    localStorage.removeItem(KEYS.SESSION);
+    sessionStorage.removeItem(KEYS.SESSION);
   }
 }
 

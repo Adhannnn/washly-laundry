@@ -11,6 +11,7 @@ import {
   OrderStatus,
   PaymentStatus,
   PaymentMethod,
+  UserSession,
 } from '../types';
 import { storage } from './storage';
 
@@ -34,10 +35,16 @@ class ApiService {
   private async request<T>(endpoint: string, options?: RequestInit): Promise<T | null> {
     try {
       const url = `${getBackendApiUrl()}${endpoint}`;
+      const session = storage.getUserSession();
+      const authHeader: Record<string, string> = session?.token
+        ? { Authorization: `Bearer ${session.token}` }
+        : {};
+
       const res = await fetch(url, {
         ...options,
         headers: {
           'Content-Type': 'application/json',
+          ...authHeader,
           ...(options?.headers || {}),
         },
       });
@@ -300,6 +307,95 @@ class ApiService {
       return data;
     }
     return storage.getDashboardSummary();
+  }
+
+  // AUTHENTICATION & USERS
+  async login(username: string, password: string): Promise<{ token: string; user: UserSession }> {
+    const url = `${getBackendApiUrl()}/api/auth/login`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Login gagal, periksa username dan password.');
+    }
+
+    const session: UserSession = {
+      ...data.user,
+      token: data.token,
+    };
+    return { token: data.token, user: session };
+  }
+
+  async getMe(): Promise<UserSession | null> {
+    const data = await this.request<any>('/api/auth/me');
+    if (!data) return null;
+    const session = storage.getUserSession();
+    return {
+      id: data.id,
+      username: data.username,
+      name: data.name,
+      role: data.role,
+      token: session?.token || '',
+    };
+  }
+
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    const data = await this.request<any>('/api/auth/change-password', {
+      method: 'PUT',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    if (!data) {
+      throw new Error('Gagal mengganti password atau server backend tidak terjangkau.');
+    }
+  }
+
+  async getUsers(): Promise<UserSession[]> {
+    const data = await this.request<any[]>('/api/auth/users');
+    if (data) {
+      return data.map((u) => ({
+        id: u.id,
+        username: u.username,
+        name: u.name,
+        role: u.role,
+        token: '',
+      }));
+    }
+    return [];
+  }
+
+  async createUser(payload: {
+    username: string;
+    name: string;
+    password: string;
+    role: 'owner' | 'cashier';
+  }): Promise<UserSession> {
+    const data = await this.request<any>('/api/auth/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (!data) {
+      throw new Error('Gagal membuat user baru atau username sudah ada.');
+    }
+    return {
+      id: data.id,
+      username: data.username,
+      name: data.name,
+      role: data.role,
+      token: '',
+    };
+  }
+
+  async deleteUser(id: string): Promise<void> {
+    const data = await this.request<any>(`/api/auth/users/${id}`, {
+      method: 'DELETE',
+    });
+    if (!data) {
+      throw new Error('Gagal menghapus akun pengguna.');
+    }
   }
 }
 
