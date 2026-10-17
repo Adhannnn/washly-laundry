@@ -78,17 +78,21 @@ ${diff}
 
   console.log('Mengirim diff ke Google Gemini API...');
 
-  const models = ['gemini-2.0-flash', 'gemini-1.5-flash'];
+  const cleanApiKey = apiKey.trim();
+  const models = ['gemini-1.5-flash', 'gemini-2.0-flash', 'gemini-1.5-pro'];
   let reviewMarkdown = null;
 
   for (const model of models) {
     try {
       console.log(`Mencoba model ${model}...`);
       const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cleanApiKey)}`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': cleanApiKey,
+          },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: {
@@ -101,18 +105,20 @@ ${diff}
 
       if (!response.ok) {
         const errorText = await response.text();
-        console.warn(`Model ${model} gagal (${response.status}): ${errorText}`);
+        console.error(`❌ [Gemini Error] Model ${model} HTTP ${response.status}: ${errorText}`);
         continue;
       }
 
       const data = await response.json();
       reviewMarkdown = data?.candidates?.[0]?.content?.parts?.[0]?.text;
       if (reviewMarkdown) {
-        console.log(`Sukses mendapatkan review dari ${model}!`);
+        console.log(`✅ Sukses mendapatkan review dari ${model}!`);
         break;
+      } else {
+        console.warn(`Model ${model} tidak mengembalikan teks:`, JSON.stringify(data));
       }
     } catch (err) {
-      console.warn(`Error menghubungi ${model}:`, err.message);
+      console.error(`Error menghubungi ${model}:`, err.message);
     }
   }
 
