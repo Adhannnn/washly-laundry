@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const router = express.Router();
 const db = require('../db');
 const {
@@ -9,13 +10,44 @@ const {
   requireRole,
 } = require('../utils/auth');
 
+// Lightweight In-Memory Rate Limiter for Login (5 attempts per minute per IP)
+const loginAttempts = new Map();
+
+function loginRateLimiter(req, res, next) {
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  const now = Date.now();
+  const windowMs = 60 * 1000; // 1 minute window
+  const maxAttempts = 5;
+
+  const record = loginAttempts.get(ip);
+  if (record && now < record.resetTime) {
+    if (record.count >= maxAttempts) {
+      const waitSeconds = Math.ceil((record.resetTime - now) / 1000);
+      return res.status(429).json({
+        error: `Terlalu banyak percobaan login. Harap tunggu ${waitSeconds} detik sebelum mencoba lagi.`,
+      });
+    }
+    record.count++;
+  } else {
+    loginAttempts.set(ip, { count: 1, resetTime: now + windowMs });
+  }
+
+  if (loginAttempts.size > 5000) {
+    for (const [key, val] of loginAttempts.entries()) {
+      if (now > val.resetTime) loginAttempts.delete(key);
+    }
+  }
+
+  next();
+}
+
 // 1. Login Endpoint
-router.post('/login', async (req, res) => {
+router.post('/login', loginRateLimiter, async (req, res) => {
   try {
     const { username, password } = req.body;
 
-    if (!username || !password) {
-      return res.status(400).json({ error: 'Username dan password wajib diisi.' });
+    if (!username || !password || typeof username !== 'string' || typeof password !== 'string') {
+      return res.status(400).json({ error: 'Username dan password wajib diisi berupa string.' });
     }
 
     const cleanUsername = username.trim().toLowerCase();
@@ -29,7 +61,7 @@ router.post('/login', async (req, res) => {
     }
 
     const user = result.rows[0];
-    const isPasswordValid = verifyPassword(password, user.password_hash);
+    const isPasswordValid = await verifyPassword(password, user.password_hash);
 
     if (!isPasswordValid) {
       return res.status(401).json({ error: 'Username atau password salah.' });
@@ -82,8 +114,13 @@ router.put('/change-password', authMiddleware, async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body;
 
-    if (!currentPassword || !newPassword) {
-      return res.status(400).json({ error: 'Password saat ini dan password baru wajib diisi.' });
+    if (
+      !currentPassword ||
+      !newPassword ||
+      typeof currentPassword !== 'string' ||
+      typeof newPassword !== 'string'
+    ) {
+      return res.status(400).json({ error: 'Password saat ini dan password baru wajib diisi berupa teks.' });
     }
 
     if (newPassword.length < 6) {
@@ -98,12 +135,12 @@ router.put('/change-password', authMiddleware, async (req, res) => {
       return res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
     }
 
-    const isMatch = verifyPassword(currentPassword, userRes.rows[0].password_hash);
+    const isMatch = await verifyPassword(currentPassword, userRes.rows[0].password_hash);
     if (!isMatch) {
       return res.status(400).json({ error: 'Password lama salah.' });
     }
 
-    const newHash = hashPassword(newPassword);
+    const newHash = await hashPassword(newPassword);
     await db.query('UPDATE users SET password_hash = $1 WHERE id = $2', [newHash, req.user.id]);
 
     res.json({ message: 'Password berhasil diperbarui!' });
@@ -131,8 +168,15 @@ router.post('/users', authMiddleware, requireRole(['owner']), async (req, res) =
   try {
     const { username, name, password, role } = req.body;
 
-    if (!username || !name || !password) {
-      return res.status(400).json({ error: 'Username, Nama Lengkap, dan Password wajib diisi.' });
+    if (
+      !username ||
+      !name ||
+      !password ||
+      typeof username !== 'string' ||
+      typeof name !== 'string' ||
+      typeof password !== 'string'
+    ) {
+      return res.status(400).json({ error: 'Username, Nama Lengkap, dan Password wajib diisi berupa teks.' });
     }
 
     const cleanUsername = username.trim().toLowerCase();
@@ -143,8 +187,8 @@ router.post('/users', authMiddleware, requireRole(['owner']), async (req, res) =
       return res.status(400).json({ error: 'Username sudah digunakan, silakan pilih username lain.' });
     }
 
-    const newId = `usr-${Date.now()}`;
-    const passHash = hashPassword(password);
+    const newId = `usr-${crypto.randomUUID()}`;
+    const passHash = await hashPassword(password);
     const assignedRole = role === 'owner' ? 'owner' : 'cashier';
 
     await db.query(

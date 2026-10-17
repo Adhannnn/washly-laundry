@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../db');
+const { requireRole } = require('../utils/auth');
 
 // 1. GET PRICING CONFIG
 router.get('/', async (req, res) => {
@@ -18,8 +19,8 @@ router.get('/', async (req, res) => {
   }
 });
 
-// 2. UPDATE PRICING CONFIG (CONFIGURABLE PRICING)
-router.put('/', async (req, res) => {
+// 2. UPDATE PRICING CONFIG (CONFIGURABLE PRICING - OWNER ONLY)
+router.put('/', requireRole(['owner']), async (req, res) => {
   try {
     const b = req.body;
     const query = `

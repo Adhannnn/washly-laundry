@@ -169,8 +169,8 @@ async function initDb() {
     const userRes = await client.query('SELECT COUNT(*) FROM users');
     if (parseInt(userRes.rows[0].count, 10) === 0) {
       const { hashPassword } = require('./utils/auth');
-      const adminPassHash = hashPassword('washly123');
-      const kasirPassHash = hashPassword('kasir123');
+      const adminPassHash = await hashPassword('washly123');
+      const kasirPassHash = await hashPassword('kasir123');
 
       await client.query(
         `INSERT INTO users (id, username, password_hash, name, role)

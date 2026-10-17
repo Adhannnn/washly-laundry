@@ -3,6 +3,7 @@ const cors = require('cors');
 require('dotenv').config();
 
 const { initDb } = require('./db');
+const { authMiddleware } = require('./utils/auth');
 const ordersRouter = require('./routes/orders');
 const inventoryRouter = require('./routes/inventory');
 const pricingRouter = require('./routes/pricing');
@@ -18,10 +19,12 @@ app.use(express.json());
 
 // Routes
 app.use('/api/auth', authRouter);
-app.use('/api/orders', ordersRouter);
-app.use('/api/inventory', inventoryRouter);
-app.use('/api/pricing', pricingRouter);
-app.use('/api/store', storeRouter);
+
+// Protected Core Routes (Authentication Required)
+app.use('/api/orders', authMiddleware, ordersRouter);
+app.use('/api/inventory', authMiddleware, inventoryRouter);
+app.use('/api/pricing', authMiddleware, pricingRouter);
+app.use('/api/store', authMiddleware, storeRouter);
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
