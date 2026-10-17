@@ -1,0 +1,121 @@
+name: Washly CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  # =====================================================================
+  # 🎨 FRONTEND PIPELINE: FE Check -> FE Build -> FE Deploy
+  # =====================================================================
+  fe-check:
+    name: "FE 1. Check & Lint"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Run Linter Check
+        run: npm run lint
+
+  fe-build:
+    name: "FE 2. Build Production"
+    needs: [ fe-check ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Run TypeScript & Vite Build
+        run: npm run build
+
+  fe-deploy:
+    name: "FE 3. Deploy to Vercel"
+    needs: [ fe-build ]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm Vercel Production Deployment
+        run: |
+          echo "🚀 Frontend production build sukses diverifikasi!"
+          echo "🌐 Vercel otomatis mendeteksi merge ke 'main' dan mendeploy ke washly-laundry.vercel.app"
+
+  # =====================================================================
+  # ⚙️ BACKEND PIPELINE: BE Check -> BE Build -> BE Deploy
+  # =====================================================================
+  be-check:
+    name: "BE 1. Check & Validate"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Validate Backend Syntax
+        run: |
+          echo "🔍 Memeriksa sintaks route dan database backend..."
+          node --check server/index.js
+          node --check server/db.js
+          node --check server/routes/orders.js
+          node --check server/routes/inventory.js
+          node --check server/routes/pricing.js
+          node --check server/routes/store.js
+          echo "✅ Semua berkas backend valid tanpa syntax error!"
+
+  be-build:
+    name: "BE 2. Container Build Test"
+    needs: [ be-check ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Test Docker Container Build
+        run: |
+          echo "🐳 Menguji Dockerfile build backend..."
+          docker build -t washly-backend-test ./server
+          echo "✅ Image backend berhasil dibangun!"
+
+  be-deploy:
+    name: "BE 3. Deploy to Server Laptop"
+    needs: [ be-build ]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: self-hosted
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Rebuild & Restart Backend with Auto-Migration
+        run: |
+          echo "🚀 Memulai auto-deploy backend di laptop server: $(hostname)..."
+          docker compose up -d --build washly-backend
+          echo "🧹 Membersihkan dangling images yang tidak terpakai..."
+          docker image prune -f
+          echo "📊 Status container saat ini:"
+          docker compose ps
+          echo "✅ Backend berhasil di-deploy dan database otomatis termigrasi!"

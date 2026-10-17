@@ -49,20 +49,36 @@ async function run() {
   const prompt = `Anda adalah "Jarwo AI", Senior Staff Software Engineer & Security Auditor untuk proyek Washly Laundry (Tech stack: React 19, TypeScript, Tailwind CSS, Vite, Node.js Express, PostgreSQL).
 
 Tugas Anda:
-Lakukan code review terhadap git diff dari Pull Request berikut secara teliti, konstruktif, dan ramah.
+Lakukan code review terhadap git diff dari Pull Request berikut secara teliti, konstruktif, dan objektif.
 
-Format tanggapan WAJIB dalam Markdown rapi berbahasa Indonesia:
+ATURAN SEVERITY GATE & EVALUASI KEPARAHAN:
+Evaluasi seluruh kode dan tentukan TINGKAT KEPARAHAN TERTINGGI (HIGHEST SEVERITY) dari temuan Anda:
+- CRITICAL: Celah keamanan parah (SQL Injection, kredensial/rahasia bocor, command injection), potensi data loss permanen, atau fatal crash sistem.
+- HIGH: Bug logika berat yang merusak alur aplikasi, komponen utama rusak/blank, unhandled exception fatal saat runtime, atau type error berbahaya.
+- MEDIUM: Masalah performa, memory leak kecil, infinite re-render potensial, atau edge case input kosong yang belum ditangani.
+- LOW: Saran clean code, styling minor, konsistensi penamaan variabel, typo komentar.
+- NONE: Kode bersih, rapi, aman, dan tidak ditemukan bug sama sekali.
+
+PENTING BANGET:
+Wajib cantumkan tag ini di baris PALING PERTAMA dari teks review Anda:
+[SEVERITY: CRITICAL | HIGH | MEDIUM | LOW | NONE]
+
+Format output review WAJIB dalam Markdown rapi berbahasa Indonesia:
 
 ## 🤖 Jarwo AI Code Review
+
+### 🚦 Ringkasan Gate & Status Keparahan
+- **Tingkat Keparahan Tertinggi:** [CRITICAL / HIGH / MEDIUM / LOW / NONE]
+- **Status Review:** [❌ GAGAL (Wajib Diperbaiki Sebelum Merge) / ✅ LOLOS (Aman di-merge)]
 
 ### 📋 Ringkasan Perubahan
 (1-2 kalimat menjelaskan apa yang diubah/ditambahkan)
 
 ### 🌟 Hal Positif
-- (Point-point kelebihan / hal baik dari kode ini)
+- (Point-point kelebihan / implementasi yang bagus dari kode ini)
 
-### ⚠️ Temuan & Potensi Isu
-- (Sebutkan jika ada bug, logic error, race condition, celah keamanan, unhandled error, atau typo. JIKA TIDAK ADA MASALAH sama sekali, tulis: "✅ Kode bersih, tidak ditemukan potensi bug atau masalah keamanan!")
+### ⚠️ Temuan & Isu (Sebutkan level keparahan tiap poin, contoh: [CRITICAL], [HIGH], [MEDIUM], atau [LOW])
+- (Sebutkan temuan bug, celah keamanan, unhandled error, dll. JIKA TIDAK ADA MASALAH sama sekali, tulis: "✅ Kode bersih, tidak ditemukan potensi bug atau masalah keamanan!")
 
 ### 💡 Rekomendasi Peningkatan (Opsional)
 - (Saran perbaikan performa, readability, atau best practices jika relevan)
@@ -112,6 +128,7 @@ ${diff}
   const preferredModels = [
     ...availableModels.filter((m) => m.includes('flash')),
     ...availableModels,
+    'gemini-2.5-flash',
     'gemini-1.5-flash',
     'gemini-2.0-flash',
     'gemini-1.5-pro',
@@ -167,9 +184,18 @@ ${diff}
     process.exit(1);
   }
 
+  // Extract severity tag
+  const severityMatch = reviewMarkdown.match(/\[SEVERITY:\s*(CRITICAL|HIGH|MEDIUM|LOW|NONE)\]/i);
+  const severity = severityMatch ? severityMatch[1].toUpperCase() : 'NONE';
+
+  // Bersihkan tag mentah dari markdown agar tampilan rapi
+  const cleanReviewMarkdown = reviewMarkdown
+    .replace(/\[SEVERITY:\s*(CRITICAL|HIGH|MEDIUM|LOW|NONE)\]/i, '')
+    .trim();
+
   // Write review to temporary file
   const reviewFilePath = '/tmp/pr_ai_review.md';
-  fs.writeFileSync(reviewFilePath, reviewMarkdown, 'utf-8');
+  fs.writeFileSync(reviewFilePath, cleanReviewMarkdown, 'utf-8');
 
   console.log(`Memposting komentar review ke PR #${prNumber}...`);
   try {
@@ -180,7 +206,20 @@ ${diff}
     console.log('✅ Review berhasil diposting ke Pull Request!');
   } catch (err) {
     console.error('❌ Gagal memposting komentar ke PR via gh CLI:', err);
+  }
+
+  // Quality gate evaluation
+  console.log('\n======================================================');
+  console.log(`🔍 SEVERITY LEVEL TERDETEKSI: ${severity}`);
+  console.log('======================================================');
+
+  if (severity === 'CRITICAL' || severity === 'HIGH') {
+    console.error(`\n🚨 [AI REVIEW QUALITY GATE FAILED] Terdeteksi isu berkategori ${severity}!`);
+    console.error('❌ Pull Request ini digagalkan oleh Jarwo AI. Harap perbaiki kode sebelum melakukan merge.');
     process.exit(1);
+  } else {
+    console.log(`\n✅ [AI REVIEW QUALITY GATE PASSED] Tingkat keparahan: ${severity}. Kode aman untuk di-merge!`);
+    process.exit(0);
   }
 }
 
