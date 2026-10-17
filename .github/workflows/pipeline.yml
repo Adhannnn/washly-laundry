@@ -81,6 +81,8 @@ jobs:
           echo "🔍 Memeriksa sintaks route dan database backend..."
           node --check server/index.js
           node --check server/db.js
+          node --check server/utils/auth.js
+          node --check server/routes/auth.js
           node --check server/routes/orders.js
           node --check server/routes/inventory.js
           node --check server/routes/pricing.js

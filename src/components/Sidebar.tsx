@@ -12,7 +12,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
 } from 'lucide-react';
-import { DashboardSummary } from '../types';
+import { DashboardSummary, UserRole } from '../types';
 
 interface SidebarProps {
   activeTab: string;
@@ -22,6 +22,7 @@ interface SidebarProps {
   setIsMobileMenuOpen: (open: boolean) => void;
   isCollapsed: boolean;
   setIsCollapsed: (collapsed: boolean | ((prev: boolean) => boolean)) => void;
+  userRole?: UserRole;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -32,6 +33,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   setIsMobileMenuOpen,
   isCollapsed,
   setIsCollapsed,
+  userRole,
 }) => {
   const navItems = [
     {
@@ -89,6 +91,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
   ];
 
+  const visibleNavItems = navItems.filter((item) => {
+    if (userRole === 'cashier') {
+      // Kasir hanya boleh mengakses transaksi POS, daftar cucian, dan data pelanggan
+      return ['laundry_pos', 'retail_pos', 'orders', 'customers'].includes(item.id);
+    }
+    return true; // Owner memiliki akses penuh
+  });
+
   const handleSelectTab = (id: string) => {
     setActiveTab(id);
     setIsMobileMenuOpen(false);
@@ -114,13 +124,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {/* Header text or divider */}
           {!isCollapsed ? (
             <div className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Menu Utama
+              {userRole === 'cashier' ? 'Menu Kasir' : 'Menu Utama'}
             </div>
           ) : (
             <div className="h-4" />
           )}
 
-          {navItems.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (

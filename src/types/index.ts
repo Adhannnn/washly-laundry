@@ -178,3 +178,14 @@ export interface CustomerSummary {
   orders: LaundryOrder[];
 }
 
+export type UserRole = 'owner' | 'cashier';
+
+export interface UserSession {
+  id: string;
+  username: string;
+  name: string;
+  role: UserRole;
+  token: string;
+}
+
+

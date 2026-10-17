@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Sliders,
   Store,
@@ -7,8 +7,19 @@ import {
   Upload,
   RefreshCw,
   Check,
+  ShieldCheck,
+  Key,
+  UserPlus,
+  Trash2,
+  Users,
+  Lock,
+  Crown,
+  User as UserIcon,
+  AlertCircle,
+  Loader2,
 } from 'lucide-react';
-import { PricingConfig, StoreProfile } from '../../types';
+import { PricingConfig, StoreProfile, UserSession } from '../../types';
+import { api } from '../../services/api';
 
 interface SettingsTabProps {
   pricingConfig: PricingConfig;
@@ -18,6 +29,7 @@ interface SettingsTabProps {
   onExportBackup: () => void;
   onImportBackup: (jsonString: string) => boolean;
   onResetDemoData: () => void;
+  currentUser?: UserSession | null;
 }
 
 export const SettingsTab: React.FC<SettingsTabProps> = ({
@@ -28,8 +40,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onExportBackup,
   onImportBackup,
   onResetDemoData,
+  currentUser,
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'pricing' | 'profile' | 'backup'>('pricing');
+  const [activeSubTab, setActiveSubTab] = useState<'pricing' | 'profile' | 'backup' | 'account'>('pricing');
 
   // Pricing Form State
   const [pricing, setPricing] = useState<PricingConfig>(pricingConfig);
@@ -38,6 +51,129 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   // Profile Form State
   const [profile, setProfile] = useState<StoreProfile>(storeProfile);
   const [profileSavedToast, setProfileSavedToast] = useState(false);
+
+  // Account & Security State
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordLoading, setPasswordLoading] = useState(false);
+  const [passwordToast, setPasswordToast] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  // User Management State (Owner Only)
+  const [users, setUsers] = useState<UserSession[]>([]);
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [newUsername, setNewUsername] = useState('');
+  const [newName, setNewName] = useState('');
+  const [newCashierPass, setNewCashierPass] = useState('');
+  const [createUserLoading, setCreateUserLoading] = useState(false);
+  const [userActionMsg, setUserActionMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const loadUsers = async () => {
+    if (currentUser?.role !== 'owner') return;
+    setUsersLoading(true);
+    try {
+      const data = await api.getUsers();
+      setUsers(data);
+    } catch {
+      // Ignore if offline
+    } finally {
+      setUsersLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    let isMounted = true;
+    if (activeSubTab === 'account' && currentUser?.role === 'owner') {
+      setUsersLoading(true);
+      api
+        .getUsers()
+        .then((data) => {
+          if (isMounted) setUsers(data);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (isMounted) setUsersLoading(false);
+        });
+    }
+    return () => {
+      isMounted = false;
+    };
+  }, [activeSubTab, currentUser]);
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentPassword || !newPassword) {
+      setPasswordError('Password saat ini dan password baru wajib diisi.');
+      return;
+    }
+    if (newPassword.length < 6) {
+      setPasswordError('Password baru minimal 6 karakter.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('Konfirmasi password tidak cocok dengan password baru.');
+      return;
+    }
+
+    setPasswordLoading(true);
+    setPasswordError(null);
+    setPasswordToast(null);
+
+    try {
+      await api.changePassword(currentPassword, newPassword);
+      setPasswordToast('Password berhasil diubah!');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setTimeout(() => setPasswordToast(null), 4000);
+    } catch (err: any) {
+      setPasswordError(err.message || 'Gagal mengubah password.');
+    } finally {
+      setPasswordLoading(false);
+    }
+  };
+
+  const handleCreateCashier = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newUsername.trim() || !newName.trim() || !newCashierPass) {
+      setUserActionMsg({ type: 'error', text: 'Semua kolom kasir baru wajib diisi.' });
+      return;
+    }
+
+    setCreateUserLoading(true);
+    setUserActionMsg(null);
+
+    try {
+      await api.createUser({
+        username: newUsername.trim(),
+        name: newName.trim(),
+        password: newCashierPass,
+        role: 'cashier',
+      });
+      setUserActionMsg({ type: 'success', text: `Akun kasir "${newName}" berhasil dibuat!` });
+      setNewUsername('');
+      setNewName('');
+      setNewCashierPass('');
+      loadUsers();
+    } catch (err: any) {
+      setUserActionMsg({ type: 'error', text: err.message || 'Gagal membuat akun kasir.' });
+    } finally {
+      setCreateUserLoading(false);
+    }
+  };
+
+  const handleDeleteCashier = async (user: UserSession) => {
+    if (!confirm(`Hapus akun kasir "${user.name}" (@${user.username})?`)) return;
+
+    try {
+      await api.deleteUser(user.id);
+      setUserActionMsg({ type: 'success', text: `Akun "${user.name}" berhasil dihapus.` });
+      loadUsers();
+    } catch (err: any) {
+      setUserActionMsg({ type: 'error', text: err.message || 'Gagal menghapus akun.' });
+    }
+  };
 
   const handleSavePricingForm = (e: React.FormEvent) => {
     e.preventDefault();
@@ -93,6 +229,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           { id: 'pricing', label: '💵 Tarif Layanan (Configurable)', icon: DollarSign },
           { id: 'profile', label: '🏪 Profil Outlet Washly', icon: Store },
           { id: 'backup', label: '💾 Cadangan & Restore Data', icon: Download },
+          { id: 'account', label: '🔐 Akun & Keamanan', icon: ShieldCheck },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeSubTab === tab.id;
@@ -564,6 +701,274 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* 4. ACCOUNT & SECURITY TAB */}
+      {activeSubTab === 'account' && (
+        <div className="space-y-6">
+          {/* Change Password Card */}
+          <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-2xs">
+            <div className="flex items-center gap-3 mb-4 pb-4 border-b border-slate-100">
+              <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center shrink-0">
+                <Key className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-extrabold text-slate-900 text-base">
+                  Ganti Password Akun Saya
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Perbarui kata sandi untuk akun <strong className="text-slate-800">@{currentUser?.username || 'admin'}</strong> ({currentUser?.name})
+                </p>
+              </div>
+            </div>
+
+            {passwordToast && (
+              <div className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
+                <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{passwordToast}</span>
+              </div>
+            )}
+
+            {passwordError && (
+              <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{passwordError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleChangePassword} className="space-y-4 max-w-md">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Password Lama
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    placeholder="Masukkan password lama"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm focus:ring-2 focus:ring-cyan-500 focus:outline-none"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Password Baru
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    placeholder="Minimal 6 karakter"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm focus:ring-2 focus:ring-cyan-500 focus:outline-none"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Konfirmasi Password Baru
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    placeholder="Ulangi password baru"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm focus:ring-2 focus:ring-cyan-500 focus:outline-none"
+                    required
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={passwordLoading}
+                className="bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2.5 px-5 rounded-xl text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-70"
+              >
+                {passwordLoading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Menyimpan...
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-4 h-4" />
+                    Perbarui Password
+                  </>
+                )}
+              </button>
+            </form>
+          </div>
+
+          {/* User Management Section (Owner Only) */}
+          {currentUser?.role === 'owner' && (
+            <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-2xs space-y-6">
+              <div className="flex items-center gap-3 pb-4 border-b border-slate-100">
+                <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
+                  <Users className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-slate-900 text-base">
+                    Kelola Akun Kasir & Staf Laundry
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Tambah akun baru untuk karyawan kasir dengan hak akses khusus kasir
+                  </p>
+                </div>
+              </div>
+
+              {userActionMsg && (
+                <div
+                  className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
+                    userActionMsg.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
+                  {userActionMsg.type === 'success' ? (
+                    <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  )}
+                  <span>{userActionMsg.text}</span>
+                </div>
+              )}
+
+              {/* Add Cashier Form */}
+              <form onSubmit={handleCreateCashier} className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
+                <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                  <UserPlus className="w-4 h-4 text-cyan-600" />
+                  Tambah Akun Kasir Baru
+                </h4>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Nama Kasir
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Contoh: Rina Kasir"
+                      value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                      className="w-full px-3 py-2 bg-white rounded-lg border border-slate-300 text-xs focus:ring-2 focus:ring-cyan-500 focus:outline-none"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Username Login
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Contoh: rina"
+                      value={newUsername}
+                      onChange={(e) => setNewUsername(e.target.value)}
+                      className="w-full px-3 py-2 bg-white rounded-lg border border-slate-300 text-xs focus:ring-2 focus:ring-cyan-500 focus:outline-none"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Password Awal
+                    </label>
+                    <input
+                      type="password"
+                      placeholder="Minimal 6 karakter"
+                      value={newCashierPass}
+                      onChange={(e) => setNewCashierPass(e.target.value)}
+                      className="w-full px-3 py-2 bg-white rounded-lg border border-slate-300 text-xs focus:ring-2 focus:ring-cyan-500 focus:outline-none"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="submit"
+                    disabled={createUserLoading}
+                    className="bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-4 rounded-lg text-xs shadow-xs transition-all flex items-center gap-1.5 disabled:opacity-70"
+                  >
+                    {createUserLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <UserPlus className="w-3.5 h-3.5" />
+                    )}
+                    <span>Simpan Akun Kasir</span>
+                  </button>
+                </div>
+              </form>
+
+              {/* Users List Table */}
+              <div>
+                <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
+                  Daftar Akun Pengguna Aktif
+                </h4>
+
+                {usersLoading ? (
+                  <div className="p-4 text-center text-xs text-slate-400">Memuat data pengguna...</div>
+                ) : (
+                  <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                    {users.map((u) => (
+                      <div
+                        key={u.id}
+                        className="p-3.5 flex items-center justify-between gap-3 bg-white hover:bg-slate-50 transition-colors"
+                      >
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs ${
+                              u.role === 'owner'
+                                ? 'bg-purple-100 text-purple-700'
+                                : 'bg-cyan-100 text-cyan-700'
+                            }`}
+                          >
+                            {u.role === 'owner' ? <Crown className="w-4 h-4" /> : <UserIcon className="w-4 h-4" />}
+                          </div>
+                          <div>
+                            <p className="text-xs font-bold text-slate-800">{u.name}</p>
+                            <p className="text-[11px] text-slate-400">@{u.username}</p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                              u.role === 'owner'
+                                ? 'bg-purple-100 text-purple-700 border border-purple-200'
+                                : 'bg-cyan-100 text-cyan-700 border border-cyan-200'
+                            }`}
+                          >
+                            {u.role === 'owner' ? '👑 Owner' : '👤 Kasir'}
+                          </span>
+
+                          {u.id !== currentUser?.id && u.role !== 'owner' && (
+                            <button
+                              onClick={() => handleDeleteCashier(u)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                              title="Hapus Akun"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

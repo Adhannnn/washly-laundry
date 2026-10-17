@@ -12,6 +12,7 @@ import { OrderListTab } from './components/Orders/OrderListTab';
 import { CustomerListTab } from './components/Customers/CustomerListTab';
 import { InventoryTab } from './components/Inventory/InventoryTab';
 import { SettingsTab } from './components/Settings/SettingsTab';
+import { LoginPage } from './components/Auth/LoginPage';
 
 import { storage } from './services/storage';
 import { api } from './services/api';
@@ -26,11 +27,18 @@ import {
   PaymentStatus,
   PaymentMethod,
   OrderItemRetail,
+  UserSession,
 } from './types';
 
 export function App() {
-  // Navigation
-  const [activeTab, setActiveTab] = useState<string>('dashboard');
+  // Authentication & Session
+  const [currentUser, setCurrentUser] = useState<UserSession | null>(() => storage.getUserSession());
+
+  // Navigation (Cashiers default to POS, Owners default to Dashboard)
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    const session = storage.getUserSession();
+    return session?.role === 'cashier' ? 'laundry_pos' : 'dashboard';
+  });
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
 
@@ -74,8 +82,34 @@ export function App() {
   };
 
   useEffect(() => {
-    refreshAll();
-  }, []);
+    if (currentUser) {
+      refreshAll();
+    }
+  }, [currentUser]);
+
+  // Handle successful login
+  const handleLoginSuccess = (session: UserSession) => {
+    setCurrentUser(session);
+    if (session.role === 'cashier') {
+      setActiveTab('laundry_pos');
+    } else {
+      setActiveTab('dashboard');
+    }
+  };
+
+  // Handle logout
+  const handleLogout = () => {
+    storage.clearUserSession();
+    setCurrentUser(null);
+    setActiveTab('dashboard');
+  };
+
+  // Cashier role protection: restrict access to owner-only tabs
+  useEffect(() => {
+    if (currentUser?.role === 'cashier' && ['dashboard', 'settings', 'inventory'].includes(activeTab)) {
+      setActiveTab('laundry_pos');
+    }
+  }, [currentUser, activeTab]);
 
   // Quick past customers for autocomplete in POS
   const recentCustomers = Array.from(
@@ -239,6 +273,10 @@ export function App() {
     refreshAll();
   };
 
+  if (!currentUser) {
+    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col antialiased">
       {/* Top Navbar */}
@@ -250,6 +288,8 @@ export function App() {
         onOpenQuickPOS={() => setActiveTab('laundry_pos')}
         isMobileMenuOpen={isMobileMenuOpen}
         setIsMobileMenuOpen={setIsMobileMenuOpen}
+        currentUser={currentUser}
+        onLogout={handleLogout}
       />
 
       {/* Main Layout */}
@@ -263,6 +303,7 @@ export function App() {
           setIsMobileMenuOpen={setIsMobileMenuOpen}
           isCollapsed={isSidebarCollapsed}
           setIsCollapsed={setIsSidebarCollapsed}
+          userRole={currentUser.role}
         />
 
         {/* Content Area */}
@@ -271,7 +312,7 @@ export function App() {
             isSidebarCollapsed ? 'md:pl-20' : 'md:pl-64'
           } transition-all duration-300 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full`}
         >
-          {activeTab === 'dashboard' && (
+          {activeTab === 'dashboard' && currentUser.role !== 'cashier' && (
             <OverviewTab
               summary={summary}
               orders={orders}
@@ -318,7 +359,7 @@ export function App() {
             />
           )}
 
-          {activeTab === 'inventory' && (
+          {activeTab === 'inventory' && currentUser.role !== 'cashier' && (
             <InventoryTab
               inventory={inventory}
               movements={movements}
@@ -328,7 +369,7 @@ export function App() {
             />
           )}
 
-          {activeTab === 'settings' && (
+          {activeTab === 'settings' && currentUser.role !== 'cashier' && (
             <SettingsTab
               pricingConfig={pricingConfig}
               storeProfile={storeProfile}
@@ -337,6 +378,7 @@ export function App() {
               onExportBackup={handleExportBackup}
               onImportBackup={handleImportBackup}
               onResetDemoData={handleResetDemoData}
+              currentUser={currentUser}
             />
           )}
         </main>
