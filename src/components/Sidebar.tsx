@@ -5,6 +5,7 @@ import {
   ShoppingBag,
   ClipboardList,
   Boxes,
+  Users,
   Sliders,
   ChevronLeft,
   ChevronRight,
@@ -62,6 +63,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: ClipboardList,
       badge: summary.activeOrdersCount > 0 ? `${summary.activeOrdersCount} proses` : null,
       badgeColor: 'bg-blue-100 text-blue-800',
+    },
+    {
+      id: 'customers',
+      label: 'Data Pelanggan',
+      subtitle: 'Riwayat & loyalitas',
+      icon: Users,
+      badge: null,
     },
     {
       id: 'inventory',

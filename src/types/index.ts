@@ -165,3 +165,16 @@ export interface DashboardSummary {
   cashRevenue: number;
   qrisRevenue: number;
 }
+
+export interface CustomerSummary {
+  name: string;
+  phone: string;
+  address?: string;
+  orderCount: number;
+  totalKg: number;
+  totalSpent: number;
+  lastOrderDate: string;
+  hasActiveOrder: boolean;
+  orders: LaundryOrder[];
+}
+
