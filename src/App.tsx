@@ -9,6 +9,7 @@ import { LaundryPOSTab } from './components/POS/LaundryPOSTab';
 import { RetailPOSTab } from './components/POS/RetailPOSTab';
 import { ReceiptModal } from './components/POS/ReceiptModal';
 import { OrderListTab } from './components/Orders/OrderListTab';
+import { CustomerListTab } from './components/Customers/CustomerListTab';
 import { InventoryTab } from './components/Inventory/InventoryTab';
 import { SettingsTab } from './components/Settings/SettingsTab';
 
@@ -305,6 +306,14 @@ export function App() {
               onUpdateStatus={handleUpdateOrderStatus}
               onUpdatePayment={handleUpdateOrderPayment}
               onDeleteOrder={handleDeleteOrder}
+              onSelectOrder={setReceiptOrder}
+            />
+          )}
+
+          {activeTab === 'customers' && (
+            <CustomerListTab
+              orders={orders}
+              storeProfile={storeProfile}
               onSelectOrder={setReceiptOrder}
             />
           )}
