@@ -21,7 +21,7 @@ function verifyPassword(password, storedHash) {
 }
 
 // Lightweight JWT-compatible token generation & verification using native HMAC-SHA256
-const JWT_SECRET = process.env.JWT_SECRET || 'washly-laundry-secure-secret-2026';
+const JWT_SECRET = process.env.JWT_SECRET;
 
 function generateToken(payload) {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
