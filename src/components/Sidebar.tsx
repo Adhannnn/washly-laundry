@@ -6,9 +6,10 @@ import {
   ClipboardList,
   Boxes,
   Sliders,
-  DollarSign,
-  Info,
+  ChevronLeft,
   ChevronRight,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import { DashboardSummary } from '../types';
 
@@ -18,6 +19,8 @@ interface SidebarProps {
   summary: DashboardSummary;
   isMobileMenuOpen: boolean;
   setIsMobileMenuOpen: (open: boolean) => void;
+  isCollapsed: boolean;
+  setIsCollapsed: (collapsed: boolean | ((prev: boolean) => boolean)) => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -26,6 +29,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   summary,
   isMobileMenuOpen,
   setIsMobileMenuOpen,
+  isCollapsed,
+  setIsCollapsed,
 }) => {
   const navItems = [
     {
@@ -69,7 +74,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'settings',
       label: 'Pengaturan Tarif',
-      subtitle: 'Config harga, profil & sync',
+      subtitle: 'Config harga & profil',
       icon: Sliders,
       badge: 'Config',
       badgeColor: 'bg-purple-100 text-purple-800',
@@ -93,14 +98,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Sidebar container */}
       <aside
-        className={`fixed top-16 bottom-0 left-0 z-30 w-64 bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 ease-in-out md:translate-x-0 ${
-          isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        className={`fixed top-16 bottom-0 left-0 z-30 bg-white border-r border-slate-200 flex flex-col transition-all duration-300 ease-in-out ${
+          isCollapsed ? 'md:w-20' : 'md:w-64'
+        } ${isMobileMenuOpen ? 'w-64 translate-x-0' : 'w-64 -translate-x-full md:translate-x-0'}`}
       >
         <div className="flex-1 py-4 px-3 overflow-y-auto space-y-1">
-          <div className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Menu Utama
-          </div>
+          {/* Header text or divider */}
+          {!isCollapsed ? (
+            <div className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Menu Utama
+            </div>
+          ) : (
+            <div className="h-4" />
+          )}
 
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -109,31 +119,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 key={item.id}
                 onClick={() => handleSelectTab(item.id)}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left text-sm font-medium transition-all group ${
+                title={isCollapsed ? `${item.label} - ${item.subtitle}` : undefined}
+                className={`w-full flex items-center rounded-xl text-left text-sm font-medium transition-all group relative ${
+                  isCollapsed ? 'justify-center p-2.5' : 'justify-between px-3 py-2.5'
+                } ${
                   isActive
                     ? 'bg-cyan-50 text-cyan-800 font-semibold shadow-xs border border-cyan-200/60'
                     : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                 }`}
               >
-                <div className="flex items-center gap-3 min-w-0">
+                <div className={`flex items-center min-w-0 ${isCollapsed ? 'justify-center' : 'gap-3'}`}>
                   <div
-                    className={`p-2 rounded-lg transition-colors ${
+                    className={`p-2 rounded-lg transition-colors relative shrink-0 ${
                       isActive
                         ? 'bg-cyan-600 text-white shadow-xs'
                         : 'bg-slate-100 text-slate-500 group-hover:bg-slate-200 group-hover:text-slate-700'
                     }`}
                   >
-                    <Icon size={18} />
+                    <Icon size={19} />
+                    {/* Tiny badge dot when collapsed */}
+                    {isCollapsed && item.badge && (
+                      <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-cyan-600 border-2 border-white" />
+                    )}
                   </div>
-                  <div className="truncate">
-                    <div className="truncate">{item.label}</div>
-                    <div className="text-[11px] font-normal text-slate-400 truncate">
-                      {item.subtitle}
+
+                  {!isCollapsed && (
+                    <div className="truncate">
+                      <div className="truncate">{item.label}</div>
+                      <div className="text-[11px] font-normal text-slate-400 truncate">
+                        {item.subtitle}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
 
-                {item.badge && (
+                {!isCollapsed && item.badge && (
                   <span
                     className={`ml-2 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
                       item.badgeColor || 'bg-slate-100 text-slate-600'
@@ -147,24 +167,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
           })}
         </div>
 
-        {/* Free Deployment & Support Card */}
-        <div className="p-4 border-t border-slate-100 bg-slate-50/70">
-          <div className="p-3 bg-white rounded-xl border border-slate-200 shadow-2xs">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-              <span>100% Free Deployment</span>
+        {/* Bottom Collapse Toggle Button */}
+        <div className="p-3 border-t border-slate-100 bg-slate-50/70 hidden md:block">
+          <button
+            onClick={() => setIsCollapsed((prev) => !prev)}
+            title={isCollapsed ? 'Buka Sidebar' : 'Sembunyikan Sidebar'}
+            className={`w-full flex items-center rounded-xl py-2 px-3 text-xs font-semibold text-slate-600 hover:bg-white hover:text-slate-900 hover:shadow-2xs transition-all border border-transparent hover:border-slate-200 ${
+              isCollapsed ? 'justify-center' : 'justify-between'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {isCollapsed ? (
+                <PanelLeftOpen size={18} className="text-cyan-600" />
+              ) : (
+                <>
+                  <PanelLeftClose size={18} className="text-slate-500" />
+                  <span className="truncate">Sembunyikan Sidebar</span>
+                </>
+              )}
             </div>
-            <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
-              Dapat di-deploy gratis di Vercel/Cloudflare Pages tanpa biaya bulanan selamanya.
-            </p>
-            <button
-              onClick={() => handleSelectTab('settings')}
-              className="mt-2.5 w-full text-xs font-semibold text-cyan-700 hover:text-cyan-800 flex items-center justify-between"
-            >
-              <span>Lihat Panduan Deploy</span>
-              <ChevronRight size={14} />
-            </button>
-          </div>
+            {!isCollapsed && <ChevronLeft size={15} className="text-slate-400" />}
+          </button>
         </div>
       </aside>
     </>

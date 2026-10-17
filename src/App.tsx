@@ -31,6 +31,7 @@ export function App() {
   // Navigation
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
 
   // Core App State loaded from Local-First Storage & Backend API
   const [storeProfile, setStoreProfile] = useState<StoreProfile>(storage.getStoreProfile());
@@ -259,10 +260,16 @@ export function App() {
           summary={summary}
           isMobileMenuOpen={isMobileMenuOpen}
           setIsMobileMenuOpen={setIsMobileMenuOpen}
+          isCollapsed={isSidebarCollapsed}
+          setIsCollapsed={setIsSidebarCollapsed}
         />
 
         {/* Content Area */}
-        <main className="flex-1 md:pl-64 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full">
+        <main
+          className={`flex-1 ${
+            isSidebarCollapsed ? 'md:pl-20' : 'md:pl-64'
+          } transition-all duration-300 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full`}
+        >
           {activeTab === 'dashboard' && (
             <OverviewTab
               summary={summary}
