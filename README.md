@@ -124,3 +124,4 @@ npm run dev
 
 # 3. Buka browser di http://localhost:5173
 ```
+CI/CD Pipeline Test
