@@ -79,10 +79,50 @@ ${diff}
   console.log('Mengirim diff ke Google Gemini API...');
 
   const cleanApiKey = apiKey.trim();
-  const models = ['gemini-1.5-flash', 'gemini-2.0-flash', 'gemini-1.5-pro'];
+
+  // 1. Panggil ModelService.ListModels untuk melihat daftar model yang tersedia
+  console.log('🔍 Memeriksa daftar model yang tersedia via ModelService.ListModels...');
+  let availableModels = [];
+  try {
+    const listRes = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(cleanApiKey)}`,
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': cleanApiKey,
+        },
+      }
+    );
+
+    if (listRes.ok) {
+      const listData = await listRes.json();
+      availableModels = (listData.models || [])
+        .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
+        .map((m) => m.name.replace('models/', ''));
+      console.log('📋 Model yang aktif & mendukung generateContent:', availableModels.join(', '));
+    } else {
+      const errText = await listRes.text();
+      console.error(`❌ [ListModels Error] HTTP ${listRes.status}: ${errText}`);
+    }
+  } catch (err) {
+    console.error('❌ Gagal menghubungi ListModels endpoint:', err.message);
+  }
+
+  // Prioritaskan model flash yang tersedia, atau fallback default
+  const preferredModels = [
+    ...availableModels.filter((m) => m.includes('flash')),
+    ...availableModels,
+    'gemini-1.5-flash',
+    'gemini-2.0-flash',
+    'gemini-1.5-pro',
+  ];
+  const uniqueModels = [...new Set(preferredModels)];
+
+  console.log('Target model urutan eksekusi:', uniqueModels.slice(0, 5).join(' -> '));
+
   let reviewMarkdown = null;
 
-  for (const model of models) {
+  for (const model of uniqueModels) {
     try {
       console.log(`Mencoba model ${model}...`);
       const response = await fetch(
