@@ -153,6 +153,19 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
     return clean;
   };
 
+  const getCustomerInitials = (name: string) => {
+    if (!name) return 'PL';
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'PL';
+    return (
+      parts
+        .map((n) => n[0])
+        .slice(0, 2)
+        .join('')
+        .toUpperCase() || 'PL'
+    );
+  };
+
   const handleOpenWhatsApp = (cust: CustomerSummary) => {
     const clean = getCleanPhone(cust.phone);
     if (!clean || clean.length < 9) {
@@ -357,12 +370,7 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredCustomers.map((cust, idx) => {
-            const initials = cust.name
-              .split(' ')
-              .map((n) => n[0])
-              .slice(0, 2)
-              .join('')
-              .toUpperCase();
+            const initials = getCustomerInitials(cust.name);
 
             return (
               <div
@@ -470,12 +478,7 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
             <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-full bg-cyan-600 text-white font-bold flex items-center justify-center text-sm shadow-sm">
-                  {selectedCustomer.name
-                    .split(' ')
-                    .map((n) => n[0])
-                    .slice(0, 2)
-                    .join('')
-                    .toUpperCase()}
+                  {getCustomerInitials(selectedCustomer.name)}
                 </div>
                 <div>
                   <h3 className="font-bold text-slate-800 text-lg">
