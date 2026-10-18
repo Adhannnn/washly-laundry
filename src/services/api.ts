@@ -21,7 +21,7 @@ export const getBackendApiUrl = (): string => {
   return (
     localStorage.getItem(API_URL_KEY) ||
     import.meta.env.VITE_API_URL ||
-    'http://192.168.1.10:5000'
+    'https://api.washlylaundry.my.id'
   );
 };
 
