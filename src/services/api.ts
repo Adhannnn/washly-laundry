@@ -18,11 +18,18 @@ import { storage } from './storage';
 const API_URL_KEY = 'washly_backend_api_url';
 
 export const getBackendApiUrl = (): string => {
-  return (
-    localStorage.getItem(API_URL_KEY) ||
-    import.meta.env.VITE_API_URL ||
-    'https://api.washlylaundry.my.id'
-  );
+  const customUrl = localStorage.getItem(API_URL_KEY);
+  if (customUrl) return customUrl;
+
+  const envUrl = import.meta.env.VITE_API_URL;
+  // If local development environment URL is provided (e.g., localhost or LAN IP)
+  if (envUrl && !envUrl.includes('washlylaundry.my.id')) {
+    return envUrl;
+  }
+
+  // Same-origin relative path: Vercel rewrites proxy /api to backend automatically.
+  // This hides backend tunnel URL completely from client DevTools Network tab.
+  return '';
 };
 
 export const setBackendApiUrl = (url: string): void => {
