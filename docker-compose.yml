@@ -41,12 +41,12 @@ services:
       postgres:
         condition: service_healthy
 
-  # 3. Cloudflare Tunnel (100% Free - Otomatis Online ke Internet)
+  # 3. Cloudflare Tunnel (100% Free - Otomatis Online ke Internet via washlylaundry.my.id)
   tunnel:
     image: cloudflare/cloudflared:latest
     container_name: washly-tunnel
     restart: unless-stopped
-    command: tunnel --no-autoupdate --url http://washly-backend:5000
+    command: tunnel run --token ${CLOUDFLARE_TUNNEL_TOKEN}
     depends_on:
       - washly-backend
 
