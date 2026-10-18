@@ -57,6 +57,31 @@ Proyek ini dibangun menggunakan arsitektur **Local-First & 100% Free Deployment*
    - **Wajib** menggunakan Parameterized Queries PostgreSQL (`$1`, `$2`, dll.).
    - **Dilarang** melakukan interpolasi string atau template literal di dalam SQL string untuk mencegah SQL Injection.
 
+### C. Standar Desain, UI/UX & Kebersihan Kode (Wajib Antislop)
+Seluruh AI Agent dan pengembang yang memodifikasi antarmuka (UI), salinan teks (*copywriting*), tata letak seluler (*mobile layout*), aksesibilitas (*human*), atau komentar kode **WAJIB** membaca dan menerapkan pedoman dari skills `antislop` yang terpasang di `.agents/skills/`:
+
+1. **Anti-Slop Core Filter (`.agents/skills/antislop/SKILL.md`):**
+   - **Purpose Test:** Setiap elemen visual (gradien, border glow, shadow, card layout) wajib memiliki tujuan fungsional nyata (*hierarchy*, *clarity*, *identity*). Dilarang menyematkan efek kosmetik klise ala AI generic.
+   - **Liveliness Bar:** Desain harus terasa hidup, spesifik, dan khas untuk Washly Laundry, bukan sekadar template dashboard steril default.
+2. **UI & Visual Design (`.agents/skills/antislop-ui/SKILL.md`):**
+   - Hirarki visual jelas: jangan semua card/tombol berebut kontras dan perhatian.
+   - Warna berbobot: hindari palet ungu-neon/cyan futuristik generik jika tidak selaras dengan identitas laundry yang bersih, segar, dan profesional.
+   - Komponen fungsional: micro-interactions & transisi harus halus, bertujuan memandu alur kasir/owner, bukan animasi berlebihan.
+3. **Copywriting & Teks Aplikasi (`.agents/skills/antislop-copywriting/SKILL.md`):**
+   - Bahasa Indonesia natural, lugas, dan bersahabat.
+   - **Dilarang menggunakan jargon AI klise:** "Solusi mutakhir", "Revolusioner", "Meningkatkan efisiensi bisnis Anda", "Menyeluruh", "Seamless". Gunakan istilah kasir riil seperti "Cetak Struk", "Simpan Pesanan", "Sisa Bayar".
+   - CTA (Call to Action) jelas, to the point, dan mencerminkan aksi kasir sesungguhnya.
+4. **Manusia & Aksesibilitas (`.agents/skills/antislop-human/SKILL.md`):**
+   - Kontras warna teks terhadap background wajib lolos standar keterbacaan mata manusia di berbagai kondisi cahaya outlet.
+   - Navigasi keyboard dan fokus interaktif wajib tampak nyata (*visible focus rings*).
+5. **Layout Mobile & Tablet POS (`.agents/skills/antislop-layoutmobile/SKILL.md`):**
+   - Seluruh modul kasir (`laundry_pos` & `retail_pos`) harus responsif dan nyaman digunakan pada layar sentuh (touchscreen) ponsel hingga tablet kasir outlet.
+   - Target sentuh tombol / input minimal **44x44px** agar tidak memicu salah tekan saat kasir melayani antrian pelanggan.
+   - Zero horizontal overflow: dilarang ada scrollbar horizontal liar di perangkat mobile.
+6. **Kebersihan Komentar Kode (`.agents/skills/antislop-code/SKILL.md`):**
+   - Bersihkan komentar kode generik buatan AI yang tidak menambah informasi (misal: `// render button`, `// handle click`).
+   - Pertahankan komentar yang mendokumentasikan keputusan teknis non-trivial, aturan bisnis, atau alasan keamanan.
+
 ---
 
 ## 🧪 3. Standar Pengujian & Validasi Lokal (Local Testing)
@@ -175,3 +200,23 @@ git checkout main
 git pull origin main
 ```
 Pipeline pada `main` akan otomatis mendeploy frontend ke Vercel dan backend ke laptop server.
+
+---
+
+## 🛡️ 7. Antislop Skill Pointers
+
+<!-- antislop:start -->
+## antislop
+For UI, copy, people, mobile layout, or code comments work, read these installed skill files directly (use these paths even if a same-named global skill exists):
+- Core filter, always on: `antislop`: `.agents/skills/antislop/SKILL.md`
+- UI / visual: `antislop-ui`: `.agents/skills/antislop-ui/SKILL.md`
+- Copy & text: `antislop-copywriting`: `.agents/skills/antislop-copywriting/SKILL.md`
+- People: `antislop-human`: `.agents/skills/antislop-human/SKILL.md`
+- Mobile / responsive: `antislop-layoutmobile`: `.agents/skills/antislop-layoutmobile/SKILL.md`
+- Code comments: `antislop-code`: `.agents/skills/antislop-code/SKILL.md`
+Before starting, follow the core's "Two Usage Modes" section in strict order: explicit session instruction first, then global preference, then ask. A session instruction always wins. For a resolved mode, say `antislop active: <mode> (session override).` or `antislop active: <mode> (global preference).` once before presenting findings or making edits, using the actual mode and source. Acknowledging the user's request without naming the source does not replace this notice.
+Only an explicit choice of antislop during or after selects a session mode. A request to review, audit, or avoid file edits does not select a mode; read the global preference in that case. Another skill's mode does not select antislop's mode.
+If the mode is unresolved, ask during/after and end the response; wait for the answer before any UI review, planning, or concept. For read-only tasks, put the active-mode notice only at the start of the final answer, never in progress messages. For editing tasks, announce before the first edit and omit it from the final answer.
+To update antislop later: `npx antislop-ai --update`, or run `npx antislop-ai` and pick Overwrite them.
+<!-- antislop:end -->
+
