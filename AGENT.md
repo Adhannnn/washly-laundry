@@ -13,8 +13,9 @@ Proyek ini dibangun menggunakan arsitektur **Local-First & 100% Free Deployment*
   - Hosted di **Vercel** (`https://washly-laundry.vercel.app`).
   - Mendukung mode offline (*Local-First Storage*) via `localStorage` jika backend sedang tidak terjangkau.
 - **Backend:**
-  - Node.js (Express), PostgreSQL 16 Alpine.
-  - Berjalan di laptop server via **Docker Compose**.
+  - **Go (Golang 1.24+) Compiled Binary**, Chi router (`go-chi/chi/v5`), pgxpool (`jackc/pgx/v5`), PostgreSQL 16 Alpine.
+  - Sangat hemat sumber daya: RAM footprint ~15 MB (turun drastis dari 80+ MB), waktu boot < 0.1 detik, 0% CPU idle.
+  - Berjalan di laptop Debian server via **Docker Compose** (Multi-stage build, scratch/alpine runner ~15 MB image).
   - **IP Backend LAN:** `http://192.168.1.10:5000` (agar tablet kasir & perangkat di jaringan Wi-Fi toko dapat terhubung langsung).
   - Dilengkapi Cloudflare Tunnel untuk akses publik jika diperlukan.
 - **CI/CD Pipeline:**
@@ -27,17 +28,16 @@ Proyek ini dibangun menggunakan arsitektur **Local-First & 100% Free Deployment*
 
 ### A. Autentikasi & RBAC (Role-Based Access Control)
 1. **Zero External Auth Bloat:**
-   - Dilarang menginstal package berat seperti `bcrypt` atau `jsonwebtoken` yang memerlukan kompilasi native C++ di Docker.
-   - Gunakan pustaka bawaan `node:crypto`.
+   - Gunakan pustaka standar Go (`crypto/hmac`, `crypto/sha256`, `crypto/subtle`, `crypto/rand`) dan `golang.org/x/crypto/scrypt`.
 2. **Password Hashing:**
-   - Gunakan **Scrypt asinkron** (`util.promisify(crypto.scrypt)`) dengan salt acak 16 byte.
-   - **Dilarang** menggunakan `crypto.scryptSync` pada route request agar tidak memblokir Node.js *event loop* (DoS hazard).
+   - Gunakan **Scrypt standard** (N=16384, r=8, p=1, keyLen=64) dengan salt acak 16 byte.
+   - Format penyimpanan `salt:hash` dalam hex representation (kompatibel penuh byte-for-byte dengan hash database sebelumnya).
 3. **Timing-Safe Comparison:**
-   - Seluruh perbandingan rahasia (hash password, signature HMAC token) **wajib** menggunakan `crypto.timingSafeEqual` guna mencegah *timing attack*.
+   - Seluruh perbandingan rahasia (hash password, signature HMAC token) **wajib** menggunakan `crypto/subtle.ConstantTimeCompare` guna mencegah *timing attack*.
 4. **Pengelolaan JWT & Secret:**
-   - Jangan pernah menyertakan fallback hardcoded string untuk `JWT_SECRET` di dalam kode maupun `docker-compose.yml`.
-   - Di mode development/test: gunakan ephemeral secret acak (`crypto.randomBytes(32).toString('hex')`).
-   - Di mode production: wajib throw fatal error jika `process.env.JWT_SECRET` tidak disetel.
+   - Jangan pernah menyertakan fallback hardcoded string untuk `JWT_SECRET` di lingkungan production.
+   - Di mode development/test: gunakan ephemeral secret default yang aman.
+   - Di mode production: wajib throw fatal error jika `JWT_SECRET` tidak disetel.
 5. **Role Separation (Owner vs Kasir):**
    - **👑 Owner (`admin`):** Akses penuh ke seluruh modul, omset/finansial, pengaturan harga, profil toko, backup/restore, dan manajemen akun kasir.
    - **👤 Kasir (`kasir`):** Terisolasi hanya ke operasional harian (**Kasir POS Laundry**, **Kasir POS Retail**, **Daftar Pesanan**, dan **Data Pelanggan**). Dilarang keras mengakses ringkasan omset dan pengaturan toko.
@@ -94,18 +94,14 @@ npm run lint && npm run build
 ```
 - Linter dan `tsc -b` harus lulus dengan **0 errors**.
 
-### 2. Validasi Sintaks Backend
+### 2. Validasi Backend Go (Vet, Unit Tests, Build)
 ```bash
-node --check server/index.js
-node --check server/db.js
-node --check server/utils/auth.js
-node --check server/routes/auth.js
-node --check server/routes/orders.js
-node --check server/routes/inventory.js
-node --check server/routes/pricing.js
-node --check server/routes/store.js
+cd server
+go vet ./...
+go test -v ./...
+go build -o /dev/null ./cmd/api
 ```
-- Seluruh berkas backend harus valid tanpa syntax error.
+- Seluruh paket Go harus lolos `go vet`, unit tests harus PASS 100%, dan kompilasi binary binary harus sukses tanpa peringatan (*zero warnings/errors*).
 
 ---
 

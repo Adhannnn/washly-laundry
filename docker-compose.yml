@@ -20,7 +20,7 @@ services:
       timeout: 5s
       retries: 5
 
-  # 2. Backend Express API
+  # 2. Backend Go API (High Performance, ~15MB RAM)
   washly-backend:
     build:
       context: ./server

@@ -1,0 +1,82 @@
+package utils
+
+import (
+	"testing"
+)
+
+func TestHashAndVerifyPassword(t *testing.T) {
+	password := "washlySuperSecure2026!"
+
+	hash, err := HashPassword(password)
+	if err != nil {
+		t.Fatalf("Failed to hash password: %v", err)
+	}
+
+	if hash == "" {
+		t.Fatal("Expected non-empty password hash")
+	}
+
+	// Verify correct password
+	if !VerifyPassword(password, hash) {
+		t.Fatal("Expected VerifyPassword to return true for correct password")
+	}
+
+	// Verify incorrect password
+	if VerifyPassword("wrongPassword123", hash) {
+		t.Fatal("Expected VerifyPassword to return false for wrong password")
+	}
+
+	// Verify malformed hash format
+	if VerifyPassword(password, "invalidhashformathere") {
+		t.Fatal("Expected VerifyPassword to return false for malformed hash")
+	}
+}
+
+func TestJWTTokenGenerationAndVerification(t *testing.T) {
+	secret := "test-secret-key-for-unit-testing"
+	userID := "usr_12345"
+	username := "admin"
+	role := "owner"
+	fullName := "Adhan"
+
+	token, err := GenerateToken(userID, username, role, fullName, secret)
+	if err != nil {
+		t.Fatalf("Failed to generate token: %v", err)
+	}
+
+	if token == "" {
+		t.Fatal("Expected non-empty JWT token")
+	}
+
+	// Verify valid token
+	payload, err := VerifyToken(token, secret)
+	if err != nil {
+		t.Fatalf("Failed to verify token: %v", err)
+	}
+
+	if payload.ID != userID {
+		t.Errorf("Expected userID %s, got %s", userID, payload.ID)
+	}
+	if payload.Username != username {
+		t.Errorf("Expected username %s, got %s", username, payload.Username)
+	}
+	if payload.Role != role {
+		t.Errorf("Expected role %s, got %s", role, payload.Role)
+	}
+	if payload.Name != fullName {
+		t.Errorf("Expected fullName %s, got %s", fullName, payload.Name)
+	}
+
+	// Verify token with wrong secret
+	_, err = VerifyToken(token, "wrong-secret-key")
+	if err == nil {
+		t.Fatal("Expected VerifyToken to fail with wrong secret")
+	}
+
+	// Verify tampered token
+	tamperedToken := token + "tampered"
+	_, err = VerifyToken(tamperedToken, secret)
+	if err == nil {
+		t.Fatal("Expected VerifyToken to fail with tampered token")
+	}
+}

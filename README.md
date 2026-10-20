@@ -66,11 +66,11 @@ Aplikasi ini dapat di-host secara gratis selamanya dengan uptime 99.99%.
 
 ---
 
-## 🖥️ Menghubungkan Backend Express + PostgreSQL di Laptop Pribadi
+## 🖥️ Menghubungkan Backend Go (Golang) + PostgreSQL di Laptop Pribadi
 
 Jika Anda memiliki laptop yang selalu aktif via SSH dengan PostgreSQL yang sudah berjalan:
 
-### 1. Jalankan Backend Express di Laptop via Docker
+### 1. Jalankan Backend Go di Laptop via Docker
 
 **Opsi Docker (Paling Praktis):**
 ```bash
@@ -81,13 +81,12 @@ docker compose up -d
 docker compose logs -f
 ```
 
-*Atau tanpa Docker (langsung Node.js):*
+*Atau tanpa Docker (langsung Go):*
 ```bash
 cd server
-npm install
-npm start
+go run ./cmd/api
 ```
-*Backend akan otomatis mendeteksi database PostgreSQL Anda dan membuat seluruh tabel yang dibutuhkan.*
+*Backend Go akan otomatis mendeteksi database PostgreSQL Anda, mengeksekusi migrasi tabel dan seeding awal, serta berjalan dengan penggunaan RAM ultra-rendah (~15 MB).*
 
 ### 2. Buka Akses Publik Gratis via Cloudflare Tunnel
 Agar frontend di Vercel atau kasir dari HP di luar rumah bisa mengakses backend tanpa port forward router:

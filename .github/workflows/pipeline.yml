@@ -65,29 +65,27 @@ jobs:
   # ⚙️ BACKEND PIPELINE: BE Check -> BE Build -> BE Deploy
   # =====================================================================
   be-check:
-    name: "BE 1. Check & Validate"
+    name: "BE 1. Check & Validate (Go)"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Setup Go
+        uses: actions/setup-go@v5
         with:
-          node-version: 20
+          go-version: 'stable'
+          cache-dependency-path: server/go.sum
 
-      - name: Validate Backend Syntax
+      - name: Validate Backend (Vet & Test)
+        working-directory: ./server
         run: |
-          echo "🔍 Memeriksa sintaks route dan database backend..."
-          node --check server/index.js
-          node --check server/db.js
-          node --check server/utils/auth.js
-          node --check server/routes/auth.js
-          node --check server/routes/orders.js
-          node --check server/routes/inventory.js
-          node --check server/routes/pricing.js
-          node --check server/routes/store.js
-          echo "✅ Semua berkas backend valid tanpa syntax error!"
+          echo "🔍 Menjalankan go vet & unit tests..."
+          go vet ./...
+          go test -v ./...
+          echo "🔨 Menguji kompilasi binary Go..."
+          go build -o /dev/null ./cmd/api
+          echo "✅ Seluruh kode backend Go valid dan siap kompilasi!"
 
   be-build:
     name: "BE 2. Container Build Test"
