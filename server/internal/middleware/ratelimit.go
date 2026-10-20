@@ -15,26 +15,30 @@ type clientLimit struct {
 }
 
 var (
-	clientsMu sync.Mutex
-	clients   = make(map[string]*clientLimit)
+	clientsMu   sync.Mutex
+	clients     = make(map[string]*clientLimit)
+	cleanupOnce sync.Once
 )
 
 // RateLimit limits requests to maxRequests per window duration based on IP
 func RateLimit(maxRequests int, window time.Duration) func(http.Handler) http.Handler {
-	// Background cleanup of expired entries
-	go func() {
-		for {
-			time.Sleep(window)
-			clientsMu.Lock()
-			now := time.Now()
-			for ip, cl := range clients {
-				if now.After(cl.resetTime) {
-					delete(clients, ip)
+	// Background cleanup of expired entries (only started once)
+	cleanupOnce.Do(func() {
+		go func() {
+			ticker := time.NewTicker(window)
+			defer ticker.Stop()
+			for range ticker.C {
+				clientsMu.Lock()
+				now := time.Now()
+				for ip, cl := range clients {
+					if now.After(cl.resetTime) {
+						delete(clients, ip)
+					}
 				}
+				clientsMu.Unlock()
 			}
-			clientsMu.Unlock()
-		}
-	}()
+		}()
+	})
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

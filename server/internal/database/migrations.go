@@ -289,6 +289,53 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		log.Println("🌱 Seeded compatibility pricing config")
 	}
 
+	// Migrate legacy tables if they exist (backward compatibility & zero data loss)
+	_, _ = pool.Exec(ctx, `
+		DO $$
+		BEGIN
+			IF EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'laundry_orders') THEN
+				-- Migrate legacy customers
+				INSERT INTO customers (id, name, phone, address, total_orders, total_spent, created_at)
+				SELECT 
+					'cst_' || md5(customer_phone),
+					customer_name,
+					customer_phone,
+					MAX(customer_address),
+					COUNT(*),
+					COALESCE(SUM(total_amount), 0),
+					MIN(created_at)
+				FROM laundry_orders
+				WHERE customer_phone IS NOT NULL AND customer_phone != ''
+				GROUP BY customer_phone, customer_name
+				ON CONFLICT (phone) DO NOTHING;
+
+				-- Migrate legacy orders
+				INSERT INTO orders (
+					id, invoice_no, customer_name, customer_phone, customer_address,
+					cashier_name, order_type, production_status, payment_status,
+					subtotal, discount_amount, total_amount, amount_paid, change_amount,
+					notes, created_at, estimated_completion_at, completed_at
+				)
+				SELECT 
+					id, invoice_no, customer_name, customer_phone, customer_address,
+					'Kasir Toko', 'laundry_only', status, payment_status,
+					subtotal, discount, total_amount, amount_paid, change,
+					notes, created_at, estimated_completion_at, completed_at
+				FROM laundry_orders
+				ON CONFLICT (id) DO NOTHING;
+			END IF;
+
+			IF EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'inventory_items') THEN
+				-- Migrate legacy inventory items
+				INSERT INTO products (id, name, category, unit, cost_price, selling_price, current_stock, min_stock_alert, is_active, updated_at)
+				SELECT 
+					id, name, category, unit, cost_price, selling_price, stock_quantity, min_stock_alert, TRUE, updated_at
+				FROM inventory_items
+				ON CONFLICT (id) DO NOTHING;
+			END IF;
+		END $$;
+	`)
+
 	log.Println("✅ Database schema migration and seeding finished successfully")
 	return nil
 }

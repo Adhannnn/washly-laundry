@@ -46,10 +46,10 @@ async function run() {
     diff = diff.slice(0, 25000) + '\n\n[... Diff dipotong karena terlalu panjang ...]';
   }
 
-  const prompt = `Anda adalah "Jarwo AI", Senior Staff Software Engineer & Security Auditor untuk proyek Washly Laundry (Tech stack: React 19, TypeScript, Tailwind CSS, Vite, Node.js Express, PostgreSQL).
+  const prompt = `Anda adalah "Jarwo AI", Senior Staff Software Engineer & Security Auditor untuk proyek Washly Laundry (Tech stack: React 19, TypeScript, Tailwind CSS, Vite, Go 1.24 Chi Router, PostgreSQL).
 
 Tugas Anda:
-Lakukan code review terhadap git diff dari Pull Request berikut secara teliti, konstruktif, dan objektif.
+Lakukan code review terhadap git diff dari Pull Request berikut secara teliti, konstruktif, dan objektif. Modul backend telah dimigrasikan dari Node.js ke Go (Golang) compiled binary untuk efisiensi memori dan arsitektur database ter-normalisasi.
 
 ATURAN SEVERITY GATE & EVALUASI KEPARAHAN:
 Evaluasi seluruh kode dan tentukan TINGKAT KEPARAHAN TERTINGGI (HIGHEST SEVERITY) dari temuan Anda:
@@ -124,14 +124,18 @@ ${diff}
     console.error('❌ Gagal menghubungi ListModels endpoint:', err.message);
   }
 
-  // Prioritaskan model flash yang tersedia, atau fallback default
+  // Prioritaskan model modern yang cepat dan mendukung teks (hindari tts/image/audio)
+  const validTextModels = availableModels.filter(
+    (m) => !m.includes('tts') && !m.includes('image') && !m.includes('transcribe') && !m.includes('audio')
+  );
+
   const preferredModels = [
-    ...availableModels.filter((m) => m.includes('flash')),
-    ...availableModels,
-    'gemini-2.5-flash',
-    'gemini-1.5-flash',
-    'gemini-2.0-flash',
-    'gemini-1.5-pro',
+    'gemini-3.8-flash',
+    'gemini-3.5-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-flash-latest',
+    ...validTextModels.filter((m) => m.includes('flash')),
+    ...validTextModels,
   ];
   const uniqueModels = [...new Set(preferredModels)];
 
@@ -154,7 +158,7 @@ ${diff}
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: {
               temperature: 0.2,
-              maxOutputTokens: 4096,
+              maxOutputTokens: 8192,
             },
           }),
         }
@@ -167,7 +171,11 @@ ${diff}
       }
 
       const data = await response.json();
-      reviewMarkdown = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      reviewMarkdown = parts.map((p) => p.text || '').join('').trim();
+      const finishReason = data?.candidates?.[0]?.finishReason;
+      console.log(`Finish reason model ${model}: ${finishReason}`);
+
       if (reviewMarkdown) {
         console.log(`✅ Sukses mendapatkan review dari ${model}!`);
         break;

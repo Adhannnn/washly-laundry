@@ -264,10 +264,14 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		if itemSubtotal == 0 {
 			itemSubtotal = subtotal
 		}
-		_, _ = tx.Exec(r.Context(), `
+		_, err = tx.Exec(r.Context(), `
 			INSERT INTO order_items (id, order_id, item_type, item_name, qty, unit, unit_price, subtotal)
 			VALUES ($1, $2, 'service', $3, $4, 'kg', $5, $6)
 		`, itemID, orderID, serviceName, weightKg, unitPrice, itemSubtotal)
+		if err != nil {
+			utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat rincian layanan cucian.")
+			return
+		}
 	}
 
 	// 5. Save Retail Items & Deduct Stock
@@ -301,10 +305,14 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 
 		if qty > 0 {
 			rItemID := "itm_" + uuid.New().String()
-			_, _ = tx.Exec(r.Context(), `
+			_, err = tx.Exec(r.Context(), `
 				INSERT INTO order_items (id, order_id, item_type, product_id, item_name, qty, unit, unit_price, subtotal)
 				VALUES ($1, $2, 'product', $3, $4, $5, 'pcs', $6, $7)
 			`, rItemID, orderID, prodID, prodName, qty, price, itemSubtotal)
+			if err != nil {
+				utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat item retail pesanan.")
+				return
+			}
 
 			// Deduct inventory stock & record mutation
 			if prodID != "" {
@@ -326,20 +334,56 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 6. Record Payment
+	// 6. Deduct raw detergent if shop soap is used
+	soapOption, _ := body["soap_option"].(string)
+	if soapOption == "" {
+		soapOption, _ = body["soapOption"].(string)
+	}
+	if soapOption == "shop_soap" && weightKg > 0 {
+		var soapID, soapName string
+		var currentStock float64
+		err = tx.QueryRow(r.Context(), `
+			SELECT id, name, current_stock FROM products 
+			WHERE (category = 'raw_material' OR category = 'soap') AND is_active = TRUE
+			ORDER BY created_at ASC LIMIT 1
+		`).Scan(&soapID, &soapName, &currentStock)
+
+		if err == nil {
+			deductQty := weightKg * 0.05
+			rem := currentStock - deductQty
+			if rem < 0 {
+				rem = 0
+			}
+			_, _ = tx.Exec(r.Context(), `UPDATE products SET current_stock = $1, updated_at = NOW() WHERE id = $2`, rem, soapID)
+			_, _ = tx.Exec(r.Context(), `
+				INSERT INTO stock_mutations (id, product_id, mutation_type, qty_change, remaining_stock, reference_id, notes, created_by_user_id)
+				VALUES ($1, $2, 'usage', $3, $4, $5, $6, $7)
+			`, uuid.New().String(), soapID, -deductQty, rem, invoiceNo, fmt.Sprintf("Pemakaian deterjen cuci %.2f kg", weightKg), cashierID)
+		}
+	}
+
+	// 7. Record Payment
 	if amountPaid > 0 {
-		_, _ = tx.Exec(r.Context(), `
+		_, err = tx.Exec(r.Context(), `
 			INSERT INTO order_payments (id, order_id, payment_method, amount, received_by_user_id)
 			VALUES ($1, $2, $3, $4, $5)
 		`, uuid.New().String(), orderID, paymentMethod, amountPaid, cashierID)
+		if err != nil {
+			utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat pembayaran pesanan.")
+			return
+		}
 	}
 
-	// 7. Update Customer Statistics
-	_, _ = tx.Exec(r.Context(), `
+	// 8. Update Customer Statistics
+	_, err = tx.Exec(r.Context(), `
 		UPDATE customers 
 		SET total_orders = total_orders + 1, total_spent = total_spent + $1, updated_at = NOW()
 		WHERE id = $2
 	`, totalAmount, customerID)
+	if err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui data statistik pelanggan.")
+		return
+	}
 
 	if err := tx.Commit(r.Context()); err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal menyelesaikan penyimpanan pesanan.")
