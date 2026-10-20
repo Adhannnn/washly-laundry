@@ -1,0 +1,521 @@
+package handlers
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/Adhannnn/washly-laundry/server/internal/database"
+	"github.com/Adhannnn/washly-laundry/server/internal/middleware"
+	"github.com/Adhannnn/washly-laundry/server/internal/models"
+	"github.com/Adhannnn/washly-laundry/server/internal/utils"
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+type OrderHandler struct {
+	DB *database.DB
+}
+
+func NewOrderHandler(db *database.DB) *OrderHandler {
+	return &OrderHandler{DB: db}
+}
+
+func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
+	query := `
+		SELECT 
+			o.id, o.invoice_no, o.customer_id, o.customer_name, o.customer_phone, 
+			COALESCE(o.customer_address, ''), COALESCE(o.cashier_id, ''), o.cashier_name,
+			o.order_type, o.production_status, o.payment_status, o.subtotal, 
+			o.discount_amount, o.total_amount, o.amount_paid, o.change_amount,
+			COALESCE(o.notes, ''), COALESCE(o.rack_location, ''), o.wa_notification_sent,
+			o.created_at, o.estimated_completion_at, o.completed_at
+		FROM orders o
+		ORDER BY o.created_at DESC
+		LIMIT 200
+	`
+	rows, err := h.DB.Pool.Query(r.Context(), query)
+	if err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal mengambil daftar pesanan.")
+		return
+	}
+	defer rows.Close()
+
+	orders := make([]models.Order, 0)
+	for rows.Next() {
+		var o models.Order
+		var custID, cashierID *string
+		if err := rows.Scan(
+			&o.ID, &o.InvoiceNo, &custID, &o.CustomerName, &o.CustomerPhone,
+			&o.CustomerAddress, &cashierID, &o.CashierName,
+			&o.OrderType, &o.ProductionStatus, &o.PaymentStatus, &o.Subtotal,
+			&o.DiscountAmount, &o.TotalAmount, &o.AmountPaid, &o.ChangeAmount,
+			&o.Notes, &o.RackLocation, &o.WANotificationSent,
+			&o.CreatedAt, &o.EstimatedCompletionAt, &o.CompletedAt,
+		); err == nil {
+			o.CustomerID = custID
+			o.CashierID = cashierID
+
+			// Defaults for compatibility with frontend LaundryOrder
+			o.RetailItems = make([]models.OrderItem, 0)
+			o.PaymentMethod = "cash"
+			o.SoapOption = "shop_soap"
+			o.PerfumeOption = "standard"
+			o.DropOffType = "customer_drop"
+			o.IronOption = true
+
+			orders = append(orders, o)
+		}
+	}
+
+	// Fetch items for these orders
+	for i := range orders {
+		itemRows, err := h.DB.Pool.Query(r.Context(), `
+			SELECT id, order_id, item_type, service_id, product_id, item_name, qty, unit, unit_cost_price, unit_price, subtotal, COALESCE(notes, '')
+			FROM order_items WHERE order_id = $1
+		`, orders[i].ID)
+		if err == nil {
+			for itemRows.Next() {
+				var it models.OrderItem
+				var sID, pID *string
+				if err := itemRows.Scan(&it.ID, &it.OrderID, &it.ItemType, &sID, &pID, &it.ItemName, &it.Qty, &it.Unit, &it.UnitCostPrice, &it.UnitPrice, &it.Subtotal, &it.Notes); err == nil {
+					it.ServiceID = sID
+					it.ProductID = pID
+					orders[i].Items = append(orders[i].Items, it)
+
+					if it.ItemType == "product" {
+						orders[i].RetailItems = append(orders[i].RetailItems, it)
+						orders[i].RetailTotal += it.Subtotal
+					} else if orders[i].ServiceName == "" {
+						// Set primary service details for frontend compatibility
+						orders[i].ServiceName = it.ItemName
+						orders[i].ServiceType = it.ItemName
+						orders[i].WeightKg = it.Qty
+						orders[i].UnitPrice = it.UnitPrice
+						orders[i].BaseAmount = it.Subtotal
+					}
+				}
+			}
+			itemRows.Close()
+		}
+	}
+
+	utils.RespondJSON(w, http.StatusOK, orders)
+}
+
+// CreateOrder handles creating a hybrid laundry & retail invoice
+func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
+	var body map[string]interface{}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		utils.RespondError(w, http.StatusBadRequest, "Format JSON tidak valid.")
+		return
+	}
+
+	customerName, _ := body["customer_name"].(string)
+	if customerName == "" {
+		customerName, _ = body["customerName"].(string)
+	}
+	customerPhone, _ := body["customer_phone"].(string)
+	if customerPhone == "" {
+		customerPhone, _ = body["customerPhone"].(string)
+	}
+	customerAddress, _ := body["customer_address"].(string)
+	if customerAddress == "" {
+		customerAddress, _ = body["customerAddress"].(string)
+	}
+
+	if customerName == "" || customerPhone == "" {
+		utils.RespondError(w, http.StatusBadRequest, "Nama dan nomor telepon pelanggan wajib diisi.")
+		return
+	}
+
+	tx, err := h.DB.Pool.Begin(r.Context())
+	if err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal memulai transaksi database.")
+		return
+	}
+	defer tx.Rollback(r.Context())
+
+	// 1. Link or Auto-Create Customer
+	var customerID string
+	err = tx.QueryRow(r.Context(), `SELECT id FROM customers WHERE phone = $1`, customerPhone).Scan(&customerID)
+	if err == pgx.ErrNoRows {
+		customerID = "cst_" + uuid.New().String()
+		_, err = tx.Exec(r.Context(), `
+			INSERT INTO customers (id, name, phone, address)
+			VALUES ($1, $2, $3, $4)
+		`, customerID, customerName, customerPhone, customerAddress)
+		if err != nil {
+			utils.RespondError(w, http.StatusInternalServerError, "Gagal membuat profil pelanggan.")
+			return
+		}
+	}
+
+	// 2. Determine Cashier Info
+	currentUser := middleware.GetUserFromContext(r.Context())
+	var cashierID *string
+	cashierName := "Kasir Toko"
+	if currentUser != nil {
+		cashierID = &currentUser.ID
+		cashierName = currentUser.Name
+	}
+
+	// 3. Generate Invoice No (e.g. WSH-YYYYMMDD-XXXX)
+	invoiceNo, _ := body["invoice_no"].(string)
+	if invoiceNo == "" {
+		invoiceNo, _ = body["invoiceNo"].(string)
+	}
+	if invoiceNo == "" {
+		nowStr := time.Now().Format("20060102")
+		invoiceNo = fmt.Sprintf("WSH-%s-%s", nowStr, uuid.New().String()[:4])
+	}
+
+	orderID := "ord_" + uuid.New().String()
+	totalAmount, _ := getFloat(body["total_amount"])
+	if totalAmount == 0 {
+		totalAmount, _ = getFloat(body["totalAmount"])
+	}
+	subtotal, _ := getFloat(body["subtotal"])
+	if subtotal == 0 {
+		subtotal = totalAmount
+	}
+	discount, _ := getFloat(body["discount"])
+	amountPaid, _ := getFloat(body["amount_paid"])
+	if amountPaid == 0 {
+		amountPaid, _ = getFloat(body["amountPaid"])
+	}
+	change, _ := getFloat(body["change"])
+	paymentMethod, _ := body["payment_method"].(string)
+	if paymentMethod == "" {
+		paymentMethod, _ = body["paymentMethod"].(string)
+		if paymentMethod == "" {
+			paymentMethod = "cash"
+		}
+	}
+	paymentStatus, _ := body["payment_status"].(string)
+	if paymentStatus == "" {
+		paymentStatus, _ = body["paymentStatus"].(string)
+		if paymentStatus == "" {
+			if amountPaid >= totalAmount && totalAmount > 0 {
+				paymentStatus = "paid"
+			} else if amountPaid > 0 {
+				paymentStatus = "partial"
+			} else {
+				paymentStatus = "unpaid"
+			}
+		}
+	}
+	notes, _ := body["notes"].(string)
+
+	// Determine order type
+	orderType := "laundry_only"
+	serviceName, _ := body["service_name"].(string)
+	if serviceName == "" {
+		serviceName, _ = body["serviceName"].(string)
+	}
+
+	// Calculate completion estimate
+	estHours := 48
+	isExpress, _ := body["is_express"].(bool)
+	if !isExpress {
+		isExpress, _ = body["isExpress"].(bool)
+	}
+	if isExpress {
+		estHours = 8
+	}
+	estCompletion := time.Now().Add(time.Duration(estHours) * time.Hour)
+
+	// Insert order header
+	_, err = tx.Exec(r.Context(), `
+		INSERT INTO orders (
+			id, invoice_no, customer_id, customer_name, customer_phone, customer_address,
+			cashier_id, cashier_name, order_type, production_status, payment_status,
+			subtotal, discount_amount, total_amount, amount_paid, change_amount,
+			notes, created_at, estimated_completion_at
+		) VALUES (
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, 'received', $10,
+			$11, $12, $13, $14, $15, $16, NOW(), $17
+		)
+	`, orderID, invoiceNo, customerID, customerName, customerPhone, customerAddress,
+		cashierID, cashierName, orderType, paymentStatus,
+		subtotal, discount, totalAmount, amountPaid, change,
+		notes, estCompletion,
+	)
+	if err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal membuat nota pesanan.")
+		return
+	}
+
+	// 4. Save Main Laundry Item if present
+	weightKg, _ := getFloat(body["weight_kg"])
+	if weightKg == 0 {
+		weightKg, _ = getFloat(body["weightKg"])
+	}
+	unitPrice, _ := getFloat(body["unit_price"])
+	if unitPrice == 0 {
+		unitPrice, _ = getFloat(body["unitPrice"])
+	}
+
+	if serviceName != "" {
+		itemID := "itm_" + uuid.New().String()
+		itemSubtotal := weightKg * unitPrice
+		if itemSubtotal == 0 {
+			itemSubtotal = subtotal
+		}
+		_, _ = tx.Exec(r.Context(), `
+			INSERT INTO order_items (id, order_id, item_type, item_name, qty, unit, unit_price, subtotal)
+			VALUES ($1, $2, 'service', $3, $4, 'kg', $5, $6)
+		`, itemID, orderID, serviceName, weightKg, unitPrice, itemSubtotal)
+	}
+
+	// 5. Save Retail Items & Deduct Stock
+	retailItemsRaw, ok := body["retail_items"].([]interface{})
+	if !ok {
+		retailItemsRaw, _ = body["retailItems"].([]interface{})
+	}
+
+	for _, itRaw := range retailItemsRaw {
+		itMap, ok := itRaw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		prodID, _ := itMap["id"].(string)
+		prodName, _ := itMap["name"].(string)
+		qty, _ := getFloat(itMap["quantity"])
+		if qty == 0 {
+			qty, _ = getFloat(itMap["qty"])
+		}
+		price, _ := getFloat(itMap["selling_price"])
+		if price == 0 {
+			price, _ = getFloat(itMap["sellingPrice"])
+			if price == 0 {
+				price, _ = getFloat(itMap["price"])
+			}
+		}
+		itemSubtotal, _ := getFloat(itMap["subtotal"])
+		if itemSubtotal == 0 {
+			itemSubtotal = qty * price
+		}
+
+		if qty > 0 {
+			rItemID := "itm_" + uuid.New().String()
+			_, _ = tx.Exec(r.Context(), `
+				INSERT INTO order_items (id, order_id, item_type, product_id, item_name, qty, unit, unit_price, subtotal)
+				VALUES ($1, $2, 'product', $3, $4, $5, 'pcs', $6, $7)
+			`, rItemID, orderID, prodID, prodName, qty, price, itemSubtotal)
+
+			// Deduct inventory stock & record mutation
+			if prodID != "" {
+				var remaining float64
+				err = tx.QueryRow(r.Context(), `
+					UPDATE products 
+					SET current_stock = GREATEST(0, current_stock - $1), updated_at = NOW() 
+					WHERE id = $2 
+					RETURNING current_stock
+				`, qty, prodID).Scan(&remaining)
+
+				if err == nil {
+					_, _ = tx.Exec(r.Context(), `
+						INSERT INTO stock_mutations (id, product_id, mutation_type, qty_change, remaining_stock, reference_id, notes, created_by_user_id)
+						VALUES ($1, $2, 'sale', $3, $4, $5, 'Penjualan kasir retail', $6)
+					`, uuid.New().String(), prodID, -qty, remaining, invoiceNo, cashierID)
+				}
+			}
+		}
+	}
+
+	// 6. Record Payment
+	if amountPaid > 0 {
+		_, _ = tx.Exec(r.Context(), `
+			INSERT INTO order_payments (id, order_id, payment_method, amount, received_by_user_id)
+			VALUES ($1, $2, $3, $4, $5)
+		`, uuid.New().String(), orderID, paymentMethod, amountPaid, cashierID)
+	}
+
+	// 7. Update Customer Statistics
+	_, _ = tx.Exec(r.Context(), `
+		UPDATE customers 
+		SET total_orders = total_orders + 1, total_spent = total_spent + $1, updated_at = NOW()
+		WHERE id = $2
+	`, totalAmount, customerID)
+
+	if err := tx.Commit(r.Context()); err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal menyelesaikan penyimpanan pesanan.")
+		return
+	}
+
+	utils.RespondJSON(w, http.StatusCreated, utils.JSONResponse{
+		"id":             orderID,
+		"invoice_no":     invoiceNo,
+		"total_amount":   totalAmount,
+		"status":         "received",
+		"payment_status": paymentStatus,
+		"message":        "Pesanan berhasil dibuat.",
+	})
+}
+
+// UpdateOrderStatus transitions laundry production status (received -> washing -> drying -> ironing -> ready -> completed)
+func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var req struct {
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Status == "" {
+		utils.RespondError(w, http.StatusBadRequest, "Status pesanan tidak valid.")
+		return
+	}
+
+	var completedAt *time.Time
+	if req.Status == "completed" {
+		now := time.Now()
+		completedAt = &now
+	}
+
+	result, err := h.DB.Pool.Exec(r.Context(), `
+		UPDATE orders 
+		SET production_status = $1, 
+		    completed_at = COALESCE($2, completed_at),
+		    wa_notification_sent = CASE WHEN $1 = 'ready' THEN TRUE ELSE wa_notification_sent END,
+		    wa_notification_sent_at = CASE WHEN $1 = 'ready' THEN NOW() ELSE wa_notification_sent_at END
+		WHERE id = $3
+	`, req.Status, completedAt, id)
+
+	if err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui status pesanan.")
+		return
+	}
+
+	if result.RowsAffected() == 0 {
+		utils.RespondError(w, http.StatusNotFound, "Pesanan tidak ditemukan.")
+		return
+	}
+
+	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{
+		"message": "Status pesanan berhasil diperbarui.",
+		"status":  req.Status,
+	})
+}
+
+// UpdateOrderPayment records payments and updates order payment status
+func (h *OrderHandler) UpdateOrderPayment(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var req struct {
+		PaymentMethod string  `json:"payment_method"`
+		PaymentStatus string  `json:"payment_status"`
+		AmountPaid    float64 `json:"amount_paid"`
+		Change        float64 `json:"change"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		utils.RespondError(w, http.StatusBadRequest, "Format pembayaran tidak valid.")
+		return
+	}
+
+	if req.PaymentStatus == "" {
+		req.PaymentStatus = "paid"
+	}
+	if req.PaymentMethod == "" {
+		req.PaymentMethod = "cash"
+	}
+
+	currentUser := middleware.GetUserFromContext(r.Context())
+	var cashierID *string
+	if currentUser != nil {
+		cashierID = &currentUser.ID
+	}
+
+	_, err := h.DB.Pool.Exec(r.Context(), `
+		UPDATE orders 
+		SET payment_status = $1, amount_paid = amount_paid + $2, change_amount = $3
+		WHERE id = $4
+	`, req.PaymentStatus, req.AmountPaid, req.Change, id)
+
+	if err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui status pembayaran.")
+		return
+	}
+
+	if req.AmountPaid > 0 {
+		_, _ = h.DB.Pool.Exec(r.Context(), `
+			INSERT INTO order_payments (id, order_id, payment_method, amount, received_by_user_id)
+			VALUES ($1, $2, $3, $4, $5)
+		`, uuid.New().String(), id, req.PaymentMethod, req.AmountPaid, cashierID)
+	}
+
+	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{
+		"message":        "Pembayaran berhasil disimpan.",
+		"payment_status": req.PaymentStatus,
+	})
+}
+
+func (h *OrderHandler) DeleteOrder(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	_, err := h.DB.Pool.Exec(r.Context(), `DELETE FROM orders WHERE id = $1`, id)
+	if err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal menghapus pesanan.")
+		return
+	}
+	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{"message": "Pesanan berhasil dihapus."})
+}
+
+// GetDashboardSummary aggregates real-time financials for the dashboard overview
+func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Request) {
+	var s models.DashboardSummary
+
+	// Today's revenue
+	_ = h.DB.Pool.QueryRow(r.Context(), `
+		SELECT COALESCE(SUM(amount_paid), 0) FROM orders 
+		WHERE created_at >= CURRENT_DATE
+	`).Scan(&s.TodayRevenue)
+
+	// Monthly revenue
+	_ = h.DB.Pool.QueryRow(r.Context(), `
+		SELECT COALESCE(SUM(amount_paid), 0) FROM orders 
+		WHERE created_at >= DATE_TRUNC('month', CURRENT_DATE)
+	`).Scan(&s.MonthlyRevenue)
+
+	// Active orders (received, washing, drying, ironing)
+	_ = h.DB.Pool.QueryRow(r.Context(), `
+		SELECT COUNT(*) FROM orders 
+		WHERE production_status IN ('received', 'washing', 'drying', 'ironing')
+	`).Scan(&s.ActiveOrdersCount)
+
+	// Ready orders count
+	_ = h.DB.Pool.QueryRow(r.Context(), `
+		SELECT COUNT(*) FROM orders 
+		WHERE production_status = 'ready'
+	`).Scan(&s.ReadyOrdersCount)
+
+	// Unpaid orders count
+	_ = h.DB.Pool.QueryRow(r.Context(), `
+		SELECT COUNT(*) FROM orders 
+		WHERE payment_status = 'unpaid'
+	`).Scan(&s.UnpaidOrdersCount)
+
+	// Total kg washed this month
+	_ = h.DB.Pool.QueryRow(r.Context(), `
+		SELECT COALESCE(SUM(qty), 0) FROM order_items 
+		WHERE item_type = 'service' AND unit = 'kg' AND created_at >= DATE_TRUNC('month', CURRENT_DATE)
+	`).Scan(&s.TotalKgWashed)
+
+	utils.RespondJSON(w, http.StatusOK, s)
+}
+
+func getFloat(val interface{}) (float64, bool) {
+	if val == nil {
+		return 0, false
+	}
+	switch v := val.(type) {
+	case float64:
+		return v, true
+	case float32:
+		return float64(v), true
+	case int:
+		return float64(v), true
+	case int64:
+		return float64(v), true
+	default:
+		return 0, false
+	}
+}

@@ -1,0 +1,294 @@
+package database
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"github.com/Adhannnn/washly-laundry/server/internal/config"
+	"github.com/Adhannnn/washly-laundry/server/internal/utils"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) error {
+	log.Println("🔄 Checking and migrating database schema...")
+
+	ddl := `
+	-- 1. Users Table
+	CREATE TABLE IF NOT EXISTS users (
+		id VARCHAR(50) PRIMARY KEY,
+		username VARCHAR(50) UNIQUE NOT NULL,
+		password_hash VARCHAR(255) NOT NULL,
+		full_name VARCHAR(100) NOT NULL,
+		role VARCHAR(20) NOT NULL DEFAULT 'cashier',
+		is_active BOOLEAN DEFAULT TRUE,
+		created_at TIMESTAMPTZ DEFAULT NOW(),
+		updated_at TIMESTAMPTZ DEFAULT NOW()
+	);
+
+	-- 2. Customers Table
+	CREATE TABLE IF NOT EXISTS customers (
+		id VARCHAR(50) PRIMARY KEY,
+		name VARCHAR(255) NOT NULL,
+		phone VARCHAR(50) UNIQUE NOT NULL,
+		address TEXT,
+		notes TEXT,
+		total_orders INT DEFAULT 0,
+		total_spent NUMERIC(12, 2) DEFAULT 0,
+		created_at TIMESTAMPTZ DEFAULT NOW(),
+		updated_at TIMESTAMPTZ DEFAULT NOW()
+	);
+	CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
+
+	-- 3. Services Table (100% Configurable Laundry Services)
+	CREATE TABLE IF NOT EXISTS services (
+		id VARCHAR(50) PRIMARY KEY,
+		code VARCHAR(50) UNIQUE NOT NULL,
+		name VARCHAR(255) NOT NULL,
+		category VARCHAR(50) NOT NULL,
+		unit VARCHAR(20) NOT NULL,
+		base_price NUMERIC(12, 2) NOT NULL,
+		est_duration_hours INT NOT NULL DEFAULT 48,
+		is_active BOOLEAN DEFAULT TRUE,
+		sort_order INT DEFAULT 0,
+		created_at TIMESTAMPTZ DEFAULT NOW(),
+		updated_at TIMESTAMPTZ DEFAULT NOW()
+	);
+
+	-- 4. Service Add-ons Table (Perfumes, Soaps, Express, Delivery)
+	CREATE TABLE IF NOT EXISTS service_addons (
+		id VARCHAR(50) PRIMARY KEY,
+		name VARCHAR(100) NOT NULL,
+		type VARCHAR(50) NOT NULL,
+		price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+		price_type VARCHAR(20) NOT NULL DEFAULT 'flat',
+		is_active BOOLEAN DEFAULT TRUE,
+		sort_order INT DEFAULT 0,
+		created_at TIMESTAMPTZ DEFAULT NOW()
+	);
+
+	-- 5. Products Table (Retail Goods & Raw Materials)
+	CREATE TABLE IF NOT EXISTS products (
+		id VARCHAR(50) PRIMARY KEY,
+		sku VARCHAR(50) UNIQUE,
+		barcode VARCHAR(50),
+		name VARCHAR(255) NOT NULL,
+		category VARCHAR(50) NOT NULL,
+		unit VARCHAR(20) NOT NULL DEFAULT 'pcs',
+		cost_price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+		selling_price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+		current_stock NUMERIC(12, 2) NOT NULL DEFAULT 0,
+		min_stock_alert NUMERIC(12, 2) NOT NULL DEFAULT 5,
+		is_active BOOLEAN DEFAULT TRUE,
+		created_at TIMESTAMPTZ DEFAULT NOW(),
+		updated_at TIMESTAMPTZ DEFAULT NOW()
+	);
+
+	-- 6. Orders Table (Unified Laundry & Retail Header)
+	CREATE TABLE IF NOT EXISTS orders (
+		id VARCHAR(50) PRIMARY KEY,
+		invoice_no VARCHAR(100) UNIQUE NOT NULL,
+		customer_id VARCHAR(50) REFERENCES customers(id) ON DELETE SET NULL,
+		customer_name VARCHAR(255) NOT NULL,
+		customer_phone VARCHAR(50) NOT NULL,
+		customer_address TEXT,
+		cashier_id VARCHAR(50) REFERENCES users(id) ON DELETE SET NULL,
+		cashier_name VARCHAR(100) NOT NULL,
+		order_type VARCHAR(20) NOT NULL DEFAULT 'laundry_only',
+		production_status VARCHAR(50) NOT NULL DEFAULT 'received',
+		payment_status VARCHAR(20) NOT NULL DEFAULT 'unpaid',
+		subtotal NUMERIC(12, 2) NOT NULL,
+		discount_amount NUMERIC(12, 2) DEFAULT 0,
+		total_amount NUMERIC(12, 2) NOT NULL,
+		amount_paid NUMERIC(12, 2) DEFAULT 0,
+		change_amount NUMERIC(12, 2) DEFAULT 0,
+		notes TEXT,
+		rack_location VARCHAR(50),
+		wa_notification_sent BOOLEAN DEFAULT FALSE,
+		wa_notification_sent_at TIMESTAMPTZ,
+		created_at TIMESTAMPTZ DEFAULT NOW(),
+		estimated_completion_at TIMESTAMPTZ,
+		completed_at TIMESTAMPTZ
+	);
+	CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(production_status);
+	CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at);
+
+	-- 7. Order Items Table
+	CREATE TABLE IF NOT EXISTS order_items (
+		id VARCHAR(50) PRIMARY KEY,
+		order_id VARCHAR(50) REFERENCES orders(id) ON DELETE CASCADE,
+		item_type VARCHAR(20) NOT NULL,
+		service_id VARCHAR(50) REFERENCES services(id) ON DELETE SET NULL,
+		product_id VARCHAR(50) REFERENCES products(id) ON DELETE SET NULL,
+		item_name VARCHAR(255) NOT NULL,
+		qty NUMERIC(10, 2) NOT NULL,
+		unit VARCHAR(20) NOT NULL,
+		unit_cost_price NUMERIC(12, 2) DEFAULT 0,
+		unit_price NUMERIC(12, 2) NOT NULL,
+		subtotal NUMERIC(12, 2) NOT NULL,
+		notes TEXT,
+		created_at TIMESTAMPTZ DEFAULT NOW()
+	);
+
+	-- 8. Order Item Add-ons Table
+	CREATE TABLE IF NOT EXISTS order_item_addons (
+		id VARCHAR(50) PRIMARY KEY,
+		order_item_id VARCHAR(50) REFERENCES order_items(id) ON DELETE CASCADE,
+		addon_id VARCHAR(50) REFERENCES service_addons(id) ON DELETE SET NULL,
+		addon_name VARCHAR(100) NOT NULL,
+		price NUMERIC(12, 2) NOT NULL,
+		created_at TIMESTAMPTZ DEFAULT NOW()
+	);
+
+	-- 9. Order Payments Table (Supports Cash, QRIS, DP, Split Payment)
+	CREATE TABLE IF NOT EXISTS order_payments (
+		id VARCHAR(50) PRIMARY KEY,
+		order_id VARCHAR(50) REFERENCES orders(id) ON DELETE CASCADE,
+		payment_method VARCHAR(50) NOT NULL,
+		amount NUMERIC(12, 2) NOT NULL,
+		reference_no VARCHAR(100),
+		received_by_user_id VARCHAR(50) REFERENCES users(id) ON DELETE SET NULL,
+		paid_at TIMESTAMPTZ DEFAULT NOW()
+	);
+
+	-- 10. Stock Mutations Ledger
+	CREATE TABLE IF NOT EXISTS stock_mutations (
+		id VARCHAR(50) PRIMARY KEY,
+		product_id VARCHAR(50) REFERENCES products(id) ON DELETE CASCADE,
+		mutation_type VARCHAR(30) NOT NULL,
+		qty_change NUMERIC(12, 2) NOT NULL,
+		remaining_stock NUMERIC(12, 2) NOT NULL,
+		reference_id VARCHAR(100),
+		notes TEXT,
+		created_by_user_id VARCHAR(50) REFERENCES users(id) ON DELETE SET NULL,
+		created_at TIMESTAMPTZ DEFAULT NOW()
+	);
+
+	-- 11. Store Profile
+	CREATE TABLE IF NOT EXISTS store_profile (
+		id VARCHAR(50) PRIMARY KEY DEFAULT 'default',
+		store_name VARCHAR(255) NOT NULL,
+		tagline TEXT,
+		address TEXT,
+		phone VARCHAR(50),
+		owner_name VARCHAR(100),
+		qris_image_url TEXT,
+		bank_account_info TEXT,
+		receipt_footer_message TEXT,
+		updated_at TIMESTAMPTZ DEFAULT NOW()
+	);
+
+	-- 12. Compatibility Pricing Config Table
+	CREATE TABLE IF NOT EXISTS pricing_config (
+		id VARCHAR(50) PRIMARY KEY DEFAULT 'default',
+		wash_iron_per_kg NUMERIC NOT NULL DEFAULT 7000,
+		wash_dry_per_kg NUMERIC NOT NULL DEFAULT 5000,
+		wash_wet_per_kg NUMERIC NOT NULL DEFAULT 4000,
+		iron_only_per_kg NUMERIC NOT NULL DEFAULT 4000,
+		bedcover_small NUMERIC NOT NULL DEFAULT 15000,
+		bedcover_large NUMERIC NOT NULL DEFAULT 25000,
+		blanket NUMERIC NOT NULL DEFAULT 12000,
+		express_surcharge_per_kg NUMERIC NOT NULL DEFAULT 3000,
+		shop_soap_fee_per_kg NUMERIC NOT NULL DEFAULT 1000,
+		perfume_extra_fee_per_kg NUMERIC NOT NULL DEFAULT 1000,
+		pickup_delivery_fee NUMERIC NOT NULL DEFAULT 5000,
+		min_weight_kg NUMERIC NOT NULL DEFAULT 2,
+		updated_at TIMESTAMPTZ DEFAULT NOW()
+	);
+	`
+
+	if _, err := pool.Exec(ctx, ddl); err != nil {
+		return fmt.Errorf("failed executing database migration DDL: %w", err)
+	}
+
+	// Seed default users if empty
+	var userCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM users").Scan(&userCount); err == nil && userCount == 0 {
+		adminHash, _ := utils.HashPassword(cfg.DefaultOwnerPass)
+		cashierHash, _ := utils.HashPassword(cfg.DefaultCashierPass)
+
+		adminID := uuid.New().String()
+		cashierID := uuid.New().String()
+
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO users (id, username, password_hash, full_name, role)
+			VALUES ($1, 'admin', $2, 'Owner Toko', 'owner'),
+			       ($3, 'kasir', $4, 'Kasir Washly', 'cashier')
+		`, adminID, adminHash, cashierID, cashierHash)
+		log.Println("🌱 Seeded initial admin and cashier accounts")
+	}
+
+	// Seed default store profile if empty
+	var storeCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM store_profile").Scan(&storeCount); err == nil && storeCount == 0 {
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO store_profile (id, store_name, tagline, address, phone, owner_name, receipt_footer_message)
+			VALUES ('default', 'Washly Laundry & Care', 'Bersih, Wangi, Rapi, & Tepat Waktu', 'Jl. Melati Raya No. 18, Jakarta Selatan', '081298765432', 'Adhan', 'Barang yang tidak diambil lebih dari 30 hari di luar tanggung jawab laundry.')
+		`)
+		log.Println("🌱 Seeded default store profile")
+	}
+
+	// Seed default services if empty
+	var serviceCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM services").Scan(&serviceCount); err == nil && serviceCount == 0 {
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO services (id, code, name, category, unit, base_price, est_duration_hours, sort_order)
+			VALUES 
+			  ('srv_cuci_setrika', 'KILO_WASH_IRON', 'Cuci Komplit (Cuci + Setrika)', 'kiloan', 'kg', 7000, 48, 1),
+			  ('srv_cuci_kering', 'KILO_WASH_DRY', 'Cuci Kering Lipat', 'kiloan', 'kg', 5000, 48, 2),
+			  ('srv_cuci_basah', 'KILO_WASH_WET', 'Cuci Basah', 'kiloan', 'kg', 4000, 24, 3),
+			  ('srv_setrika_aja', 'KILO_IRON_ONLY', 'Setrika Saja', 'kiloan', 'kg', 4000, 24, 4),
+			  ('srv_bedcover_sm', 'SATUAN_BC_SM', 'Bedcover Kecil / Single', 'satuan', 'pcs', 15000, 48, 5),
+			  ('srv_bedcover_lg', 'SATUAN_BC_LG', 'Bedcover Besar / King', 'satuan', 'pcs', 25000, 48, 6),
+			  ('srv_selimut', 'SATUAN_BLANKET', 'Selimut Tebal', 'satuan', 'pcs', 12000, 48, 7),
+			  ('srv_sepatu', 'SATUAN_SHOES', 'Cuci Sepatu Deep Clean', 'sepatu', 'pcs', 30000, 72, 8),
+			  ('srv_karpet', 'SATUAN_CARPET', 'Cuci Karpet', 'karpet', 'meter', 15000, 72, 9)
+		`)
+		log.Println("🌱 Seeded configurable laundry services")
+	}
+
+	// Seed default service add-ons if empty
+	var addonCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM service_addons").Scan(&addonCount); err == nil && addonCount == 0 {
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO service_addons (id, name, type, price, price_type, sort_order)
+			VALUES 
+			  ('adn_parfum_sakura', 'Parfum Sakura Blossom', 'perfume', 1000, 'per_unit', 1),
+			  ('adn_parfum_ocean', 'Parfum Ocean Fresh', 'perfume', 1000, 'per_unit', 2),
+			  ('adn_parfum_lavender', 'Parfum Lavender Dream', 'perfume', 1000, 'per_unit', 3),
+			  ('adn_sabun_toko', 'Sabun Deterjen Toko', 'soap', 1000, 'per_unit', 4),
+			  ('adn_express_surcharge', 'Layanan Express Prioritas', 'express', 3000, 'per_unit', 5),
+			  ('adn_antar_jemput', 'Ongkos Antar Jemput', 'delivery', 5000, 'flat', 6)
+		`)
+		log.Println("🌱 Seeded configurable service add-ons")
+	}
+
+	// Seed default products if empty
+	var productCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM products").Scan(&productCount); err == nil && productCount == 0 {
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO products (id, sku, name, category, unit, cost_price, selling_price, current_stock, min_stock_alert)
+			VALUES 
+			  ('prd_deterjen_1l', 'RET-DET-1L', 'Deterjen Cair Botol 1L', 'retail_goods', 'botol', 12000, 18000, 24, 5),
+			  ('prd_parfum_250ml', 'RET-PRF-250', 'Parfum Laundry Semprot 250ml', 'retail_goods', 'botol', 10000, 16000, 30, 5),
+			  ('prd_hanger_10', 'RET-HNG-10', 'Hanger Baju Plastik (Isi 10)', 'retail_goods', 'pack', 8000, 13000, 15, 3),
+			  ('prd_raw_deterjen_drum', 'RAW-DET-20L', 'Deterjen Konsentrat Drum 20L', 'raw_material', 'liter', 150000, 0, 40, 10),
+			  ('prd_raw_parfum_jerigen', 'RAW-PRF-5L', 'Pewangi Konsentrat Jerigen 5L', 'raw_material', 'liter', 120000, 0, 15, 5)
+		`)
+		log.Println("🌱 Seeded retail products and raw materials")
+	}
+
+	// Seed default pricing_config if empty
+	var pricingCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM pricing_config").Scan(&pricingCount); err == nil && pricingCount == 0 {
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO pricing_config (id, wash_iron_per_kg, wash_dry_per_kg, wash_wet_per_kg, iron_only_per_kg, bedcover_small, bedcover_large, blanket, express_surcharge_per_kg, shop_soap_fee_per_kg, perfume_extra_fee_per_kg, pickup_delivery_fee, min_weight_kg)
+			VALUES ('default', 7000, 5000, 4000, 4000, 15000, 25000, 12000, 3000, 1000, 1000, 5000, 2)
+		`)
+		log.Println("🌱 Seeded compatibility pricing config")
+	}
+
+	log.Println("✅ Database schema migration and seeding finished successfully")
+	return nil
+}

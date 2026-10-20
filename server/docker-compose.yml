@@ -20,7 +20,7 @@ services:
       timeout: 5s
       retries: 5
 
-  # 2. Backend Express API
+  # 2. Backend Go API (High Performance, ~15MB RAM)
   washly-backend:
     build: .
     container_name: washly-backend
@@ -34,6 +34,7 @@ services:
       - PGUSER=postgres
       - PGPASSWORD=postgrespassword
       - PGDATABASE=washly_db
+      - JWT_SECRET=${JWT_SECRET:-washly_ephemeral_dev_secret_key_2026_super_secure}
     depends_on:
       postgres:
         condition: service_healthy

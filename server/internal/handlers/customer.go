@@ -1,0 +1,181 @@
+package handlers
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"github.com/Adhannnn/washly-laundry/server/internal/database"
+	"github.com/Adhannnn/washly-laundry/server/internal/models"
+	"github.com/Adhannnn/washly-laundry/server/internal/utils"
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+type CustomerHandler struct {
+	DB *database.DB
+}
+
+func NewCustomerHandler(db *database.DB) *CustomerHandler {
+	return &CustomerHandler{DB: db}
+}
+
+func (h *CustomerHandler) GetCustomers(w http.ResponseWriter, r *http.Request) {
+	searchQuery := r.URL.Query().Get("q")
+	var rows pgx.Rows
+	var err error
+
+	if searchQuery != "" {
+		param := "%" + searchQuery + "%"
+		rows, err = h.DB.Pool.Query(r.Context(), `
+			SELECT id, name, phone, address, notes, total_orders, total_spent, created_at, updated_at
+			FROM customers
+			WHERE name ILIKE $1 OR phone ILIKE $1
+			ORDER BY total_orders DESC, name ASC
+			LIMIT 50
+		`, param)
+	} else {
+		rows, err = h.DB.Pool.Query(r.Context(), `
+			SELECT id, name, phone, address, notes, total_orders, total_spent, created_at, updated_at
+			FROM customers
+			ORDER BY total_orders DESC, created_at DESC
+			LIMIT 100
+		`)
+	}
+
+	if err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal memuat data pelanggan.")
+		return
+	}
+	defer rows.Close()
+
+	customers := make([]models.Customer, 0)
+	for rows.Next() {
+		var c models.Customer
+		var addr, notes *string
+		if err := rows.Scan(&c.ID, &c.Name, &c.Phone, &addr, &notes, &c.TotalOrders, &c.TotalSpent, &c.CreatedAt, &c.UpdatedAt); err == nil {
+			if addr != nil {
+				c.Address = *addr
+			}
+			if notes != nil {
+				c.Notes = *notes
+			}
+			customers = append(customers, c)
+		}
+	}
+
+	utils.RespondJSON(w, http.StatusOK, customers)
+}
+
+type CreateCustomerRequest struct {
+	Name    string `json:"name"`
+	Phone   string `json:"phone"`
+	Address string `json:"address"`
+	Notes   string `json:"notes"`
+}
+
+func (h *CustomerHandler) CreateCustomer(w http.ResponseWriter, r *http.Request) {
+	var req CreateCustomerRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" || req.Phone == "" {
+		utils.RespondError(w, http.StatusBadRequest, "Nama dan nomor telepon wajib diisi.")
+		return
+	}
+
+	id := uuid.New().String()
+	_, err := h.DB.Pool.Exec(r.Context(), `
+		INSERT INTO customers (id, name, phone, address, notes)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (phone) DO UPDATE 
+		SET name = EXCLUDED.name, address = COALESCE(EXCLUDED.address, customers.address), updated_at = NOW()
+	`, id, req.Name, req.Phone, req.Address, req.Notes)
+
+	if err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal menyimpan data pelanggan.")
+		return
+	}
+
+	utils.RespondJSON(w, http.StatusCreated, utils.JSONResponse{
+		"id":      id,
+		"name":    req.Name,
+		"phone":   req.Phone,
+		"address": req.Address,
+		"notes":   req.Notes,
+	})
+}
+
+func (h *CustomerHandler) GetCustomer(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+
+	var c models.Customer
+	var addr, notes *string
+	err := h.DB.Pool.QueryRow(r.Context(), `
+		SELECT id, name, phone, address, notes, total_orders, total_spent, created_at, updated_at
+		FROM customers WHERE id = $1
+	`, id).Scan(&c.ID, &c.Name, &c.Phone, &addr, &notes, &c.TotalOrders, &c.TotalSpent, &c.CreatedAt, &c.UpdatedAt)
+
+	if err != nil {
+		utils.RespondError(w, http.StatusNotFound, "Pelanggan tidak ditemukan.")
+		return
+	}
+	if addr != nil {
+		c.Address = *addr
+	}
+	if notes != nil {
+		c.Notes = *notes
+	}
+
+	// Fetch order history for this customer
+	orderRows, err := h.DB.Pool.Query(r.Context(), `
+		SELECT id, invoice_no, total_amount, production_status, payment_status, created_at
+		FROM orders WHERE customer_id = $1 ORDER BY created_at DESC LIMIT 20
+	`, id)
+	orders := make([]utils.JSONResponse, 0)
+	if err == nil {
+		defer orderRows.Close()
+		for orderRows.Next() {
+			var oID, invNo, status, payStatus string
+			var total float64
+			var createdAt string
+			if err := orderRows.Scan(&oID, &invNo, &total, &status, &payStatus, &createdAt); err == nil {
+				orders = append(orders, utils.JSONResponse{
+					"id":             oID,
+					"invoice_no":     invNo,
+					"total_amount":   total,
+					"status":         status,
+					"payment_status": payStatus,
+					"created_at":     createdAt,
+				})
+			}
+		}
+	}
+
+	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{
+		"customer": c,
+		"orders":   orders,
+	})
+}
+
+func (h *CustomerHandler) UpdateCustomer(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var req CreateCustomerRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		utils.RespondError(w, http.StatusBadRequest, "Format data tidak valid.")
+		return
+	}
+
+	_, err := h.DB.Pool.Exec(r.Context(), `
+		UPDATE customers 
+		SET name = COALESCE(NULLIF($1, ''), name),
+		    address = COALESCE($2, address),
+		    notes = COALESCE($3, notes),
+		    updated_at = NOW()
+		WHERE id = $4
+	`, req.Name, req.Address, req.Notes, id)
+
+	if err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui data pelanggan.")
+		return
+	}
+
+	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{"message": "Data pelanggan berhasil diperbarui."})
+}
