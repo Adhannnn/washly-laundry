@@ -112,7 +112,7 @@ func main() {
 		protected.Post("/api/inventory", inventoryHandler.CreateProduct)
 		protected.Put("/api/inventory/{id}", inventoryHandler.UpdateProduct)
 		protected.Post("/api/inventory/{id}/adjust", inventoryHandler.AdjustStock)
-		protected.Delete("/api/inventory/{id}", inventoryHandler.DeleteProduct)
+		protected.With(appMiddleware.RequireRole("owner")).Delete("/api/inventory/{id}", inventoryHandler.DeleteProduct)
 		protected.Get("/api/inventory/movements", inventoryHandler.GetStockMovements)
 
 		// Compatibility Pricing Config
