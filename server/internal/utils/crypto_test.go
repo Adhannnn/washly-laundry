@@ -4,6 +4,15 @@ import (
 	"testing"
 )
 
+func TestNodeScryptCompatibility(t *testing.T) {
+	nodeHash := "a1b2c3d4e5f607182930415263748596:868da3aceeb10c2d7ad8cef633b1338ad58a887512f28cc10e9d8381a87b8bea9e16ebca5be2600bbfd747460085feb7d5768dbfb6ae022540ef5f02cd082649"
+	password := "washly123"
+
+	if !VerifyPassword(password, nodeHash) {
+		t.Fatal("Failed! Node.js scrypt hash is not compatible with Go scrypt verify!")
+	}
+}
+
 func TestHashAndVerifyPassword(t *testing.T) {
 	password := "washlySuperSecure2026!"
 

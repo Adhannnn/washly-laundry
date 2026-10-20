@@ -27,6 +27,13 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		updated_at TIMESTAMPTZ DEFAULT NOW()
 	);
 
+	-- Backward-compatibility column migrations for existing users table
+	ALTER TABLE users ADD COLUMN IF NOT EXISTS name VARCHAR(255);
+	ALTER TABLE users ADD COLUMN IF NOT EXISTS full_name VARCHAR(255);
+	ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE;
+	ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+	ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+
 	-- 2. Customers Table
 	CREATE TABLE IF NOT EXISTS customers (
 		id VARCHAR(50) PRIMARY KEY,
@@ -201,6 +208,13 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 	if _, err := pool.Exec(ctx, ddl); err != nil {
 		return fmt.Errorf("failed executing database migration DDL: %w", err)
 	}
+
+	// Backfill user fields for existing databases
+	_, _ = pool.Exec(ctx, `
+		UPDATE users SET full_name = COALESCE(NULLIF(full_name, ''), name, username) WHERE full_name IS NULL OR full_name = '';
+		UPDATE users SET name = COALESCE(NULLIF(name, ''), full_name, username) WHERE name IS NULL OR name = '';
+		UPDATE users SET is_active = TRUE WHERE is_active IS NULL;
+	`)
 
 	// Seed default users if empty
 	var userCount int

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 
 	"github.com/Adhannnn/washly-laundry/server/internal/database"
@@ -35,7 +36,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var user models.User
-	query := `SELECT id, username, password_hash, full_name, role, is_active FROM users WHERE username = $1`
+	query := `SELECT id, username, password_hash, COALESCE(NULLIF(full_name, ''), name, username), role, COALESCE(is_active, TRUE) FROM users WHERE username = $1`
 	err := h.DB.Pool.QueryRow(r.Context(), query, req.Username).Scan(
 		&user.ID, &user.Username, &user.PasswordHash, &user.FullName, &user.Role, &user.IsActive,
 	)
@@ -45,6 +46,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 			utils.RespondError(w, http.StatusUnauthorized, "Username atau password salah.")
 			return
 		}
+		log.Printf("❌ Database error during login for '%s': %v", req.Username, err)
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal memproses login.")
 		return
 	}
@@ -88,7 +90,7 @@ func (h *AuthHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var user models.User
-	query := `SELECT id, username, full_name, role, is_active FROM users WHERE id = $1`
+	query := `SELECT id, username, COALESCE(NULLIF(full_name, ''), name, username), role, COALESCE(is_active, TRUE) FROM users WHERE id = $1`
 	err := h.DB.Pool.QueryRow(r.Context(), query, currentUser.ID).Scan(
 		&user.ID, &user.Username, &user.FullName, &user.Role, &user.IsActive,
 	)
@@ -109,7 +111,7 @@ func (h *AuthHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 
 func (h *AuthHandler) GetUsers(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.DB.Pool.Query(r.Context(), `
-		SELECT id, username, full_name, role, is_active, created_at, updated_at 
+		SELECT id, username, COALESCE(NULLIF(full_name, ''), name, username), role, COALESCE(is_active, TRUE), created_at, COALESCE(updated_at, created_at) 
 		FROM users ORDER BY created_at ASC
 	`)
 	if err != nil {
@@ -161,8 +163,8 @@ func (h *AuthHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 
 	id := uuid.New().String()
 	_, err = h.DB.Pool.Exec(r.Context(), `
-		INSERT INTO users (id, username, password_hash, full_name, role)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO users (id, username, password_hash, full_name, name, role)
+		VALUES ($1, $2, $3, $4, $4, $5)
 	`, id, req.Username, hash, req.Name, role)
 
 	if err != nil {
@@ -213,7 +215,7 @@ func (h *AuthHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Name != nil && *req.Name != "" {
-		_, _ = h.DB.Pool.Exec(r.Context(), `UPDATE users SET full_name = $1 WHERE id = $2`, *req.Name, targetID)
+		_, _ = h.DB.Pool.Exec(r.Context(), `UPDATE users SET full_name = $1, name = $1, updated_at = NOW() WHERE id = $2`, *req.Name, targetID)
 	}
 
 	if req.Role != nil && (*req.Role == "owner" || *req.Role == "cashier") {
