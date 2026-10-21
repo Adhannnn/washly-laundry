@@ -169,7 +169,12 @@ class StorageService {
         this.saveStockMovements(defaultStockMovements);
         return defaultStockMovements;
       }
-      return JSON.parse(data);
+      const parsed: StockMovement[] = JSON.parse(data);
+      const cleaned = parsed.filter(m => !m.id.startsWith('mov-1') && !m.id.startsWith('mov-2'));
+      if (cleaned.length !== parsed.length) {
+        this.saveStockMovements(cleaned);
+      }
+      return cleaned;
     } catch {
       return defaultStockMovements;
     }
@@ -199,7 +204,13 @@ class StorageService {
         this.saveOrders(defaultOrders);
         return defaultOrders;
       }
-      return JSON.parse(data);
+      const parsed: LaundryOrder[] = JSON.parse(data);
+      // Automatically purge legacy mock dummy orders (Ahmad Fauzi, Siti Rahmawati, etc.)
+      const cleaned = parsed.filter(o => !o.id.startsWith('ord-10'));
+      if (cleaned.length !== parsed.length) {
+        this.saveOrders(cleaned);
+      }
+      return cleaned;
     } catch {
       return defaultOrders;
     }
