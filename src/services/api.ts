@@ -309,9 +309,21 @@ class ApiService {
 
   // DASHBOARD SUMMARY
   async getDashboardSummary(): Promise<DashboardSummary> {
-    const data = await this.request<DashboardSummary>('/api/store/summary');
+    const data = await this.request<any>('/api/store/summary');
     if (data) {
-      return data;
+      return {
+        todayRevenue: Number(data.todayRevenue ?? data.today_revenue ?? 0),
+        monthRevenue: Number(data.monthRevenue ?? data.monthly_revenue ?? data.month_revenue ?? 0),
+        todayKg: Number(data.todayKg ?? data.today_kg ?? 0),
+        monthKg: Number(data.monthKg ?? data.month_kg ?? data.total_kg_washed ?? 0),
+        activeOrdersCount: Number(data.activeOrdersCount ?? data.active_orders_count ?? 0),
+        readyOrdersCount: Number(data.readyOrdersCount ?? data.ready_orders_count ?? 0),
+        unpaidOrdersCount: Number(data.unpaidOrdersCount ?? data.unpaid_orders_count ?? 0),
+        unpaidTotalAmount: Number(data.unpaidTotalAmount ?? data.unpaid_total_amount ?? 0),
+        lowStockItemsCount: Number(data.lowStockItemsCount ?? data.low_stock_items_count ?? 0),
+        cashRevenue: Number(data.cashRevenue ?? data.cash_revenue ?? 0),
+        qrisRevenue: Number(data.qrisRevenue ?? data.qris_revenue ?? 0),
+      };
     }
     return storage.getDashboardSummary();
   }

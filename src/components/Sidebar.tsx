@@ -63,7 +63,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: 'Daftar Pesanan',
       subtitle: 'Status proses & selesai',
       icon: ClipboardList,
-      badge: summary.activeOrdersCount > 0 ? `${summary.activeOrdersCount} proses` : null,
+      badge: (summary?.activeOrdersCount || 0) > 0 ? `${summary.activeOrdersCount} proses` : null,
       badgeColor: 'bg-blue-100 text-blue-800',
     },
     {
@@ -78,7 +78,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: 'Manajemen Stok',
       subtitle: 'Sabun, minuman & mutasi',
       icon: Boxes,
-      badge: summary.lowStockItemsCount > 0 ? `${summary.lowStockItemsCount} tipis` : null,
+      badge: (summary?.lowStockItemsCount || 0) > 0 ? `${summary.lowStockItemsCount} tipis` : null,
       badgeColor: 'bg-amber-100 text-amber-800',
     },
     {

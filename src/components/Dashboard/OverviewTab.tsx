@@ -147,14 +147,14 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           </div>
           <div className="mt-3">
             <div className="text-2xl font-extrabold text-slate-900">
-              {formatRupiah(summary.todayRevenue)}
+              {formatRupiah(summary?.todayRevenue || 0)}
             </div>
             <div className="flex items-center gap-3 mt-2 text-xs text-slate-500">
               <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md font-semibold">
-                <Banknote size={12} /> Cash: {formatRupiah(summary.cashRevenue)}
+                <Banknote size={12} /> Cash: {formatRupiah(summary?.cashRevenue || 0)}
               </span>
               <span className="inline-flex items-center gap-1 text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-md font-semibold">
-                <CreditCard size={12} /> QRIS: {formatRupiah(summary.qrisRevenue)}
+                <CreditCard size={12} /> QRIS: {formatRupiah(summary?.qrisRevenue || 0)}
               </span>
             </div>
           </div>
@@ -172,11 +172,11 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           </div>
           <div className="mt-3">
             <div className="text-2xl font-extrabold text-slate-900">
-              {summary.todayKg.toFixed(1)} <span className="text-base font-medium text-slate-500">kg</span>
+              {(summary?.todayKg || 0).toFixed(1)} <span className="text-base font-medium text-slate-500">kg</span>
             </div>
             <p className="text-xs text-slate-500 mt-2 flex items-center gap-1">
               <TrendingUp size={13} className="text-cyan-600" />
-              <span>Bulan ini: <strong>{summary.monthKg.toFixed(1)} kg</strong></span>
+              <span>Bulan ini: <strong>{(summary?.monthKg || 0).toFixed(1)} kg</strong></span>
             </p>
           </div>
         </div>
@@ -193,7 +193,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           </div>
           <div className="mt-3">
             <div className="text-2xl font-extrabold text-slate-900">
-              {summary.activeOrdersCount} <span className="text-base font-medium text-slate-500">pesanan</span>
+              {summary?.activeOrdersCount || 0} <span className="text-base font-medium text-slate-500">pesanan</span>
             </div>
             <p className="text-xs text-slate-500 mt-2">
               Dalam tahap cuci, jemur, atau setrika
@@ -213,7 +213,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           </div>
           <div className="mt-3">
             <div className="text-2xl font-extrabold text-slate-900">
-              {summary.readyOrdersCount} <span className="text-base font-medium text-slate-500">paket</span>
+              {summary?.readyOrdersCount || 0} <span className="text-base font-medium text-slate-500">paket</span>
             </div>
             <p className="text-xs text-purple-700 font-medium mt-2 flex items-center gap-1">
               <span>Siap dikabari via WhatsApp</span>
@@ -223,9 +223,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       </div>
 
       {/* Attention / Alert Bar if there are unpaid or low stock items */}
-      {(summary.unpaidOrdersCount > 0 || summary.lowStockItemsCount > 0) && (
+      {((summary?.unpaidOrdersCount || 0) > 0 || (summary?.lowStockItemsCount || 0) > 0) && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {summary.unpaidOrdersCount > 0 && (
+          {(summary?.unpaidOrdersCount || 0) > 0 && (
             <div className="flex items-center justify-between p-4 bg-amber-50/80 border border-amber-200 rounded-2xl text-amber-900">
               <div className="flex items-center gap-3">
                 <div className="p-2 rounded-xl bg-amber-200/80 text-amber-800">
@@ -233,10 +233,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 </div>
                 <div>
                   <div className="font-bold text-sm">
-                    {summary.unpaidOrdersCount} Pesanan Belum Lunas
+                    {summary?.unpaidOrdersCount || 0} Pesanan Belum Lunas
                   </div>
                   <div className="text-xs text-amber-700">
-                    Total tagihan tertunda: <strong>{formatRupiah(summary.unpaidTotalAmount)}</strong>
+                    Total tagihan tertunda: <strong>{formatRupiah(summary?.unpaidTotalAmount || 0)}</strong>
                   </div>
                 </div>
               </div>
@@ -249,7 +249,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             </div>
           )}
 
-          {summary.lowStockItemsCount > 0 && (
+          {(summary?.lowStockItemsCount || 0) > 0 && (
             <div className="flex items-center justify-between p-4 bg-rose-50/80 border border-rose-200 rounded-2xl text-rose-900">
               <div className="flex items-center gap-3">
                 <div className="p-2 rounded-xl bg-rose-200/80 text-rose-800">
@@ -257,7 +257,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 </div>
                 <div>
                   <div className="font-bold text-sm">
-                    {summary.lowStockItemsCount} Barang Stok Menipis
+                    {summary?.lowStockItemsCount || 0} Barang Stok Menipis
                   </div>
                   <div className="text-xs text-rose-700">
                     Sabun, minuman, atau plastik butuh restock segera

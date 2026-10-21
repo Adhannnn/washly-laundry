@@ -203,12 +203,30 @@ type PricingConfig struct {
 	UpdatedAt             time.Time `json:"updated_at"`
 }
 
-// DashboardSummary representation
+// DashboardSummary representation supporting both camelCase and snake_case
 type DashboardSummary struct {
-	TodayRevenue      float64 `json:"today_revenue"`
-	MonthlyRevenue    float64 `json:"monthly_revenue"`
-	ActiveOrdersCount int     `json:"active_orders_count"`
-	ReadyOrdersCount  int     `json:"ready_orders_count"`
-	TotalKgWashed     float64 `json:"total_kg_washed"`
-	UnpaidOrdersCount int     `json:"unpaid_orders_count"`
+	TodayRevenue       float64 `json:"todayRevenue"`
+	TodayRevenueSnake  float64 `json:"today_revenue"`
+	MonthRevenue       float64 `json:"monthRevenue"`
+	MonthlyRevenue     float64 `json:"monthly_revenue"`
+	MonthRevenueSnake  float64 `json:"month_revenue"`
+	TodayKg            float64 `json:"todayKg"`
+	TodayKgSnake       float64 `json:"today_kg"`
+	MonthKg            float64 `json:"monthKg"`
+	MonthKgSnake       float64 `json:"month_kg"`
+	TotalKgWashed      float64 `json:"total_kg_washed"`
+	ActiveOrdersCount  int     `json:"activeOrdersCount"`
+	ActiveOrdersSnake  int     `json:"active_orders_count"`
+	ReadyOrdersCount   int     `json:"readyOrdersCount"`
+	ReadyOrdersSnake   int     `json:"ready_orders_count"`
+	UnpaidOrdersCount  int     `json:"unpaidOrdersCount"`
+	UnpaidOrdersSnake  int     `json:"unpaid_orders_count"`
+	UnpaidTotalAmount  float64 `json:"unpaidTotalAmount"`
+	UnpaidTotalSnake   float64 `json:"unpaid_total_amount"`
+	LowStockItemsCount int     `json:"lowStockItemsCount"`
+	LowStockSnake      int     `json:"low_stock_items_count"`
+	CashRevenue        float64 `json:"cashRevenue"`
+	CashRevenueSnake   float64 `json:"cash_revenue"`
+	QrisRevenue        float64 `json:"qrisRevenue"`
+	QrisRevenueSnake   float64 `json:"qris_revenue"`
 }

@@ -505,43 +505,108 @@ func (h *OrderHandler) DeleteOrder(w http.ResponseWriter, r *http.Request) {
 
 // GetDashboardSummary aggregates real-time financials for the dashboard overview
 func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Request) {
-	var s models.DashboardSummary
+	var (
+		todayRev, monthRev, cashRev, qrisRev float64
+		todayKg, monthKg                     float64
+		activeCount, readyCount, unpaidCount int
+		unpaidTotal                          float64
+		lowStockCount                        int
+	)
 
-	// Today's revenue
-	_ = h.DB.Pool.QueryRow(r.Context(), `
-		SELECT COALESCE(SUM(amount_paid), 0) FROM orders 
-		WHERE created_at >= CURRENT_DATE
-	`).Scan(&s.TodayRevenue)
+	query := `
+		SELECT 
+			-- Today's revenue: order_payments if available, else orders amount_paid
+			COALESCE(
+				NULLIF((SELECT SUM(amount) FROM order_payments WHERE paid_at >= CURRENT_DATE), 0),
+				(SELECT SUM(amount_paid) FROM orders WHERE created_at >= CURRENT_DATE),
+				0
+			),
+			-- Monthly revenue
+			COALESCE(
+				NULLIF((SELECT SUM(amount) FROM order_payments WHERE paid_at >= DATE_TRUNC('month', CURRENT_DATE)), 0),
+				(SELECT SUM(amount_paid) FROM orders WHERE created_at >= DATE_TRUNC('month', CURRENT_DATE)),
+				0
+			),
+			-- Cash revenue today
+			COALESCE(
+				(SELECT SUM(amount) FROM order_payments WHERE paid_at >= CURRENT_DATE AND (LOWER(payment_method) LIKE '%cash%' OR LOWER(payment_method) LIKE '%tunai%')),
+				0
+			),
+			-- QRIS revenue today
+			COALESCE(
+				(SELECT SUM(amount) FROM order_payments WHERE paid_at >= CURRENT_DATE AND LOWER(payment_method) LIKE '%qris%'),
+				0
+			),
+			-- Today kg washed
+			COALESCE(
+				(SELECT SUM(qty) FROM order_items WHERE (item_type = 'service' OR unit = 'kg') AND created_at >= CURRENT_DATE),
+				0
+			),
+			-- Monthly kg washed
+			COALESCE(
+				(SELECT SUM(qty) FROM order_items WHERE (item_type = 'service' OR unit = 'kg') AND created_at >= DATE_TRUNC('month', CURRENT_DATE)),
+				0
+			),
+			-- Active orders count
+			(SELECT COUNT(*) FROM orders WHERE production_status IN ('received', 'washing', 'drying', 'ironing')),
+			-- Ready orders count
+			(SELECT COUNT(*) FROM orders WHERE production_status = 'ready'),
+			-- Unpaid orders count
+			(SELECT COUNT(*) FROM orders WHERE payment_status IN ('unpaid', 'partial') AND total_amount > amount_paid),
+			-- Unpaid total amount
+			COALESCE(
+				(SELECT SUM(total_amount - amount_paid) FROM orders WHERE payment_status IN ('unpaid', 'partial') AND total_amount > amount_paid),
+				0
+			),
+			-- Low stock items count
+			(SELECT COUNT(*) FROM products WHERE is_active = TRUE AND current_stock <= min_stock_alert)
+	`
 
-	// Monthly revenue
-	_ = h.DB.Pool.QueryRow(r.Context(), `
-		SELECT COALESCE(SUM(amount_paid), 0) FROM orders 
-		WHERE created_at >= DATE_TRUNC('month', CURRENT_DATE)
-	`).Scan(&s.MonthlyRevenue)
+	_ = h.DB.Pool.QueryRow(r.Context(), query).Scan(
+		&todayRev,
+		&monthRev,
+		&cashRev,
+		&qrisRev,
+		&todayKg,
+		&monthKg,
+		&activeCount,
+		&readyCount,
+		&unpaidCount,
+		&unpaidTotal,
+		&lowStockCount,
+	)
 
-	// Active orders (received, washing, drying, ironing)
-	_ = h.DB.Pool.QueryRow(r.Context(), `
-		SELECT COUNT(*) FROM orders 
-		WHERE production_status IN ('received', 'washing', 'drying', 'ironing')
-	`).Scan(&s.ActiveOrdersCount)
+	// Fallback: If cash and qris are 0 but today's revenue exists, assign to cash
+	if cashRev == 0 && qrisRev == 0 && todayRev > 0 {
+		cashRev = todayRev
+	}
 
-	// Ready orders count
-	_ = h.DB.Pool.QueryRow(r.Context(), `
-		SELECT COUNT(*) FROM orders 
-		WHERE production_status = 'ready'
-	`).Scan(&s.ReadyOrdersCount)
-
-	// Unpaid orders count
-	_ = h.DB.Pool.QueryRow(r.Context(), `
-		SELECT COUNT(*) FROM orders 
-		WHERE payment_status = 'unpaid'
-	`).Scan(&s.UnpaidOrdersCount)
-
-	// Total kg washed this month
-	_ = h.DB.Pool.QueryRow(r.Context(), `
-		SELECT COALESCE(SUM(qty), 0) FROM order_items 
-		WHERE item_type = 'service' AND unit = 'kg' AND created_at >= DATE_TRUNC('month', CURRENT_DATE)
-	`).Scan(&s.TotalKgWashed)
+	s := models.DashboardSummary{
+		TodayRevenue:       todayRev,
+		TodayRevenueSnake:  todayRev,
+		MonthRevenue:       monthRev,
+		MonthlyRevenue:     monthRev,
+		MonthRevenueSnake:  monthRev,
+		TodayKg:            todayKg,
+		TodayKgSnake:       todayKg,
+		MonthKg:            monthKg,
+		MonthKgSnake:       monthKg,
+		TotalKgWashed:      monthKg,
+		ActiveOrdersCount:  activeCount,
+		ActiveOrdersSnake:  activeCount,
+		ReadyOrdersCount:   readyCount,
+		ReadyOrdersSnake:   readyCount,
+		UnpaidOrdersCount:  unpaidCount,
+		UnpaidOrdersSnake:  unpaidCount,
+		UnpaidTotalAmount:  unpaidTotal,
+		UnpaidTotalSnake:   unpaidTotal,
+		LowStockItemsCount: lowStockCount,
+		LowStockSnake:      lowStockCount,
+		CashRevenue:        cashRev,
+		CashRevenueSnake:   cashRev,
+		QrisRevenue:        qrisRev,
+		QrisRevenueSnake:   qrisRev,
+	}
 
 	utils.RespondJSON(w, http.StatusOK, s)
 }
