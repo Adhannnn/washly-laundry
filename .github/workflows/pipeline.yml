@@ -2,9 +2,9 @@ name: Washly CI/CD Pipeline
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, develop ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, develop ]
   workflow_dispatch:
 
 jobs:
@@ -50,8 +50,8 @@ jobs:
       - name: Run TypeScript & Vite Build
         run: npm run build
 
-  fe-deploy:
-    name: "FE 3. Deploy to Vercel"
+  fe-deploy-prod:
+    name: "FE 3. Deploy to Vercel (Production)"
     needs: [ fe-build ]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -59,10 +59,21 @@ jobs:
       - name: Confirm Vercel Production Deployment
         run: |
           echo "🚀 Frontend production build sukses diverifikasi!"
-          echo "🌐 Vercel otomatis mendeteksi merge ke 'main' dan mendeploy ke washly-laundry.vercel.app"
+          echo "🌐 Vercel otomatis mendeteksi merge ke 'main' dan mendeploy ke washlylaundry.my.id"
+
+  fe-deploy-dev:
+    name: "FE 3. Deploy to Vercel (Development Preview)"
+    needs: [ fe-build ]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm Vercel Preview Deployment
+        run: |
+          echo "🚀 Frontend development preview build sukses diverifikasi!"
+          echo "🌐 Vercel otomatis mendeteksi push ke 'develop' dan membuat preview URL"
 
   # =====================================================================
-  # ⚙️ BACKEND PIPELINE: BE Check -> BE Build -> BE Deploy
+  # ⚙️ BACKEND PIPELINE: BE Check -> BE Build -> BE Deploy (Prod & Dev)
   # =====================================================================
   be-check:
     name: "BE 1. Check & Validate (Go)"
@@ -101,8 +112,8 @@ jobs:
           docker build -t washly-backend-test ./server
           echo "✅ Image backend berhasil dibangun!"
 
-  be-deploy:
-    name: "BE 3. Deploy to Server Laptop"
+  be-deploy-prod:
+    name: "BE 3. Deploy to Server Laptop (Production)"
     needs: [ be-build ]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: self-hosted
@@ -110,12 +121,33 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Rebuild & Restart Backend with Auto-Migration
+      - name: Rebuild & Restart Backend Production with Auto-Migration
         run: |
-          echo "🚀 Memulai auto-deploy backend di laptop server: $(hostname)..."
-          docker compose up -d --build washly-backend
+          echo "🚀 Memulai auto-deploy backend PRODUCTION di laptop server: $(hostname)..."
+          docker network create washly-net 2>/dev/null || true
+          docker compose -f docker-compose.yml up -d --build washly-backend
           echo "🧹 Membersihkan dangling images yang tidak terpakai..."
           docker image prune -f
-          echo "📊 Status container saat ini:"
-          docker compose ps
-          echo "✅ Backend berhasil di-deploy dan database otomatis termigrasi!"
+          echo "📊 Status container Production:"
+          docker compose -f docker-compose.yml ps
+          echo "✅ Backend Production berhasil di-deploy!"
+
+  be-deploy-dev:
+    name: "BE 3. Deploy to Server Laptop (Development)"
+    needs: [ be-build ]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: self-hosted
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Rebuild & Restart Backend Development with Auto-Migration
+        run: |
+          echo "🧪 Memulai auto-deploy backend DEVELOPMENT di laptop server: $(hostname)..."
+          docker network create washly-net 2>/dev/null || true
+          docker compose -f docker-compose.dev.yml up -d --build postgres-dev washly-backend-dev
+          echo "🧹 Membersihkan dangling images yang tidak terpakai..."
+          docker image prune -f
+          echo "📊 Status container Development:"
+          docker compose -f docker-compose.dev.yml ps
+          echo "✅ Backend Development (Port 5001) berhasil di-deploy!"

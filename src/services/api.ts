@@ -22,9 +22,11 @@ export const getBackendApiUrl = (): string => {
   if (customUrl) return customUrl;
 
   const envUrl = import.meta.env.VITE_API_URL;
-  // If local development environment URL is provided (e.g., localhost or LAN IP)
-  if (envUrl && !envUrl.includes('washlylaundry.my.id')) {
-    return envUrl;
+  // If local development environment URL or dev-api subdomain is provided
+  if (envUrl) {
+    if (envUrl.includes('dev-api') || !envUrl.includes('washlylaundry.my.id')) {
+      return envUrl;
+    }
   }
 
   // Same-origin relative path: Vercel rewrites proxy /api to backend automatically.

@@ -1,7 +1,5 @@
-version: '3.8'
-
 services:
-  # 1. Database PostgreSQL
+  # 1. Database PostgreSQL (Production)
   postgres:
     image: postgres:16-alpine
     container_name: washly-postgres
@@ -14,13 +12,15 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    networks:
+      - washly-net
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d washly_db"]
       interval: 3s
       timeout: 5s
       retries: 5
 
-  # 2. Backend Go API (High Performance, ~15MB RAM)
+  # 2. Backend Go API (Production - Port 5000)
   washly-backend:
     build:
       context: ./server
@@ -37,6 +37,9 @@ services:
       - PGPASSWORD=postgrespassword
       - PGDATABASE=washly_db
       - JWT_SECRET=${JWT_SECRET}
+      - ENV=production
+    networks:
+      - washly-net
     depends_on:
       postgres:
         condition: service_healthy
@@ -47,8 +50,14 @@ services:
     container_name: washly-tunnel
     restart: unless-stopped
     command: tunnel run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    networks:
+      - washly-net
     depends_on:
       - washly-backend
 
 volumes:
   pgdata:
+
+networks:
+  washly-net:
+    name: washly-net
