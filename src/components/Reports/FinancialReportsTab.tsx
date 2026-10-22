@@ -1,0 +1,1190 @@
+import React, { useState, useMemo } from 'react';
+import {
+  TrendingUp,
+  DollarSign,
+  Download,
+  Printer,
+  Calendar,
+  Filter,
+  CreditCard,
+  Banknote,
+  Scale,
+  Receipt,
+  FileSpreadsheet,
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+  Package,
+  Layers,
+  ShoppingBag,
+  ArrowUpRight,
+  ChevronDown,
+  Sparkles,
+  Search,
+  X,
+  Building,
+} from 'lucide-react';
+import {
+  LaundryOrder,
+  InventoryItem,
+  StoreProfile,
+  OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
+} from '../../types';
+import {
+  formatRupiah,
+  formatDate,
+  formatDateTime,
+} from '../../utils/formatters';
+
+interface FinancialReportsTabProps {
+  orders: LaundryOrder[];
+  inventory: InventoryItem[];
+  storeProfile: StoreProfile;
+  onSelectOrder: (order: LaundryOrder) => void;
+}
+
+type PeriodPreset = 'today' | 'yesterday' | 'last7days' | 'thisMonth' | 'lastMonth' | 'custom';
+
+export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
+  orders,
+  inventory,
+  storeProfile,
+  onSelectOrder,
+}) => {
+  // Period filter states
+  const [periodPreset, setPeriodPreset] = useState<PeriodPreset>('thisMonth');
+  const [customStartDate, setCustomStartDate] = useState<string>(() => {
+    const now = new Date();
+    const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
+    return firstDay.toISOString().slice(0, 10);
+  });
+  const [customEndDate, setCustomEndDate] = useState<string>(() => {
+    return new Date().toISOString().slice(0, 10);
+  });
+
+  // Additional filter states
+  const [filterPaymentStatus, setFilterPaymentStatus] = useState<'all' | 'paid' | 'unpaid'>('all');
+  const [filterPaymentMethod, setFilterPaymentMethod] = useState<'all' | PaymentMethod>('all');
+  const [filterServiceType, setFilterServiceType] = useState<'all' | 'laundry' | 'retail'>('all');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+
+  // Shift Closing Slip Modal state
+  const [showClosingSlip, setShowClosingSlip] = useState<boolean>(false);
+
+  // Calculate Date Bounds
+  const { dateStart, dateEnd, periodLabel } = useMemo(() => {
+    const now = new Date();
+    let start: Date;
+    let end: Date = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    let label = '';
+
+    switch (periodPreset) {
+      case 'today': {
+        start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+        label = `Hari Ini (${formatDate(start)})`;
+        break;
+      }
+      case 'yesterday': {
+        const y = new Date(now);
+        y.setDate(y.getDate() - 1);
+        start = new Date(y.getFullYear(), y.getMonth(), y.getDate(), 0, 0, 0, 0);
+        end = new Date(y.getFullYear(), y.getMonth(), y.getDate(), 23, 59, 59, 999);
+        label = `Kemarin (${formatDate(start)})`;
+        break;
+      }
+      case 'last7days': {
+        start = new Date(now);
+        start.setDate(start.getDate() - 6);
+        start.setHours(0, 0, 0, 0);
+        label = `7 Hari Terakhir (${formatDate(start)} - ${formatDate(end)})`;
+        break;
+      }
+      case 'thisMonth': {
+        start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+        label = `Bulan Ini (${start.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })})`;
+        break;
+      }
+      case 'lastMonth': {
+        start = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0);
+        end = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+        label = `Bulan Lalu (${start.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })})`;
+        break;
+      }
+      case 'custom': {
+        const [sy, sm, sd] = (customStartDate || '2026-01-01').split('-').map(Number);
+        const [ey, em, ed] = (customEndDate || '2026-12-31').split('-').map(Number);
+        start = new Date(sy, sm - 1, sd, 0, 0, 0, 0);
+        end = new Date(ey, em - 1, ed, 23, 59, 59, 999);
+        label = `${formatDate(start)} s/d ${formatDate(end)}`;
+        break;
+      }
+      default: {
+        start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+        label = 'Periode Terpilih';
+      }
+    }
+
+    return { dateStart: start, dateEnd: end, periodLabel: label };
+  }, [periodPreset, customStartDate, customEndDate]);
+
+  // Filter Orders based on selected period & options
+  const filteredOrders = useMemo(() => {
+    return orders.filter((order) => {
+      const orderDate = new Date(order.createdAt);
+      if (orderDate < dateStart || orderDate > dateEnd) return false;
+
+      // Ignore canceled orders from financial calculation
+      if (order.status === 'canceled') return false;
+
+      // Filter Payment Status
+      if (filterPaymentStatus !== 'all' && order.paymentStatus !== filterPaymentStatus) {
+        return false;
+      }
+
+      // Filter Payment Method
+      if (filterPaymentMethod !== 'all' && order.paymentMethod !== filterPaymentMethod) {
+        return false;
+      }
+
+      // Filter Service Type (laundry vs pure retail)
+      const isRetailPure = order.serviceType === 'custom' && (!order.weightKg || order.weightKg === 0);
+      if (filterServiceType === 'laundry' && isRetailPure) return false;
+      if (filterServiceType === 'retail' && !isRetailPure) return false;
+
+      // Filter Search
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const matchInvoice = order.invoiceNo.toLowerCase().includes(q);
+        const matchCustomer = order.customerName.toLowerCase().includes(q);
+        const matchPhone = order.customerPhone.includes(q);
+        const matchService = order.serviceName.toLowerCase().includes(q);
+        if (!matchInvoice && !matchCustomer && !matchPhone && !matchService) return false;
+      }
+
+      return true;
+    });
+  }, [
+    orders,
+    dateStart,
+    dateEnd,
+    filterPaymentStatus,
+    filterPaymentMethod,
+    filterServiceType,
+    searchQuery,
+  ]);
+
+  // Calculate High-level Financial Metrics
+  const metrics = useMemo(() => {
+    let totalGrossRevenue = 0;      // Total nilai tagihan
+    let totalRealCashIn = 0;         // Uang masuk fisik/real
+    let totalUnpaidReceivables = 0;  // Piutang (belum lunas)
+    let totalLaundryKg = 0;          // Total berat cucian
+    let totalLaundryRevenue = 0;     // Omset laundry
+    let totalRetailRevenue = 0;      // Omset retail barang
+    let totalOrdersCount = filteredOrders.length;
+    let paidOrdersCount = 0;
+    let unpaidOrdersCount = 0;
+
+    let cashAmount = 0;
+    let qrisAmount = 0;
+    let transferAmount = 0;
+
+    // Service Breakdown
+    const serviceBreakdownMap = new Map<string, { count: number; kg: number; revenue: number }>();
+
+    // Estimate COGS (HPP) for retail items & soap
+    let estimatedHppTotal = 0;
+    const inventoryMap = new Map<string, InventoryItem>();
+    inventory.forEach((i) => inventoryMap.set(i.id, i));
+
+    filteredOrders.forEach((order) => {
+      totalGrossRevenue += order.totalAmount;
+
+      if (order.paymentStatus === 'paid') {
+        paidOrdersCount += 1;
+        totalRealCashIn += order.totalAmount;
+
+        // Breakdown payment method for actual collected money
+        if (order.paymentMethod === 'cash') cashAmount += order.totalAmount;
+        else if (order.paymentMethod === 'qris') qrisAmount += order.totalAmount;
+        else if (order.paymentMethod === 'transfer') transferAmount += order.totalAmount;
+      } else {
+        unpaidOrdersCount += 1;
+        // If unpaid, amountPaid might be partial DP or 0
+        const received = order.amountPaid || 0;
+        const remaining = Math.max(0, order.totalAmount - received);
+        totalRealCashIn += received;
+        totalUnpaidReceivables += remaining;
+
+        if (received > 0) {
+          if (order.paymentMethod === 'cash') cashAmount += received;
+          else if (order.paymentMethod === 'qris') qrisAmount += received;
+          else if (order.paymentMethod === 'transfer') transferAmount += received;
+        }
+      }
+
+      // Weight & Laundry vs Retail
+      totalLaundryKg += order.weightKg || 0;
+      totalRetailRevenue += order.retailTotal || 0;
+      totalLaundryRevenue += (order.totalAmount - (order.retailTotal || 0));
+
+      // Service breakdown aggregation
+      const svcName = order.serviceName || 'Layanan Umum';
+      const curSvc = serviceBreakdownMap.get(svcName) || { count: 0, kg: 0, revenue: 0 };
+      curSvc.count += 1;
+      curSvc.kg += order.weightKg || 0;
+      curSvc.revenue += order.baseAmount + (order.soapFee || 0) + (order.expressFee || 0) + (order.dropOffFee || 0);
+      serviceBreakdownMap.set(svcName, curSvc);
+
+      // Estimate HPP from retail items
+      if (order.retailItems && order.retailItems.length > 0) {
+        order.retailItems.forEach((ritem) => {
+          const invItem = inventoryMap.get(ritem.itemId);
+          if (invItem && invItem.costPrice) {
+            estimatedHppTotal += invItem.costPrice * ritem.quantity;
+          }
+        });
+      }
+    });
+
+    // Estimate Gross Profit
+    const estimatedGrossProfit = Math.max(0, totalGrossRevenue - estimatedHppTotal);
+
+    const serviceBreakdown = Array.from(serviceBreakdownMap.entries())
+      .map(([name, data]) => ({ name, ...data }))
+      .sort((a, b) => b.revenue - a.revenue);
+
+    return {
+      totalGrossRevenue,
+      totalRealCashIn,
+      totalUnpaidReceivables,
+      totalLaundryKg,
+      totalLaundryRevenue,
+      totalRetailRevenue,
+      totalOrdersCount,
+      paidOrdersCount,
+      unpaidOrdersCount,
+      cashAmount,
+      qrisAmount,
+      transferAmount,
+      estimatedHppTotal,
+      estimatedGrossProfit,
+      serviceBreakdown,
+    };
+  }, [filteredOrders, inventory]);
+
+  // Export to Excel / CSV with UTF-8 BOM
+  const handleExportCSV = () => {
+    if (filteredOrders.length === 0) {
+      alert('Tidak ada transaksi pada filter periode ini untuk diexport.');
+      return;
+    }
+
+    const headers = [
+      'No. Nota',
+      'Tanggal Transaksi',
+      'Nama Pelanggan',
+      'No. Telepon',
+      'Alamat',
+      'Jenis Layanan',
+      'Berat (Kg)',
+      'Tarif Dasar (Rp)',
+      'Biaya Sabun (Rp)',
+      'Biaya Antar/Jemput (Rp)',
+      'Biaya Kilat Express (Rp)',
+      'Item Retail / Minuman',
+      'Total Retail (Rp)',
+      'Diskon (Rp)',
+      'Total Biaya (Rp)',
+      'Metode Pembayaran',
+      'Status Pembayaran',
+      'Jumlah Diterima (Rp)',
+      'Sisa Piutang (Rp)',
+      'Status Pengerjaan',
+      'Catatan',
+    ];
+
+    const escapeCsv = (str: string | number | undefined | null) => {
+      if (str === undefined || str === null) return '""';
+      const s = String(str).replace(/"/g, '""');
+      return `"${s}"`;
+    };
+
+    const rows = filteredOrders.map((ord) => {
+      const retailDetails = (ord.retailItems || [])
+        .map((it) => `${it.name} (${it.quantity}x)`)
+        .join('; ');
+
+      const sisaPiutang = ord.paymentStatus === 'paid' ? 0 : Math.max(0, ord.totalAmount - (ord.amountPaid || 0));
+
+      return [
+        escapeCsv(ord.invoiceNo),
+        escapeCsv(formatDateTime(ord.createdAt)),
+        escapeCsv(ord.customerName),
+        escapeCsv(ord.customerPhone),
+        escapeCsv(ord.customerAddress || '-'),
+        escapeCsv(ord.serviceName),
+        escapeCsv(ord.weightKg || 0),
+        escapeCsv(ord.baseAmount || 0),
+        escapeCsv(ord.soapFee || 0),
+        escapeCsv(ord.dropOffFee || 0),
+        escapeCsv(ord.expressFee || 0),
+        escapeCsv(retailDetails || '-'),
+        escapeCsv(ord.retailTotal || 0),
+        escapeCsv(ord.discount || 0),
+        escapeCsv(ord.totalAmount || 0),
+        escapeCsv(ord.paymentMethod.toUpperCase()),
+        escapeCsv(ord.paymentStatus === 'paid' ? 'LUNAS' : 'BELUM LUNAS'),
+        escapeCsv(ord.amountPaid || 0),
+        escapeCsv(sisaPiutang),
+        escapeCsv(ord.status.toUpperCase()),
+        escapeCsv(ord.notes || '-'),
+      ].join(',');
+    });
+
+    // Add summary row at the bottom
+    const summaryRow = [
+      escapeCsv('TOTAL REKAP'),
+      escapeCsv(periodLabel),
+      escapeCsv(`Total ${filteredOrders.length} Pesanan`),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv(metrics.totalLaundryKg),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv(metrics.totalRetailRevenue),
+      escapeCsv(''),
+      escapeCsv(metrics.totalGrossRevenue),
+      escapeCsv(''),
+      escapeCsv(''),
+      escapeCsv(metrics.totalRealCashIn),
+      escapeCsv(metrics.totalUnpaidReceivables),
+      escapeCsv(''),
+      escapeCsv(''),
+    ].join(',');
+
+    // UTF-8 BOM so Excel opens with proper Indonesian formatting
+    const csvContent = '\uFEFF' + [headers.join(','), ...rows, summaryRow].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const cleanPeriod = periodLabel.replace(/[/\\?%*:|"<>]/g, '-').slice(0, 30);
+    link.download = `Rekap_Keuangan_Washly_${cleanPeriod}_${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Trigger standard window print
+  const handlePrintReport = () => {
+    window.print();
+  };
+
+  const getStatusBadge = (status: OrderStatus) => {
+    switch (status) {
+      case 'received':
+        return <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">Antrean</span>;
+      case 'washing':
+        return <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-cyan-100 text-cyan-800 border border-cyan-200">Cuci</span>;
+      case 'drying':
+        return <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">Pengeringan</span>;
+      case 'ironing':
+        return <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-100 text-purple-800 border border-purple-200">Setrika</span>;
+      case 'ready':
+        return <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">Siap Ambil</span>;
+      case 'completed':
+        return <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-100 text-blue-800 border border-blue-200">Selesai</span>;
+      case 'canceled':
+        return <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-800 border border-rose-200">Batal</span>;
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Printable Report View (Visible only when printing) */}
+      <div id="printable-report" className="hidden">
+        <div className="p-6 font-sans text-slate-900 max-w-4xl mx-auto space-y-4">
+          <div className="flex justify-between items-start border-b border-slate-300 pb-4">
+            <div>
+              <h1 className="text-2xl font-black text-slate-900">{storeProfile.storeName}</h1>
+              <p className="text-sm text-slate-600">{storeProfile.tagline}</p>
+              <p className="text-xs text-slate-500 mt-1">{storeProfile.address} • WA: {storeProfile.phone}</p>
+            </div>
+            <div className="text-right">
+              <span className="inline-block px-3 py-1 bg-slate-100 text-slate-800 font-bold text-xs rounded border border-slate-300">
+                LAPORAN KEUANGAN & PEMBUKUAN
+              </span>
+              <p className="text-xs text-slate-600 mt-1">Periode: <strong>{periodLabel}</strong></p>
+              <p className="text-[11px] text-slate-400">Dicetak: {formatDateTime(new Date())}</p>
+            </div>
+          </div>
+
+          {/* Print Metrics Summary */}
+          <div className="grid grid-cols-4 gap-3 py-2 border-b border-slate-200 text-center">
+            <div className="p-2 border border-slate-200 rounded">
+              <p className="text-[11px] text-slate-500 font-semibold uppercase">Total Omzet</p>
+              <p className="text-base font-bold text-slate-900">{formatRupiah(metrics.totalGrossRevenue)}</p>
+            </div>
+            <div className="p-2 border border-slate-200 rounded">
+              <p className="text-[11px] text-slate-500 font-semibold uppercase">Uang Diterima</p>
+              <p className="text-base font-bold text-emerald-700">{formatRupiah(metrics.totalRealCashIn)}</p>
+            </div>
+            <div className="p-2 border border-slate-200 rounded">
+              <p className="text-[11px] text-slate-500 font-semibold uppercase">Sisa Piutang</p>
+              <p className="text-base font-bold text-amber-700">{formatRupiah(metrics.totalUnpaidReceivables)}</p>
+            </div>
+            <div className="p-2 border border-slate-200 rounded">
+              <p className="text-[11px] text-slate-500 font-semibold uppercase">Total Cucian</p>
+              <p className="text-base font-bold text-slate-900">{metrics.totalLaundryKg.toFixed(1)} Kg ({metrics.totalOrdersCount} Nota)</p>
+            </div>
+          </div>
+
+          {/* Print Payment Channel Breakdown */}
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded text-xs flex justify-between">
+            <div><strong>Kas Fisik (Tunai):</strong> {formatRupiah(metrics.cashAmount)}</div>
+            <div><strong>QRIS Masuk:</strong> {formatRupiah(metrics.qrisAmount)}</div>
+            <div><strong>Transfer Bank:</strong> {formatRupiah(metrics.transferAmount)}</div>
+            <div><strong>Estimasi Laba Kotor:</strong> {formatRupiah(metrics.estimatedGrossProfit)}</div>
+          </div>
+
+          {/* Print Transactions Table */}
+          <table className="w-full text-left text-xs border border-slate-300 border-collapse mt-4">
+            <thead>
+              <tr className="bg-slate-100 border-b border-slate-300">
+                <th className="p-2 border border-slate-300">No. Nota</th>
+                <th className="p-2 border border-slate-300">Waktu</th>
+                <th className="p-2 border border-slate-300">Pelanggan</th>
+                <th className="p-2 border border-slate-300">Layanan</th>
+                <th className="p-2 border border-slate-300 text-center">Berat</th>
+                <th className="p-2 border border-slate-300 text-right">Tagihan</th>
+                <th className="p-2 border border-slate-300 text-center">Metode</th>
+                <th className="p-2 border border-slate-300 text-center">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredOrders.map((ord) => (
+                <tr key={ord.id} className="border-b border-slate-200">
+                  <td className="p-2 font-mono text-[11px] border border-slate-300">{ord.invoiceNo}</td>
+                  <td className="p-2 text-[11px] border border-slate-300">{formatDateTime(ord.createdAt)}</td>
+                  <td className="p-2 font-semibold border border-slate-300">{ord.customerName}</td>
+                  <td className="p-2 border border-slate-300">{ord.serviceName}</td>
+                  <td className="p-2 text-center border border-slate-300">{ord.weightKg > 0 ? `${ord.weightKg} kg` : '-'}</td>
+                  <td className="p-2 text-right font-bold border border-slate-300">{formatRupiah(ord.totalAmount)}</td>
+                  <td className="p-2 text-center uppercase text-[10px] border border-slate-300">{ord.paymentMethod}</td>
+                  <td className="p-2 text-center text-[10px] font-bold border border-slate-300">
+                    {ord.paymentStatus === 'paid' ? 'LUNAS' : 'BELUM'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="bg-slate-100 font-bold border-t-2 border-slate-400">
+                <td colSpan={4} className="p-2 text-right">TOTAL</td>
+                <td className="p-2 text-center">{metrics.totalLaundryKg.toFixed(1)} kg</td>
+                <td className="p-2 text-right text-emerald-700">{formatRupiah(metrics.totalGrossRevenue)}</td>
+                <td colSpan={2} className="p-2 text-center">Lunas: {formatRupiah(metrics.totalRealCashIn)}</td>
+              </tr>
+            </tfoot>
+          </table>
+
+          {/* Signatures */}
+          <div className="grid grid-cols-2 gap-8 pt-8 text-center text-xs">
+            <div>
+              <p className="text-slate-500">Penanggung Jawab Shift / Kasir</p>
+              <div className="h-16"></div>
+              <p className="font-bold border-t border-slate-300 pt-1 w-44 mx-auto">( ........................................ )</p>
+            </div>
+            <div>
+              <p className="text-slate-500">Owner / Pengelola Washly</p>
+              <div className="h-16"></div>
+              <p className="font-bold border-t border-slate-300 pt-1 w-44 mx-auto">{storeProfile.ownerName || '( ........................................ )'}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Screen Header & Top Action Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <div className="p-2.5 bg-emerald-50 rounded-xl text-emerald-700 border border-emerald-100">
+              <TrendingUp className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+                Laporan Keuangan & Rekap Transaksi
+              </h2>
+              <p className="text-xs text-slate-500">
+                Arsip pembukuan kas, omzet, piutang pelanggan, dan export data resmi
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Action Buttons */}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Shift Closing Receipt Button (Kasir Closing) */}
+          <button
+            onClick={() => setShowClosingSlip(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-colors cursor-pointer"
+            title="Cetak struk rekap thermal untuk tutup kasir/shift malam"
+          >
+            <Receipt className="w-4 h-4 text-slate-600" />
+            Struk Tutup Kasir
+          </button>
+
+          {/* Print A4 Report */}
+          <button
+            onClick={handlePrintReport}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-colors cursor-pointer"
+            title="Cetak format cetak A4 resmi"
+          >
+            <Printer className="w-4 h-4 text-slate-600" />
+            Cetak Laporan
+          </button>
+
+          {/* Export CSV / Excel */}
+          <button
+            onClick={handleExportCSV}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer"
+            title="Unduh file format Excel/CSV"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            Export Excel / CSV
+          </button>
+        </div>
+      </div>
+
+      {/* Filter Toolbar (Period & Dropdowns) */}
+      <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-700 uppercase tracking-wider">
+            <Calendar className="w-4 h-4 text-teal-600" />
+            <span>Pilih Periode:</span>
+          </div>
+
+          {/* Preset Buttons */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: 'today', label: 'Hari Ini' },
+              { id: 'yesterday', label: 'Kemarin' },
+              { id: 'last7days', label: '7 Hari Terakhir' },
+              { id: 'thisMonth', label: 'Bulan Ini' },
+              { id: 'lastMonth', label: 'Bulan Lalu' },
+              { id: 'custom', label: 'Kustom Tanggal' },
+            ].map((p) => (
+              <button
+                key={p.id}
+                onClick={() => setPeriodPreset(p.id as PeriodPreset)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  periodPreset === p.id
+                    ? 'bg-teal-700 text-white shadow-xs'
+                    : 'bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200/60'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Custom Date Range Row (Shown when custom is selected) */}
+        {periodPreset === 'custom' && (
+          <div className="flex flex-wrap items-center gap-3 p-3 bg-teal-50/50 rounded-xl border border-teal-100 text-xs">
+            <span className="font-semibold text-teal-900">Rentang Tanggal:</span>
+            <div className="flex items-center gap-2">
+              <label className="text-slate-600 font-medium">Dari:</label>
+              <input
+                type="date"
+                value={customStartDate}
+                onChange={(e) => setCustomStartDate(e.target.value)}
+                className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <label className="text-slate-600 font-medium">Sampai:</label>
+              <input
+                type="date"
+                value={customEndDate}
+                onChange={(e) => setCustomEndDate(e.target.value)}
+                className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Secondary Filters: Status, Method, Search */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+          {/* Status Bayar */}
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Status Pembayaran</label>
+            <select
+              value={filterPaymentStatus}
+              onChange={(e) => setFilterPaymentStatus(e.target.value as 'all' | 'paid' | 'unpaid')}
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+            >
+              <option value="all">Semua Status (Lunas & Belum)</option>
+              <option value="paid">Hanya Lunas (Uang Masuk)</option>
+              <option value="unpaid">Hanya Belum Lunas (Piutang)</option>
+            </select>
+          </div>
+
+          {/* Metode Bayar */}
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Metode Pembayaran</label>
+            <select
+              value={filterPaymentMethod}
+              onChange={(e) => setFilterPaymentMethod(e.target.value as 'all' | PaymentMethod)}
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+            >
+              <option value="all">Semua Metode Pembayaran</option>
+              <option value="cash">Tunai (Cash Fisik)</option>
+              <option value="qris">QRIS (Scan Barcode)</option>
+              <option value="transfer">Transfer Bank</option>
+            </select>
+          </div>
+
+          {/* Jenis Transaksi */}
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Kategori Transaksi</label>
+            <select
+              value={filterServiceType}
+              onChange={(e) => setFilterServiceType(e.target.value as 'all' | 'laundry' | 'retail')}
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+            >
+              <option value="all">Semua Transaksi</option>
+              <option value="laundry">Layanan Laundry Saja</option>
+              <option value="retail">Penjualan Retail/Minuman Saja</option>
+            </select>
+          </div>
+
+          {/* Search Input */}
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Cari Nota / Pelanggan</label>
+            <div className="relative">
+              <input
+                type="text"
+                placeholder="No nota, nama, HP..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-8 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+              />
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+              {searchQuery && (
+                <button
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Active Filter Indicator */}
+        <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
+          <p>
+            Menampilkan data untuk: <strong className="text-slate-800">{periodLabel}</strong> ({filteredOrders.length} transaksi ditemukan)
+          </p>
+          {(filterPaymentStatus !== 'all' || filterPaymentMethod !== 'all' || filterServiceType !== 'all' || searchQuery) && (
+            <button
+              onClick={() => {
+                setFilterPaymentStatus('all');
+                setFilterPaymentMethod('all');
+                setFilterServiceType('all');
+                setSearchQuery('');
+              }}
+              className="text-xs text-teal-700 hover:text-teal-900 font-semibold underline cursor-pointer"
+            >
+              Reset Semua Filter
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* KPI Cards: Executive Financial Summary */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Total Omzet Kotor */}
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs relative overflow-hidden">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Omzet (Kotor)</span>
+            <div className="p-2 bg-emerald-50 rounded-xl text-emerald-700">
+              <DollarSign className="w-4 h-4" />
+            </div>
+          </div>
+          <p className="text-2xl font-black text-slate-900 mt-2 tracking-tight">
+            {formatRupiah(metrics.totalGrossRevenue)}
+          </p>
+          <div className="mt-2 flex items-center justify-between text-xs text-slate-500">
+            <span>Laundry: {formatRupiah(metrics.totalLaundryRevenue)}</span>
+            <span>Retail: {formatRupiah(metrics.totalRetailRevenue)}</span>
+          </div>
+        </div>
+
+        {/* Total Uang Masuk (Cash In / Lunas) */}
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs relative overflow-hidden">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-emerald-700 uppercase tracking-wider">Uang Masuk Real</span>
+            <div className="p-2 bg-emerald-100 rounded-xl text-emerald-800">
+              <CheckCircle2 className="w-4 h-4" />
+            </div>
+          </div>
+          <p className="text-2xl font-black text-emerald-700 mt-2 tracking-tight">
+            {formatRupiah(metrics.totalRealCashIn)}
+          </p>
+          <p className="mt-2 text-xs text-slate-500">
+            Sudah diterima dari <strong>{metrics.paidOrdersCount}</strong> transaksi lunas
+          </p>
+        </div>
+
+        {/* Piutang Pelanggan (Belum Lunas) */}
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs relative overflow-hidden">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-amber-700 uppercase tracking-wider">Piutang (Belum Lunas)</span>
+            <div className="p-2 bg-amber-50 rounded-xl text-amber-700">
+              <AlertCircle className="w-4 h-4" />
+            </div>
+          </div>
+          <p className="text-2xl font-black text-amber-700 mt-2 tracking-tight">
+            {formatRupiah(metrics.totalUnpaidReceivables)}
+          </p>
+          <p className="mt-2 text-xs text-slate-500">
+            Tertunda di <strong>{metrics.unpaidOrdersCount}</strong> pesanan (bayar saat ambil)
+          </p>
+        </div>
+
+        {/* Total Berat & Volume Cucian */}
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs relative overflow-hidden">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-teal-800 uppercase tracking-wider">Total Beban Cucian</span>
+            <div className="p-2 bg-teal-50 rounded-xl text-teal-700">
+              <Scale className="w-4 h-4" />
+            </div>
+          </div>
+          <p className="text-2xl font-black text-slate-900 mt-2 tracking-tight">
+            {metrics.totalLaundryKg.toFixed(1)} <span className="text-base font-bold text-slate-500">Kg</span>
+          </p>
+          <p className="mt-2 text-xs text-slate-500">
+            Rata-rata {metrics.totalOrdersCount > 0 ? (metrics.totalLaundryKg / metrics.totalOrdersCount).toFixed(1) : 0} kg per nota
+          </p>
+        </div>
+      </div>
+
+      {/* Financial Breakdown: Payment Channels & Service Performance */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Payment Channels (Cash vs QRIS vs Transfer) */}
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="font-bold text-sm text-slate-900">Saluran Kas Uang Masuk</h3>
+              <p className="text-xs text-slate-400">Distribusi real uang yang terkumpul</p>
+            </div>
+            <Banknote className="w-5 h-5 text-teal-600" />
+          </div>
+
+          <div className="space-y-3">
+            {/* Tunai (Cash) */}
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+              <div className="flex justify-between items-center text-xs">
+                <span className="font-semibold text-slate-700 flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                  Tunai / Cash di Laci
+                </span>
+                <span className="font-bold text-slate-900">{formatRupiah(metrics.cashAmount)}</span>
+              </div>
+              <div className="w-full bg-slate-200 h-1.5 rounded-full mt-2 overflow-hidden">
+                <div
+                  className="bg-emerald-500 h-full rounded-full transition-all"
+                  style={{
+                    width: `${metrics.totalRealCashIn > 0 ? (metrics.cashAmount / metrics.totalRealCashIn) * 100 : 0}%`,
+                  }}
+                />
+              </div>
+              <p className="text-[10px] text-slate-400 mt-1 text-right">
+                {metrics.totalRealCashIn > 0 ? ((metrics.cashAmount / metrics.totalRealCashIn) * 100).toFixed(0) : 0}% dari total uang masuk
+              </p>
+            </div>
+
+            {/* QRIS */}
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+              <div className="flex justify-between items-center text-xs">
+                <span className="font-semibold text-slate-700 flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-teal-500"></span>
+                  QRIS (Rekening Toko)
+                </span>
+                <span className="font-bold text-slate-900">{formatRupiah(metrics.qrisAmount)}</span>
+              </div>
+              <div className="w-full bg-slate-200 h-1.5 rounded-full mt-2 overflow-hidden">
+                <div
+                  className="bg-teal-500 h-full rounded-full transition-all"
+                  style={{
+                    width: `${metrics.totalRealCashIn > 0 ? (metrics.qrisAmount / metrics.totalRealCashIn) * 100 : 0}%`,
+                  }}
+                />
+              </div>
+              <p className="text-[10px] text-slate-400 mt-1 text-right">
+                {metrics.totalRealCashIn > 0 ? ((metrics.qrisAmount / metrics.totalRealCashIn) * 100).toFixed(0) : 0}% dari total uang masuk
+              </p>
+            </div>
+
+            {/* Transfer Bank */}
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+              <div className="flex justify-between items-center text-xs">
+                <span className="font-semibold text-slate-700 flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-sky-500"></span>
+                  Transfer Bank
+                </span>
+                <span className="font-bold text-slate-900">{formatRupiah(metrics.transferAmount)}</span>
+              </div>
+              <div className="w-full bg-slate-200 h-1.5 rounded-full mt-2 overflow-hidden">
+                <div
+                  className="bg-sky-500 h-full rounded-full transition-all"
+                  style={{
+                    width: `${metrics.totalRealCashIn > 0 ? (metrics.transferAmount / metrics.totalRealCashIn) * 100 : 0}%`,
+                  }}
+                />
+              </div>
+              <p className="text-[10px] text-slate-400 mt-1 text-right">
+                {metrics.totalRealCashIn > 0 ? ((metrics.transferAmount / metrics.totalRealCashIn) * 100).toFixed(0) : 0}% dari total uang masuk
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Profit & COGS Estimation */}
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="font-bold text-sm text-slate-900">Estimasi Laba Operasional</h3>
+              <p className="text-xs text-slate-400">Omzet dikurangi estimasi HPP barang</p>
+            </div>
+            <Sparkles className="w-5 h-5 text-amber-500" />
+          </div>
+
+          <div className="p-4 bg-emerald-50/60 rounded-xl border border-emerald-100 text-center space-y-1">
+            <p className="text-xs font-semibold text-emerald-800 uppercase tracking-wider">
+              Estimasi Laba Kotor
+            </p>
+            <p className="text-2xl font-black text-emerald-700">
+              {formatRupiah(metrics.estimatedGrossProfit)}
+            </p>
+            <p className="text-[11px] text-emerald-600">
+              {metrics.totalGrossRevenue > 0
+                ? `${((metrics.estimatedGrossProfit / metrics.totalGrossRevenue) * 100).toFixed(1)}% Gross Margin`
+                : '0% Margin'}
+            </p>
+          </div>
+
+          <div className="space-y-2 text-xs">
+            <div className="flex justify-between py-1.5 border-b border-slate-100">
+              <span className="text-slate-500">Total Omzet Penjualan:</span>
+              <span className="font-semibold text-slate-800">{formatRupiah(metrics.totalGrossRevenue)}</span>
+            </div>
+            <div className="flex justify-between py-1.5 border-b border-slate-100">
+              <span className="text-slate-500">Estimasi HPP Barang Retail:</span>
+              <span className="font-semibold text-rose-600">-{formatRupiah(metrics.estimatedHppTotal)}</span>
+            </div>
+            <div className="flex justify-between py-1.5">
+              <span className="text-slate-500">Margin Laundry Bersih:</span>
+              <span className="font-semibold text-slate-800">Tinggi (Berbasis Jasa)</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Top Services Breakdown */}
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="font-bold text-sm text-slate-900">Performa Jenis Layanan</h3>
+              <p className="text-xs text-slate-400">Kontribusi omzet per kategori cuci</p>
+            </div>
+            <Layers className="w-5 h-5 text-teal-600" />
+          </div>
+
+          <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
+            {metrics.serviceBreakdown.length === 0 ? (
+              <p className="text-xs text-slate-400 text-center py-4">Belum ada data layanan pada periode ini.</p>
+            ) : (
+              metrics.serviceBreakdown.map((svc) => (
+                <div key={svc.name} className="flex justify-between items-center text-xs p-2 rounded-lg bg-slate-50 hover:bg-slate-100/80 transition-colors">
+                  <div>
+                    <p className="font-semibold text-slate-800">{svc.name}</p>
+                    <p className="text-[11px] text-slate-400">
+                      {svc.count}x order • {svc.kg > 0 ? `${svc.kg.toFixed(1)} kg` : 'Satuan'}
+                    </p>
+                  </div>
+                  <span className="font-bold text-slate-900">{formatRupiah(svc.revenue)}</span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Transactions Recap Table */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+        <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h3 className="font-bold text-base text-slate-900">Rincian Transaksi Periode Terpilih</h3>
+            <p className="text-xs text-slate-500">
+              Total {filteredOrders.length} transaksi yang tercatat dalam sistem
+            </p>
+          </div>
+        </div>
+
+        {/* Table Content */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="bg-slate-50/80 border-b border-slate-200/80 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
+                <th className="py-3 px-4">Nota & Waktu</th>
+                <th className="py-3 px-4">Pelanggan</th>
+                <th className="py-3 px-4">Layanan / Item</th>
+                <th className="py-3 px-4 text-center">Berat / Qty</th>
+                <th className="py-3 px-4 text-right">Total Biaya</th>
+                <th className="py-3 px-4 text-center">Metode</th>
+                <th className="py-3 px-4 text-center">Status Bayar</th>
+                <th className="py-3 px-4 text-center">Proses</th>
+                <th className="py-3 px-4 text-center">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredOrders.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                    <Package className="w-8 h-8 mx-auto mb-2 text-slate-300" />
+                    <p className="font-medium">Tidak ada transaksi yang cocok dengan filter ini.</p>
+                  </td>
+                </tr>
+              ) : (
+                filteredOrders.map((order) => (
+                  <tr key={order.id} className="hover:bg-slate-50/60 transition-colors">
+                    <td className="py-3 px-4">
+                      <span className="font-mono font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
+                        {order.invoiceNo}
+                      </span>
+                      <p className="text-[11px] text-slate-400 mt-1">{formatDateTime(order.createdAt)}</p>
+                    </td>
+
+                    <td className="py-3 px-4">
+                      <p className="font-semibold text-slate-800">{order.customerName}</p>
+                      <p className="text-[11px] text-slate-400 font-mono">{order.customerPhone}</p>
+                    </td>
+
+                    <td className="py-3 px-4">
+                      <p className="font-medium text-slate-800">{order.serviceName}</p>
+                      {order.retailItems && order.retailItems.length > 0 && (
+                        <p className="text-[10px] text-teal-700 mt-0.5">
+                          +{order.retailItems.length} item retail ({formatRupiah(order.retailTotal)})
+                        </p>
+                      )}
+                      {order.isExpress && (
+                        <span className="inline-block text-[10px] text-amber-700 font-semibold bg-amber-50 px-1.5 py-0.2 rounded mt-0.5">
+                          ⚡ Kilat
+                        </span>
+                      )}
+                    </td>
+
+                    <td className="py-3 px-4 text-center">
+                      <span className="font-semibold text-slate-700">
+                        {order.weightKg > 0 ? `${order.weightKg} kg` : '-'}
+                      </span>
+                    </td>
+
+                    <td className="py-3 px-4 text-right">
+                      <span className="font-bold text-slate-900 text-sm">
+                        {formatRupiah(order.totalAmount)}
+                      </span>
+                      {order.paymentStatus !== 'paid' && (
+                        <p className="text-[10px] text-amber-600 font-medium">
+                          Sisa: {formatRupiah(Math.max(0, order.totalAmount - (order.amountPaid || 0)))}
+                        </p>
+                      )}
+                    </td>
+
+                    <td className="py-3 px-4 text-center">
+                      <span className="inline-block px-2 py-0.5 rounded text-[11px] font-semibold uppercase bg-slate-100 text-slate-700 border border-slate-200">
+                        {order.paymentMethod}
+                      </span>
+                    </td>
+
+                    <td className="py-3 px-4 text-center">
+                      <span
+                        className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                          order.paymentStatus === 'paid'
+                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                            : 'bg-amber-100 text-amber-800 border border-amber-200'
+                        }`}
+                      >
+                        {order.paymentStatus === 'paid' ? 'LUNAS' : 'BELUM'}
+                      </span>
+                    </td>
+
+                    <td className="py-3 px-4 text-center">
+                      {getStatusBadge(order.status)}
+                    </td>
+
+                    <td className="py-3 px-4 text-center">
+                      <button
+                        onClick={() => onSelectOrder(order)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-900 bg-teal-50 hover:bg-teal-100 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer"
+                        title="Lihat Struk Thermal"
+                      >
+                        <Receipt className="w-3.5 h-3.5" />
+                        Struk
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+            {/* Table Footer with Summary */}
+            {filteredOrders.length > 0 && (
+              <tfoot>
+                <tr className="bg-slate-100/80 font-bold border-t-2 border-slate-200 text-slate-800 text-xs">
+                  <td colSpan={3} className="py-3 px-4">
+                    TOTAL KESELURUHAN ({filteredOrders.length} Transaksi)
+                  </td>
+                  <td className="py-3 px-4 text-center text-teal-800 font-bold">
+                    {metrics.totalLaundryKg.toFixed(1)} kg
+                  </td>
+                  <td className="py-3 px-4 text-right text-emerald-700 text-sm font-black">
+                    {formatRupiah(metrics.totalGrossRevenue)}
+                  </td>
+                  <td colSpan={4} className="py-3 px-4 text-slate-600 text-right">
+                    Uang Masuk: <strong className="text-emerald-700">{formatRupiah(metrics.totalRealCashIn)}</strong> • Piutang: <strong className="text-amber-700">{formatRupiah(metrics.totalUnpaidReceivables)}</strong>
+                  </td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      </div>
+
+      {/* Modal: Struk Tutup Kasir / Closing Shift Slip (Thermal Preview) */}
+      {showClosingSlip && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            {/* Modal Header */}
+            <div className="p-4 bg-slate-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Receipt className="w-4 h-4 text-teal-400" />
+                <h4 className="font-bold text-sm">Struk Tutup Kasir (Closing)</h4>
+              </div>
+              <button
+                onClick={() => setShowClosingSlip(false)}
+                className="p-1 rounded-full text-slate-400 hover:text-white transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Printable Thermal Shift Slip */}
+            <div id="thermal-closing-slip" className="p-6 font-mono text-xs text-slate-800 space-y-3 bg-white">
+              <div className="text-center space-y-0.5 border-b border-dashed border-slate-300 pb-2">
+                <h3 className="font-bold text-sm tracking-tight">{storeProfile.storeName}</h3>
+                <p className="text-[11px] text-slate-500">LAPORAN TUTUP KASIR / SHIFT</p>
+                <p className="text-[10px] text-slate-400">{storeProfile.address}</p>
+              </div>
+
+              <div className="space-y-1 text-[11px]">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Periode:</span>
+                  <span className="font-bold">{periodLabel}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Waktu Cetak:</span>
+                  <span>{formatDateTime(new Date())}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Total Transaksi:</span>
+                  <span className="font-bold">{metrics.totalOrdersCount} Nota</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Total Berat:</span>
+                  <span className="font-bold">{metrics.totalLaundryKg.toFixed(1)} Kg</span>
+                </div>
+              </div>
+
+              {/* Financial Lines */}
+              <div className="border-t border-b border-dashed border-slate-300 py-2 space-y-1 text-[11px]">
+                <div className="flex justify-between font-bold text-xs">
+                  <span>TOTAL OMZET:</span>
+                  <span>{formatRupiah(metrics.totalGrossRevenue)}</span>
+                </div>
+                <div className="flex justify-between text-emerald-700 font-bold">
+                  <span>UANG DITERIMA:</span>
+                  <span>{formatRupiah(metrics.totalRealCashIn)}</span>
+                </div>
+                <div className="flex justify-between text-amber-700">
+                  <span>PIUTANG TERTUNDA:</span>
+                  <span>{formatRupiah(metrics.totalUnpaidReceivables)}</span>
+                </div>
+              </div>
+
+              {/* Physical Cash Drawer Match */}
+              <div className="space-y-1 text-[11px] bg-slate-50 p-2 rounded">
+                <p className="font-bold text-[10px] text-slate-500 uppercase tracking-wider">RINCIAN KAS MASUK:</p>
+                <div className="flex justify-between font-bold">
+                  <span>1. Tunai di Laci Kas:</span>
+                  <span className="text-emerald-700">{formatRupiah(metrics.cashAmount)}</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>2. QRIS (Digital):</span>
+                  <span>{formatRupiah(metrics.qrisAmount)}</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>3. Transfer Bank:</span>
+                  <span>{formatRupiah(metrics.transferAmount)}</span>
+                </div>
+              </div>
+
+              {/* Signatures for Shift Handover */}
+              <div className="pt-3 border-t border-dashed border-slate-300 text-center text-[10px] text-slate-500 space-y-6">
+                <div className="flex justify-between">
+                  <div>
+                    <p>Kasir Bertugas</p>
+                    <div className="h-8"></div>
+                    <p>( ........................ )</p>
+                  </div>
+                  <div>
+                    <p>Supervisor / Owner</p>
+                    <div className="h-8"></div>
+                    <p>( ........................ )</p>
+                  </div>
+                </div>
+                <p className="text-[9px] text-slate-400">Dicetak otomatis dari Washly Smart POS</p>
+              </div>
+            </div>
+
+            {/* Modal Actions */}
+            <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2">
+              <button
+                onClick={() => window.print()}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors shadow-xs cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                Cetak ke Printer Thermal
+              </button>
+              <button
+                onClick={() => setShowClosingSlip(false)}
+                className="py-2.5 px-4 rounded-xl text-xs font-semibold bg-slate-200 text-slate-700 hover:bg-slate-300 transition-colors cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

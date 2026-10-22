@@ -68,7 +68,7 @@ Aplikasi ini dapat di-host secara gratis selamanya dengan uptime 99.99%.
 
 ## 🖥️ Backend Multi-Environment: Production vs Development (Go + PostgreSQL)
 
-Server laptop menjalankan dua lingkungan terisolasi 100% menggunakan Docker Compose dan shared network `washly-net`:
+Server laptop menjalankan dua lingkungan terisolasi 100% menggunakan Docker Compose dan shared network `washly-net`:11
 
 | Komponen | 🔴 Production | 🟡 Development |
 |---|---|---|

@@ -1,18 +1,13 @@
 import React, { useState } from 'react';
 import {
-  ClipboardList,
   Search,
-  Filter,
   Send,
   Printer,
-  CheckCircle,
-  Clock,
   ArrowRight,
-  DollarSign,
-  AlertCircle,
   Trash2,
-  Eye,
-  Check,
+  Tag,
+  Banknote,
+  QrCode,
 } from 'lucide-react';
 import {
   LaundryOrder,
@@ -39,7 +34,7 @@ interface OrderListTabProps {
     method: PaymentMethod
   ) => void;
   onDeleteOrder: (orderId: string) => void;
-  onSelectOrder: (order: LaundryOrder) => void;
+  onSelectOrder: (order: LaundryOrder, mode?: 'receipt' | 'tag') => void;
 }
 
 export const OrderListTab: React.FC<OrderListTabProps> = ({
@@ -72,19 +67,47 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
   const getStatusBadge = (status: OrderStatus) => {
     switch (status) {
       case 'received':
-        return <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-700">Antrean</span>;
+        return (
+          <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
+            Antrean
+          </span>
+        );
       case 'washing':
-        return <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-cyan-100 text-cyan-800">Sedang Cuci</span>;
+        return (
+          <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-cyan-50 text-cyan-800 border border-cyan-200">
+            Cuci
+          </span>
+        );
       case 'drying':
-        return <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">Pengeringan</span>;
+        return (
+          <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200">
+            Pengering
+          </span>
+        );
       case 'ironing':
-        return <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-purple-100 text-purple-800">Disetrika</span>;
+        return (
+          <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-purple-50 text-purple-800 border border-purple-200">
+            Setrika
+          </span>
+        );
       case 'ready':
-        return <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 animate-pulse">Siap Diambil</span>;
+        return (
+          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-300">
+            Siap Diambil
+          </span>
+        );
       case 'completed':
-        return <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-800">Selesai</span>;
+        return (
+          <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-600">
+            Selesai
+          </span>
+        );
       case 'canceled':
-        return <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800">Batal</span>;
+        return (
+          <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-rose-50 text-rose-700">
+            Batal
+          </span>
+        );
       default:
         return null;
     }
@@ -92,23 +115,35 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
 
   const getNextStatus = (current: OrderStatus): OrderStatus | null => {
     switch (current) {
-      case 'received': return 'washing';
-      case 'washing': return 'drying';
-      case 'drying': return 'ironing';
-      case 'ironing': return 'ready';
-      case 'ready': return 'completed';
-      default: return null;
+      case 'received':
+        return 'washing';
+      case 'washing':
+        return 'drying';
+      case 'drying':
+        return 'ironing';
+      case 'ironing':
+        return 'ready';
+      case 'ready':
+        return 'completed';
+      default:
+        return null;
     }
   };
 
   const getNextStatusLabel = (current: OrderStatus): string => {
     switch (current) {
-      case 'received': return 'Mulai Cuci';
-      case 'washing': return 'Ke Pengering';
-      case 'drying': return 'Mulai Setrika';
-      case 'ironing': return 'Siap Diambil';
-      case 'ready': return 'Selesai / Ambil';
-      default: return 'Lanjut';
+      case 'received':
+        return 'Mulai Cuci';
+      case 'washing':
+        return 'Ke Pengering';
+      case 'drying':
+        return 'Mulai Setrika';
+      case 'ironing':
+        return 'Siap Diambil';
+      case 'ready':
+        return 'Selesai';
+      default:
+        return 'Lanjut';
     }
   };
 
@@ -125,25 +160,24 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-200">
+    <div className="space-y-4 sm:space-y-5">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 pb-3 border-b border-slate-200">
         <div>
-          <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <ClipboardList className="text-cyan-600" />
-            <span>Daftar Pesanan & Pelacakan Status</span>
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Kelola tahapan cucian, reminder WhatsApp, status pembayaran, dan nota pelanggan
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+            Daftar Pesanan Cucian
+          </h1>
+          <p className="text-xs text-slate-500">
+            Kelola tahapan cucian, status pembayaran, dan nota pelanggan
           </p>
         </div>
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
-        <div className="flex flex-col md:flex-row gap-3 items-center justify-between">
+      <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 space-y-3">
+        <div className="flex flex-col md:flex-row gap-2.5 items-stretch md:items-center justify-between">
           {/* Status buttons */}
-          <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0">
+          <div className="flex items-center gap-1 overflow-x-auto pb-1 md:pb-0">
             {[
               { id: 'all', label: 'Semua Status' },
               { id: 'received', label: 'Antrean' },
@@ -156,9 +190,9 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
               <button
                 key={tab.id}
                 onClick={() => setStatusFilter(tab.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
                   statusFilter === tab.id
-                    ? 'bg-cyan-600 text-white shadow-2xs'
+                    ? 'bg-teal-700 text-white font-semibold'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
@@ -168,57 +202,57 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
           </div>
 
           {/* Search box */}
-          <div className="relative w-full md:w-72">
-            <Search size={15} className="absolute left-3 top-2.5 text-slate-400" />
+          <div className="relative w-full md:w-64">
+            <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
             <input
               type="text"
-              placeholder="Cari nama, no HP, atau nota..."
+              placeholder="Cari nama, no HP, nota..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3.5 py-1.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500 font-medium"
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-teal-700"
             />
           </div>
         </div>
 
         {/* Payment filter pills */}
         <div className="flex items-center gap-2 pt-2 border-t border-slate-100 text-xs text-slate-500">
-          <span className="font-semibold">Filter Pembayaran:</span>
-          {['all', 'paid', 'unpaid'].map((status) => (
+          <span className="font-semibold text-slate-600">Filter Pembayaran:</span>
+          {[
+            { id: 'all', label: 'Semua' },
+            { id: 'paid', label: 'Lunas' },
+            { id: 'unpaid', label: 'Belum Lunas' },
+          ].map((item) => (
             <button
-              key={status}
-              onClick={() => setPaymentFilter(status)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
-                paymentFilter === status
-                  ? 'bg-slate-800 text-white'
+              key={item.id}
+              onClick={() => setPaymentFilter(item.id)}
+              className={`px-2 py-0.5 rounded text-xs transition-colors ${
+                paymentFilter === item.id
+                  ? 'bg-slate-900 text-white font-semibold'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
-              {status === 'all'
-                ? 'Semua'
-                : status === 'paid'
-                ? '✅ Sudah Lunas'
-                : '⚠️ Belum Lunas'}
+              {item.label}
             </button>
           ))}
-          <span className="ml-auto text-xs text-slate-400">
-            Ditemukan: <strong>{filteredOrders.length}</strong> transaksi
+          <span className="ml-auto text-[11px] text-slate-400 font-mono">
+            {filteredOrders.length} transaksi
           </span>
         </div>
       </div>
 
       {/* Orders Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-slate-700">
+          <table className="w-full text-left text-xs text-slate-700">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-                <th className="py-3 px-4">Nota & Waktu</th>
-                <th className="py-3 px-4">Pelanggan</th>
-                <th className="py-3 px-4">Rincian Layanan</th>
-                <th className="py-3 px-4">Biaya & Bayar</th>
-                <th className="py-3 px-4">Status Proses</th>
-                <th className="py-3 px-4 text-center">Update Cepat</th>
-                <th className="py-3 px-4 text-right">Aksi</th>
+              <tr className="border-b border-slate-200 bg-slate-50/70 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                <th className="py-2.5 px-3.5 font-medium">Nota & Waktu</th>
+                <th className="py-2.5 px-3.5 font-medium">Pelanggan</th>
+                <th className="py-2.5 px-3.5 font-medium">Layanan</th>
+                <th className="py-2.5 px-3.5 font-medium">Tagihan</th>
+                <th className="py-2.5 px-3.5 font-medium">Status Proses</th>
+                <th className="py-2.5 px-3.5 text-center font-medium">Aksi Cepat</th>
+                <th className="py-2.5 px-3.5 text-right font-medium">Menu</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -231,77 +265,75 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                     : generateWhatsAppReceiptUrl(order, storeProfile);
 
                 return (
-                  <tr key={order.id} className="hover:bg-slate-50/70 transition-colors">
+                  <tr key={order.id} className="hover:bg-slate-50 transition-colors">
                     {/* Nota & Date */}
-                    <td className="py-3.5 px-4">
+                    <td className="py-3 px-3.5">
                       <div className="font-mono text-xs font-bold text-slate-900">
                         {order.invoiceNo}
                       </div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">
+                      <div className="text-[10px] text-slate-400 mt-0.5">
                         {formatDateTime(order.createdAt)}
                       </div>
                     </td>
 
                     {/* Customer */}
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-slate-900 text-xs sm:text-sm">
-                        {order.customerName}
+                    <td className="py-3 px-3.5">
+                      <div className="font-semibold text-slate-900">{order.customerName}</div>
+                      <div className="text-[10px] text-slate-400 font-mono">
+                        {order.customerPhone}
                       </div>
-                      <div className="text-[11px] text-slate-500">{order.customerPhone}</div>
                       {order.customerAddress && (
-                        <div className="text-[10px] text-slate-400 truncate max-w-xs">
-                          📍 {order.customerAddress}
+                        <div className="text-[10px] text-slate-500 truncate max-w-xs mt-0.5">
+                          {order.customerAddress}
                         </div>
                       )}
                     </td>
 
                     {/* Service Details */}
-                    <td className="py-3.5 px-4">
-                      <div className="text-xs font-semibold text-slate-800">
-                        {order.serviceName}
-                      </div>
+                    <td className="py-3 px-3.5">
+                      <div className="font-medium text-slate-800">{order.serviceName}</div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
-                        <strong className="text-slate-700">{order.weightKg} kg</strong> •{' '}
-                        {order.ironOption ? 'Gosok: Ya' : 'Gosok: Tidak'} •{' '}
+                        <strong className="text-slate-700">{order.weightKg} kg</strong> &bull;{' '}
+                        {order.ironOption ? 'Setrika' : 'Lipat'} &bull;{' '}
                         {order.soapOption === 'shop_soap' ? 'Sabun Toko' : 'Sabun Sendiri'}
                       </div>
                       <div className="flex flex-wrap gap-1 mt-1">
                         {order.isExpress && (
-                          <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-rose-100 text-rose-800">
-                            EXPRESS
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                            Express
                           </span>
                         )}
                         {order.dropOffType !== 'customer_drop' && (
-                          <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-cyan-100 text-cyan-800">
-                            DROP-OFF / KIRIM
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-700">
+                            Antar-Jemput
                           </span>
                         )}
                       </div>
                     </td>
 
                     {/* Amount & Payment */}
-                    <td className="py-3.5 px-4">
-                      <div className="text-sm font-extrabold text-slate-900">
+                    <td className="py-3 px-3.5">
+                      <div className="text-xs sm:text-sm font-bold text-slate-900 tabular-nums">
                         {formatRupiah(order.totalAmount)}
                       </div>
                       <div className="mt-1 flex items-center gap-1.5">
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
                             order.paymentStatus === 'paid'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-amber-100 text-amber-900'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-amber-50 text-amber-800'
                           }`}
                         >
-                          {order.paymentStatus === 'paid' ? 'LUNAS' : 'BELUM LUNAS'}
+                          {order.paymentStatus === 'paid' ? 'Lunas' : 'Belum Lunas'}
                         </span>
-                        <span className="text-[10px] text-slate-400 uppercase font-semibold">
+                        <span className="text-[10px] text-slate-400 uppercase font-medium">
                           ({order.paymentMethod})
                         </span>
                       </div>
                       {order.paymentStatus === 'unpaid' && (
                         <button
                           onClick={() => handleOpenSettleModal(order)}
-                          className="mt-1 text-[11px] font-bold text-cyan-700 hover:text-cyan-800 block underline"
+                          className="mt-1 text-[11px] font-semibold text-teal-700 hover:underline block"
                         >
                           Lunasi Sekarang
                         </button>
@@ -309,57 +341,60 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                     </td>
 
                     {/* Status badge */}
-                    <td className="py-3.5 px-4">
-                      {getStatusBadge(order.status)}
-                    </td>
+                    <td className="py-3 px-3.5">{getStatusBadge(order.status)}</td>
 
-                    {/* Quick Step Forward Button */}
-                    <td className="py-3.5 px-4 text-center">
+                    {/* Quick Step Button */}
+                    <td className="py-3 px-3.5 text-center">
                       {nextStatus ? (
                         <button
                           onClick={() => onUpdateStatus(order.id, nextStatus)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold shadow-xs active:scale-95 transition-all"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors"
                         >
                           <span>{nextLabel}</span>
-                          <ArrowRight size={13} />
+                          <ArrowRight size={12} />
                         </button>
                       ) : (
-                        <span className="text-xs text-slate-400 font-medium">Selesai</span>
+                        <span className="text-[11px] text-slate-400">Selesai</span>
                       )}
                     </td>
 
                     {/* Action buttons */}
-                    <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
+                    <td className="py-3 px-3.5 text-right">
+                      <div className="flex items-center justify-end gap-1">
                         {/* WhatsApp Button */}
                         <a
                           href={waUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className={`p-2 rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors ${
+                          className={`p-1.5 rounded text-xs font-medium inline-flex items-center gap-1 transition-colors ${
                             order.status === 'ready'
-                              ? 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-2xs'
-                              : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
+                              ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                              : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
                           }`}
-                          title={
-                            order.status === 'ready'
-                              ? 'Kirim notif cucian siap diambil via WA'
-                              : 'Kirim nota transaksi via WA'
-                          }
+                          title="Kirim pesan WhatsApp"
                         >
-                          <Send size={14} />
+                          <Send size={13} />
                           <span className="hidden sm:inline">
-                            {order.status === 'ready' ? 'Siap (WA)' : 'Nota WA'}
+                            {order.status === 'ready' ? 'Siap' : 'Nota'}
                           </span>
                         </a>
 
-                        {/* View / Print button */}
+                        {/* Print Struk */}
                         <button
-                          onClick={() => onSelectOrder(order)}
-                          className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
-                          title="Cetak / Buka Nota"
+                          onClick={() => onSelectOrder(order, 'receipt')}
+                          className="p-1.5 rounded text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+                          title="Cetak Struk Nota"
                         >
-                          <Printer size={15} />
+                          <Printer size={14} />
+                        </button>
+
+                        {/* Print Tag Label */}
+                        <button
+                          onClick={() => onSelectOrder(order, 'tag')}
+                          className="p-1.5 rounded text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+                          title="Cetak Tag Label Baju"
+                        >
+                          <Tag size={14} />
                         </button>
 
                         {/* Delete button */}
@@ -369,10 +404,10 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                               onDeleteOrder(order.id);
                             }
                           }}
-                          className="p-2 rounded-xl text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors"
+                          className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
                           title="Hapus pesanan"
                         >
-                          <Trash2 size={15} />
+                          <Trash2 size={14} />
                         </button>
                       </div>
                     </td>
@@ -384,56 +419,54 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
         </div>
 
         {filteredOrders.length === 0 && (
-          <div className="text-center py-12 text-slate-400 text-sm">
-            Tidak ada transaksi yang cocok dengan filter yang dipilih.
+          <div className="text-center py-10 text-slate-400 text-xs">
+            Tidak ada transaksi yang cocok dengan filter atau pencarian.
           </div>
         )}
       </div>
 
       {/* Modal Pelunasan Pembayaran */}
       {settleOrder && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">
-            <h3 className="text-lg font-bold text-slate-900">
-              Pelunasan Pembayaran
-            </h3>
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-sm w-full p-5 shadow-lg space-y-3.5">
+            <h2 className="text-base font-bold text-slate-900">Pelunasan Pembayaran</h2>
             <p className="text-xs text-slate-500">
-              Pelunasan nota <strong>{settleOrder.invoiceNo}</strong> ({settleOrder.customerName})
+              Nota <strong>{settleOrder.invoiceNo}</strong> ({settleOrder.customerName})
             </p>
 
-            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs">
-              <div className="flex justify-between">
-                <span>Total Tagihan:</span>
-                <span className="font-black text-sm text-cyan-800">
-                  {formatRupiah(settleOrder.totalAmount)}
-                </span>
-              </div>
+            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-xs flex justify-between items-center">
+              <span className="text-slate-600">Total Tagihan:</span>
+              <span className="font-bold text-sm text-slate-900 tabular-nums">
+                {formatRupiah(settleOrder.totalAmount)}
+              </span>
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-slate-700">Metode Bayar:</label>
+              <label className="block text-xs font-semibold text-slate-700">Metode Bayar:</label>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setSettleMethod('cash')}
-                  className={`py-2 rounded-xl text-xs font-bold border ${
+                  className={`py-2 rounded-lg text-xs font-semibold border flex items-center justify-center gap-1.5 transition-colors ${
                     settleMethod === 'cash'
-                      ? 'bg-cyan-600 text-white border-cyan-600'
+                      ? 'bg-slate-900 text-white border-slate-900'
                       : 'bg-white text-slate-700 border-slate-200'
                   }`}
                 >
-                  💵 Cash
+                  <Banknote size={14} />
+                  <span>Tunai (Cash)</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setSettleMethod('qris')}
-                  className={`py-2 rounded-xl text-xs font-bold border ${
+                  className={`py-2 rounded-lg text-xs font-semibold border flex items-center justify-center gap-1.5 transition-colors ${
                     settleMethod === 'qris'
-                      ? 'bg-cyan-600 text-white border-cyan-600'
+                      ? 'bg-slate-900 text-white border-slate-900'
                       : 'bg-white text-slate-700 border-slate-200'
                   }`}
                 >
-                  📱 QRIS
+                  <QrCode size={14} />
+                  <span>Scan QRIS</span>
                 </button>
               </div>
             </div>
@@ -442,14 +475,14 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
               <button
                 type="button"
                 onClick={() => setSettleOrder(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-100"
+                className="flex-1 py-2 rounded-lg border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors"
               >
                 Batal
               </button>
               <button
                 type="button"
                 onClick={handleConfirmSettle}
-                className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md"
+                className="flex-1 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition-colors"
               >
                 Tandai Lunas
               </button>

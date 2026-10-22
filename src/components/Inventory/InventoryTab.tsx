@@ -26,6 +26,7 @@ interface InventoryTabProps {
   inventory: InventoryItem[];
   movements: StockMovement[];
   onAddItem: (item: Omit<InventoryItem, 'id' | 'updatedAt'>) => void;
+  onUpdateItem: (itemId: string, updates: Partial<InventoryItem>) => void;
   onAdjustStock: (
     itemId: string,
     delta: number,
@@ -39,6 +40,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
   inventory,
   movements,
   onAddItem,
+  onUpdateItem,
   onAdjustStock,
   onDeleteItem,
 }) => {
@@ -59,11 +61,36 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
   const [autoDeductOnWashKg, setAutoDeductOnWashKg] = useState<number>(0);
   const [notes, setNotes] = useState('');
 
+  // Edit Item Modal State
+  const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editCategory, setEditCategory] = useState<ProductCategory>('soap');
+  const [editSku, setEditSku] = useState('');
+  const [editCostPrice, setEditCostPrice] = useState<number>(0);
+  const [editSellingPrice, setEditSellingPrice] = useState<number>(0);
+  const [editStockQuantity, setEditStockQuantity] = useState<number>(10);
+  const [editUnit, setEditUnit] = useState('liter');
+  const [editMinStockAlert, setEditMinStockAlert] = useState<number>(5);
+  const [editAutoDeductOnWashKg, setEditAutoDeductOnWashKg] = useState<number>(0);
+  const [editNotes, setEditNotes] = useState('');
+
   // Restock / Quick Adjust Modal State
   const [adjustItem, setAdjustItem] = useState<InventoryItem | null>(null);
   const [adjustQty, setAdjustQty] = useState<number>(10);
   const [adjustType, setAdjustType] = useState<'in' | 'adjustment'>('in');
   const [adjustNotes, setAdjustNotes] = useState('Restock kulakan barang');
+
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsAddModalOpen(false);
+        setEditingItem(null);
+        setAdjustItem(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   const filteredItems = inventory.filter((item) => {
     const matchCategory = selectedCategory === 'all' || item.category === selectedCategory;
@@ -111,6 +138,40 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
     });
 
     setIsAddModalOpen(false);
+  };
+
+  const handleOpenEditItem = (item: InventoryItem) => {
+    setEditingItem(item);
+    setEditName(item.name);
+    setEditCategory(item.category);
+    setEditSku(item.sku);
+    setEditCostPrice(item.costPrice);
+    setEditSellingPrice(item.sellingPrice);
+    setEditStockQuantity(item.stockQuantity);
+    setEditUnit(item.unit);
+    setEditMinStockAlert(item.minStockAlert);
+    setEditAutoDeductOnWashKg(item.autoDeductOnWashKg || 0);
+    setEditNotes(item.notes || '');
+  };
+
+  const handleSaveEditItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingItem || !editName.trim()) return;
+
+    onUpdateItem(editingItem.id, {
+      name: editName.trim(),
+      category: editCategory,
+      sku: editSku.trim() || editingItem.sku,
+      costPrice: editCostPrice,
+      sellingPrice: editSellingPrice,
+      stockQuantity: editStockQuantity,
+      unit: editUnit.trim() || 'pcs',
+      minStockAlert: editMinStockAlert,
+      autoDeductOnWashKg: editAutoDeductOnWashKg > 0 ? editAutoDeductOnWashKg : 0,
+      notes: editNotes.trim() || undefined,
+    });
+
+    setEditingItem(null);
   };
 
   const handleConfirmAdjust = () => {
@@ -327,9 +388,20 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                                 setAdjustNotes('Restock kulakan barang');
                               }}
                               className="px-2.5 py-1.5 rounded-xl bg-cyan-50 hover:bg-cyan-100 text-cyan-800 text-xs font-bold transition-colors flex items-center gap-1"
+                              title="Restock cepat barang"
                             >
                               <Plus size={13} />
                               <span>Restock</span>
+                            </button>
+
+                            {/* Edit Button */}
+                            <button
+                              onClick={() => handleOpenEditItem(item)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:bg-cyan-50 hover:text-cyan-700 transition-colors"
+                              title="Edit barang & stok"
+                              aria-label={`Edit ${item.name}`}
+                            >
+                              <Edit2 size={15} />
                             </button>
 
                             {/* Delete Button */}
@@ -341,6 +413,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                               }}
                               className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors"
                               title="Hapus barang"
+                              aria-label={`Hapus ${item.name}`}
                             >
                               <Trash2 size={15} />
                             </button>
@@ -593,7 +666,248 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
         </div>
       )}
 
-      {/* MODAL 2: Quick Restock / Adjust */}
+      {/* MODAL 2: Edit Barang & Sesuaikan Stok */}
+      {editingItem && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-item-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditingItem(null);
+          }}
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div>
+                <h3 id="edit-item-modal-title" className="text-lg font-bold text-slate-900">
+                  Edit Data Produk & Stok
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Perbarui data produk atau tambahkan jumlah stok barang tanpa perlu menghapus.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingItem(null)}
+                className="p-1 rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
+                aria-label="Tutup modal edit"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditItem} className="space-y-3.5 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Nama Produk <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Contoh: Sabun Cair Rinso Matic 1L / Teh Botol"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Kategori</label>
+                  <select
+                    value={editCategory}
+                    onChange={(e) => setEditCategory(e.target.value as ProductCategory)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                  >
+                    <option value="soap">🫧 Sabun & Pewangi</option>
+                    <option value="beverage">🥤 Minuman Dingin</option>
+                    <option value="snack">🍪 Snack & Makanan</option>
+                    <option value="supplies">📦 Plastik & Supplies Toko</option>
+                    <option value="other">Lainnya</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Satuan Unit</label>
+                  <input
+                    type="text"
+                    placeholder="liter / botol / pcs / sachet"
+                    value={editUnit}
+                    onChange={(e) => setEditUnit(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                  />
+                </div>
+              </div>
+
+              {/* FITUR UTAMA: Penambahan & Pengaturan Jumlah Stok */}
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="font-bold text-slate-800 text-xs">
+                    Jumlah Total Stok ({editUnit || 'unit'})
+                  </label>
+                  <span className="text-[11px] text-slate-500">
+                    Stok saat ini: <strong className="text-slate-800">{editingItem.stockQuantity}</strong> {editingItem.unit}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={editStockQuantity}
+                    onChange={(e) => setEditStockQuantity(Math.max(0, parseFloat(e.target.value) || 0))}
+                    className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-base font-black text-slate-900 bg-white focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                  />
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setEditStockQuantity((prev) => Math.round((prev + 1) * 100) / 100)}
+                      className="px-2.5 py-2 bg-white hover:bg-cyan-50 hover:text-cyan-800 hover:border-cyan-300 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors shadow-2xs"
+                      title="Tambah 1 ke stok"
+                    >
+                      +1
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditStockQuantity((prev) => Math.round((prev + 5) * 100) / 100)}
+                      className="px-2.5 py-2 bg-white hover:bg-cyan-50 hover:text-cyan-800 hover:border-cyan-300 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors shadow-2xs"
+                      title="Tambah 5 ke stok"
+                    >
+                      +5
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditStockQuantity((prev) => Math.round((prev + 10) * 100) / 100)}
+                      className="px-2.5 py-2 bg-white hover:bg-cyan-50 hover:text-cyan-800 hover:border-cyan-300 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors shadow-2xs"
+                      title="Tambah 10 ke stok"
+                    >
+                      +10
+                    </button>
+                  </div>
+                </div>
+
+                {editStockQuantity > editingItem.stockQuantity && (
+                  <div className="flex items-center gap-1.5 text-[11px] text-emerald-700 bg-emerald-50 px-2.5 py-1.5 rounded-lg border border-emerald-200">
+                    <Check size={13} className="shrink-0" />
+                    <span>
+                      Stok bertambah +{Math.round((editStockQuantity - editingItem.stockQuantity) * 100) / 100} {editUnit || 'unit'} (total baru: {editStockQuantity})
+                    </span>
+                  </div>
+                )}
+                {editStockQuantity < editingItem.stockQuantity && (
+                  <div className="flex items-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 px-2.5 py-1.5 rounded-lg border border-amber-200">
+                    <AlertTriangle size={13} className="shrink-0" />
+                    <span>
+                      Stok berkurang {Math.round((editStockQuantity - editingItem.stockQuantity) * 100) / 100} {editUnit || 'unit'} (total baru: {editStockQuantity})
+                    </span>
+                  </div>
+                )}
+                {editStockQuantity === editingItem.stockQuantity && (
+                  <p className="text-[11px] text-slate-400">
+                    Jumlah stok tetap sama (tidak ada perubahan mutasi stok).
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Kode SKU</label>
+                  <input
+                    type="text"
+                    value={editSku}
+                    onChange={(e) => setEditSku(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-semibold focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Batas Peringatan Tipis</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editMinStockAlert}
+                    onChange={(e) => setEditMinStockAlert(parseFloat(e.target.value) || 0)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Harga Beli / Modal (Rp)</label>
+                  <input
+                    type="number"
+                    value={editCostPrice || ''}
+                    onChange={(e) => setEditCostPrice(parseFloat(e.target.value) || 0)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Harga Jual Pelanggan (Rp)</label>
+                  <input
+                    type="number"
+                    placeholder="0 jika tidak dijual eceran"
+                    value={editSellingPrice || ''}
+                    onChange={(e) => setEditSellingPrice(parseFloat(e.target.value) || 0)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-cyan-800 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                  />
+                </div>
+              </div>
+
+              {editCategory === 'soap' && (
+                <div className="p-3 bg-cyan-50/70 border border-cyan-200 rounded-xl">
+                  <label className="block font-bold text-cyan-950 mb-0.5">
+                    Auto-Potong Stok Saat Cuci Laundry (Liter / Unit per 1 kg)
+                  </label>
+                  <p className="text-[10px] text-cyan-800 mb-1.5">
+                    Jika diisi 0.05, maka setiap ada cucian 10 kg dengan sabun toko, stok otomatis berkurang 0.5 liter.
+                  </p>
+                  <input
+                    type="number"
+                    step="0.01"
+                    placeholder="0.05"
+                    value={editAutoDeductOnWashKg || ''}
+                    onChange={(e) => setEditAutoDeductOnWashKg(parseFloat(e.target.value) || 0)}
+                    className="w-full px-3 py-1.5 rounded-lg border border-cyan-300 text-xs font-bold bg-white focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Catatan</label>
+                <input
+                  type="text"
+                  placeholder="Lokasi simpan di lemari belakang kasir"
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                />
+              </div>
+
+              <div className="pt-3 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingItem(null)}
+                  className="flex-1 py-2.5 rounded-xl border border-slate-300 font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold shadow-md transition-colors"
+                >
+                  Simpan Perubahan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 3: Quick Restock / Adjust */}
       {adjustItem && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4">

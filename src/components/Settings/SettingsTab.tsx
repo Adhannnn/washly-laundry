@@ -257,10 +257,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="font-extrabold text-slate-900 text-base">
-                  Tarif Layanan Laundry Kiloan (Per Kg)
+                  Tarif Layanan Per Mesin (Flat Maks. 10 Kg)
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Ubah tarif kapan saja, kasir akan otomatis menggunakan harga terbaru ini
+                  Hitungan per mesin: cucian berapapun (&le; 10 kg) tetap dikenakan tarif flat per mesin
                 </p>
               </div>
               {pricingSavedToast && (
@@ -270,76 +270,176 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Cuci Komplit (Cuci + Kering + Setrika)
+                  Cuci (Cuci Basah)
                 </label>
                 <div className="relative">
                   <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
                   <input
                     type="number"
-                    value={pricing.wash_iron_per_kg}
+                    value={pricing.wash_wet_flat ?? 10000}
                     onChange={(e) =>
-                      setPricing({ ...pricing, wash_iron_per_kg: parseFloat(e.target.value) || 0 })
+                      setPricing({ ...pricing, wash_wet_flat: parseFloat(e.target.value) || 0 })
                     }
                     className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20"
                   />
-                  <span className="text-[10px] text-slate-400 mt-1 block">per kilogram</span>
+                  <span className="text-[10px] text-slate-400 mt-1 block">flat per mesin (&le; 10 kg)</span>
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Cuci Kering (Lipat Rapi)
+                  Kering (Hanya Mengeringkan)
                 </label>
                 <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
+                  <span className="absolute left-3 top-2.5 text-slate-400 font-bold">Rp</span>
                   <input
                     type="number"
-                    value={pricing.wash_dry_per_kg}
+                    value={pricing.dry_only_flat ?? 10000}
                     onChange={(e) =>
-                      setPricing({ ...pricing, wash_dry_per_kg: parseFloat(e.target.value) || 0 })
+                      setPricing({ ...pricing, dry_only_flat: parseFloat(e.target.value) || 0 })
                     }
                     className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20"
                   />
-                  <span className="text-[10px] text-slate-400 mt-1 block">per kilogram</span>
+                  <span className="text-[10px] text-slate-400 mt-1 block">flat per mesin (&le; 10 kg)</span>
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Cuci Basah (Peras Bersih)
+                  Cuci + Kering
                 </label>
                 <div className="relative">
                   <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
                   <input
                     type="number"
-                    value={pricing.wash_wet_per_kg}
+                    value={pricing.wash_dry_flat ?? 20000}
                     onChange={(e) =>
-                      setPricing({ ...pricing, wash_wet_per_kg: parseFloat(e.target.value) || 0 })
+                      setPricing({ ...pricing, wash_dry_flat: parseFloat(e.target.value) || 0 })
                     }
                     className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20"
                   />
-                  <span className="text-[10px] text-slate-400 mt-1 block">per kilogram</span>
+                  <span className="text-[10px] text-slate-400 mt-1 block">flat per mesin (&le; 10 kg)</span>
                 </div>
               </div>
+            </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Gosok / Setrika Saja
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                  <input
-                    type="number"
-                    value={pricing.iron_only_per_kg}
-                    onChange={(e) =>
-                      setPricing({ ...pricing, iron_only_per_kg: parseFloat(e.target.value) || 0 })
-                    }
-                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20"
-                  />
-                  <span className="text-[10px] text-slate-400 mt-1 block">per kilogram</span>
+            {/* TARIF GOSOK / SETRIKA (MURNI PER KG) */}
+            <div className="pt-4 border-t border-slate-200">
+              <div className="mb-3">
+                <h4 className="font-extrabold text-slate-900 text-sm">
+                  Tarif Gosok / Setrika (Murni Per Kg)
+                </h4>
+                <p className="text-xs text-slate-500">
+                  Hitungan murni berdasarkan timbangan fisik cucian pakaian
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Gosok Reguler (2 Hari)
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
+                    <input
+                      type="number"
+                      value={pricing.iron_regular_per_kg ?? 5000}
+                      onChange={(e) =>
+                        setPricing({ ...pricing, iron_regular_per_kg: parseFloat(e.target.value) || 0 })
+                      }
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20"
+                    />
+                    <span className="text-[10px] text-slate-400 mt-1 block">per kilogram (selesai 2 hari)</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Gosok Express (1 Hari)
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
+                    <input
+                      type="number"
+                      value={pricing.iron_express_per_kg ?? 6000}
+                      onChange={(e) =>
+                        setPricing({ ...pricing, iron_express_per_kg: parseFloat(e.target.value) || 0 })
+                      }
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20"
+                    />
+                    <span className="text-[10px] text-slate-400 mt-1 block">per kilogram (prioritas kilat 1 hari)</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* TARIF DROP OFF */}
+            <div className="pt-4 border-t border-slate-200">
+              <div className="mb-3">
+                <h4 className="font-extrabold text-slate-900 text-sm">
+                  Tarif Layanan Drop Off
+                </h4>
+                <p className="text-xs text-slate-500">
+                  Biaya jasa penanganan cucian oleh petugas kasir / staf laundry
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Drop Off Cuci
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
+                    <input
+                      type="number"
+                      value={pricing.drop_off_wash_fee ?? 3000}
+                      onChange={(e) =>
+                        setPricing({ ...pricing, drop_off_wash_fee: parseFloat(e.target.value) || 0 })
+                      }
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20"
+                    />
+                    <span className="text-[10px] text-slate-400 mt-1 block">per mesin / paket</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Drop Off Kering
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
+                    <input
+                      type="number"
+                      value={pricing.drop_off_dry_fee ?? 3000}
+                      onChange={(e) =>
+                        setPricing({ ...pricing, drop_off_dry_fee: parseFloat(e.target.value) || 0 })
+                      }
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20"
+                    />
+                    <span className="text-[10px] text-slate-400 mt-1 block">per mesin / paket</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Drop Off Cuci Kering
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
+                    <input
+                      type="number"
+                      value={pricing.drop_off_wash_dry_fee ?? 5000}
+                      onChange={(e) =>
+                        setPricing({ ...pricing, drop_off_wash_dry_fee: parseFloat(e.target.value) || 0 })
+                      }
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20"
+                    />
+                    <span className="text-[10px] text-slate-400 mt-1 block">per mesin / paket komplit</span>
+                  </div>
                 </div>
               </div>
             </div>

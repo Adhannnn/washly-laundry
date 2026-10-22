@@ -8,7 +8,6 @@ import {
   Users,
   Sliders,
   ChevronLeft,
-  ChevronRight,
   PanelLeftClose,
   PanelLeftOpen,
 } from 'lucide-react';
@@ -116,14 +115,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Sidebar container */}
       <aside
-        className={`fixed top-16 bottom-0 left-0 z-30 bg-white border-r border-slate-200 flex flex-col transition-all duration-300 ease-in-out ${
-          isCollapsed ? 'md:w-20' : 'md:w-64'
-        } ${isMobileMenuOpen ? 'w-64 translate-x-0' : 'w-64 -translate-x-full md:translate-x-0'}`}
+        className={`bg-white border-r border-slate-200 flex flex-col transition-[width,transform] duration-300 ease-in-out overflow-x-hidden fixed top-16 bottom-0 left-0 z-30 w-64 md:sticky md:top-16 md:self-start md:h-[calc(100vh-4rem)] md:shrink-0 md:z-10 md:bottom-auto md:left-auto ${
+          isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+        } ${isCollapsed ? 'md:w-20' : 'md:w-64'}`}
       >
-        <div className="flex-1 py-4 px-3 overflow-y-auto space-y-1">
+        <div className="flex-1 py-4 px-3 overflow-y-auto overflow-x-hidden space-y-1">
           {/* Header text or divider */}
           {!isCollapsed ? (
-            <div className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <div className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400 truncate whitespace-nowrap">
               {userRole === 'cashier' ? 'Menu Kasir' : 'Menu Utama'}
             </div>
           ) : (
@@ -138,7 +137,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 key={item.id}
                 onClick={() => handleSelectTab(item.id)}
                 title={isCollapsed ? `${item.label} - ${item.subtitle}` : undefined}
-                className={`w-full flex items-center rounded-xl text-left text-sm font-medium transition-all group relative ${
+                className={`w-full flex items-center rounded-xl text-left text-sm font-medium transition-all group relative cursor-pointer ${
                   isCollapsed ? 'justify-center p-2.5' : 'justify-between px-3 py-2.5'
                 } ${
                   isActive
@@ -162,8 +161,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </div>
 
                   {!isCollapsed && (
-                    <div className="truncate">
-                      <div className="truncate">{item.label}</div>
+                    <div className="min-w-0 truncate whitespace-nowrap">
+                      <div className="truncate font-medium">{item.label}</div>
                       <div className="text-[11px] font-normal text-slate-400 truncate">
                         {item.subtitle}
                       </div>
@@ -173,7 +172,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                 {!isCollapsed && item.badge && (
                   <span
-                    className={`ml-2 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
+                    className={`ml-2 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                       item.badgeColor || 'bg-slate-100 text-slate-600'
                     }`}
                   >
@@ -186,25 +185,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Bottom Collapse Toggle Button */}
-        <div className="p-3 border-t border-slate-100 bg-slate-50/70 hidden md:block">
+        <div className="p-3 border-t border-slate-100 bg-slate-50/70 hidden md:block shrink-0">
           <button
             onClick={() => setIsCollapsed((prev) => !prev)}
             title={isCollapsed ? 'Buka Sidebar' : 'Sembunyikan Sidebar'}
-            className={`w-full flex items-center rounded-xl py-2 px-3 text-xs font-semibold text-slate-600 hover:bg-white hover:text-slate-900 hover:shadow-2xs transition-all border border-transparent hover:border-slate-200 ${
+            className={`w-full flex items-center rounded-xl py-2 px-3 text-xs font-semibold text-slate-600 hover:bg-white hover:text-slate-900 hover:shadow-2xs transition-all border border-transparent hover:border-slate-200 cursor-pointer ${
               isCollapsed ? 'justify-center' : 'justify-between'
             }`}
           >
             <div className="flex items-center gap-2 min-w-0">
               {isCollapsed ? (
-                <PanelLeftOpen size={18} className="text-cyan-600" />
+                <PanelLeftOpen size={18} className="text-cyan-600 shrink-0" />
               ) : (
                 <>
-                  <PanelLeftClose size={18} className="text-slate-500" />
-                  <span className="truncate">Sembunyikan Sidebar</span>
+                  <PanelLeftClose size={18} className="text-slate-500 shrink-0" />
+                  <span className="truncate whitespace-nowrap">Sembunyikan Sidebar</span>
                 </>
               )}
             </div>
-            {!isCollapsed && <ChevronLeft size={15} className="text-slate-400" />}
+            {!isCollapsed && <ChevronLeft size={15} className="text-slate-400 shrink-0" />}
           </button>
         </div>
       </aside>

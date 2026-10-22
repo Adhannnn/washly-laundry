@@ -16,15 +16,18 @@
   }
 }
 
-/* Print styles for thermal receipts */
+/* Print styles for thermal receipts, closing slips, and A4 reports */
 @media print {
   body * {
     visibility: hidden;
   }
-  #thermal-receipt, #thermal-receipt * {
+  #thermal-receipt, #thermal-receipt *,
+  #thermal-laundry-tag, #thermal-laundry-tag *,
+  #thermal-closing-slip, #thermal-closing-slip *,
+  #printable-report, #printable-report * {
     visibility: visible;
   }
-  #thermal-receipt {
+  #thermal-receipt, #thermal-closing-slip, #thermal-laundry-tag {
     position: absolute;
     left: 0;
     top: 0;
@@ -36,9 +39,20 @@
     font-size: 12px;
     line-height: 1.25;
   }
+  #printable-report {
+    display: block !important;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    margin: 0;
+    padding: 15px;
+    background: #ffffff;
+    color: #000000;
+  }
   @page {
     size: auto;
-    margin: 2mm;
+    margin: 4mm;
   }
 }
 
