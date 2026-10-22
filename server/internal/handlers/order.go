@@ -412,14 +412,17 @@ func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	result, err := h.DB.Pool.Exec(r.Context(), `
-		UPDATE orders 
-		SET production_status = $1, 
-		    completed_at = CASE WHEN $1 = 'completed' THEN NOW() ELSE completed_at END,
-		    wa_notification_sent = CASE WHEN $1 = 'ready' THEN TRUE ELSE wa_notification_sent END,
-		    wa_notification_sent_at = CASE WHEN $1 = 'ready' THEN NOW() ELSE wa_notification_sent_at END
-		WHERE id = $2
-	`, req.Status, id)
+	var query string
+	switch req.Status {
+	case "completed":
+		query = `UPDATE orders SET production_status = $1, completed_at = NOW() WHERE id = $2`
+	case "ready":
+		query = `UPDATE orders SET production_status = $1, wa_notification_sent = TRUE, wa_notification_sent_at = NOW() WHERE id = $2`
+	default:
+		query = `UPDATE orders SET production_status = $1 WHERE id = $2`
+	}
+
+	result, err := h.DB.Pool.Exec(r.Context(), query, req.Status, id)
 
 	if err != nil {
 		log.Printf("❌ ERROR UpdateOrderStatus id=%s status=%s: %v", id, req.Status, err)
