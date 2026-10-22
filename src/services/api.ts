@@ -18,19 +18,30 @@ import { storage } from './storage';
 const API_URL_KEY = 'washly_backend_api_url';
 
 export const getBackendApiUrl = (): string => {
+  // 1. Manual user override in Settings takes top priority
   const customUrl = localStorage.getItem(API_URL_KEY);
   if (customUrl) return customUrl;
 
+  // 2. Explicit environment variable
   const envUrl = import.meta.env.VITE_API_URL;
-  // If local development environment URL or dev-api subdomain is provided
-  if (envUrl) {
-    if (envUrl.includes('dev-api') || !envUrl.includes('washlylaundry.my.id')) {
-      return envUrl;
+  if (envUrl && envUrl.includes('dev-api')) {
+    return envUrl;
+  }
+
+  // 3. Dynamic Hostname Detection
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    // Development domain (dev.washlylaundry.my.id) or Vercel develop branch preview
+    if (host.startsWith('dev.') || host.includes('-git-develop-')) {
+      return 'https://dev-api.washlylaundry.my.id';
+    }
+    // Localhost development: default to local dev backend (Port 5001)
+    if (host === 'localhost' || host === '127.0.0.1') {
+      return envUrl || 'http://localhost:5001';
     }
   }
 
-  // Same-origin relative path: Vercel rewrites proxy /api to backend automatically.
-  // This hides backend tunnel URL completely from client DevTools Network tab.
+  // 4. Production same-origin relative path: Vercel rewrites proxy /api to https://api.washlylaundry.my.id
   return '';
 };
 
