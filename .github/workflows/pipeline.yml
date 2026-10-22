@@ -56,10 +56,18 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - name: Confirm Vercel Production Deployment
+      - name: Trigger Vercel Production Deploy Hook
+        env:
+          HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_PROD }}
         run: |
           echo "🚀 Frontend production build sukses diverifikasi!"
-          echo "🌐 Vercel otomatis mendeteksi merge ke 'main' dan mendeploy ke washlylaundry.my.id"
+          if [ -n "$HOOK_URL" ]; then
+            echo "📡 Memanggil Vercel Production Deploy Hook..."
+            RESPONSE=$(curl -s -X POST "$HOOK_URL")
+            echo "Vercel Response: $RESPONSE"
+          else
+            echo "🌐 Mengandalkan Vercel Git integration."
+          fi
 
   fe-deploy-dev:
     name: "FE 3. Deploy to Vercel (Development Preview)"
@@ -67,10 +75,18 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     steps:
-      - name: Confirm Vercel Preview Deployment
+      - name: Trigger Vercel Development Deploy Hook
+        env:
+          HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_DEV }}
         run: |
           echo "🚀 Frontend development preview build sukses diverifikasi!"
-          echo "🌐 Vercel otomatis mendeteksi push ke 'develop' dan membuat preview URL"
+          if [ -n "$HOOK_URL" ]; then
+            echo "📡 Memanggil Vercel Development Deploy Hook..."
+            RESPONSE=$(curl -s -X POST "$HOOK_URL")
+            echo "Vercel Response: $RESPONSE"
+          else
+            echo "🌐 Mengandalkan Vercel Git integration."
+          fi
 
   # =====================================================================
   # ⚙️ BACKEND PIPELINE: BE Check -> BE Build -> BE Deploy (Prod & Dev)
