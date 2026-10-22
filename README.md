@@ -73,11 +73,12 @@ Server laptop menjalankan dua lingkungan terisolasi 100% menggunakan Docker Comp
 | Komponen | 🔴 Production | 🟡 Development |
 |---|---|---|
 | **Branch Git** | `main` | `develop` |
+| **Frontend Web** | **`https://washlylaundry.my.id`** | **`https://dev.washlylaundry.my.id`** |
+| **Public API** | `https://api.washlylaundry.my.id` | `https://dev-api.washlylaundry.my.id` |
 | **Compose File** | `docker-compose.yml` | `docker-compose.dev.yml` |
 | **Backend Port** | `5000` | `5001` |
 | **Database Port** | `5432` (`washly_db`) | `5433` (`washly_dev_db`) |
 | **Storage Volume** | `pgdata` | `pgdata_dev` |
-| **Public API** | `https://api.washlylaundry.my.id` | `https://dev-api.washlylaundry.my.id` |
 
 ### 1. Menjalankan Container Production
 ```bash

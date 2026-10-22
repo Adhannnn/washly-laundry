@@ -11,6 +11,7 @@ Proyek ini menerapkan pemisahan lingkungan **Production** dan **Development** ya
 | Komponen | 🔴 Production (`main`) | 🟡 Development (`develop`) |
 |---|---|---|
 | **Branch Git** | `main` | `develop` |
+| **Frontend Live** | **`https://washlylaundry.my.id`** (Vercel Prod) | **`https://dev.washlylaundry.my.id`** (Vercel Dev) |
 | **Docker Compose** | `docker-compose.yml` | `docker-compose.dev.yml` |
 | **Backend Container** | `washly-backend` | `washly-backend-dev` |
 | **Backend Port** | **`5000`** | **`5001`** |
@@ -19,14 +20,20 @@ Proyek ini menerapkan pemisahan lingkungan **Production** dan **Development** ya
 | **Nama Database** | `washly_db` | `washly_dev_db` |
 | **Storage Volume** | `pgdata` | `pgdata_dev` |
 | **Domain API Publik** | `https://api.washlylaundry.my.id` | `https://dev-api.washlylaundry.my.id` |
-| **Frontend Live** | `https://washlylaundry.my.id` (Vercel Prod) | Vercel Preview / Local (`localhost:5173`) |
 | **Docker Network** | `washly-net` (shared bridge) | `washly-net` (shared bridge) |
 
-### Prinsip Utama Isolasi Data:
-1. **Zero Data Leaks:** Volume database development (`pgdata_dev`) **dilarang keras** dihubungkan atau dimount ke database production (`pgdata`). Eksperimen schema, drop table, atau seeding data uji coba hanya boleh dilakukan di development.
-2. **Single Cloudflare Tunnel:** Container `washly-tunnel` terhubung ke shared network `washly-net` sehingga satu tunnel dapat merutekan:
+### Prinsip Utama Isolasi Data & Kolaborasi Tim:
+1. **Frontend Hostname Auto-Detection:** Modul API client di frontend (`src/services/api.ts`) otomatis mengenali hostname tempat aplikasi dibuka:
+   - Jika dibuka di **`dev.washlylaundry.my.id`** (atau preview Vercel branch `develop`), frontend otomatis menghubungkan panggilan API ke **`https://dev-api.washlylaundry.my.id`**.
+   - Jika dibuka di **`washlylaundry.my.id`**, frontend menggunakan same-origin relative path `/api` yang di-proxy oleh Vercel ke **`https://api.washlylaundry.my.id`**.
+   - Jika dijalankan di **`localhost`**, frontend otomatis mengarah ke backend development lokal port `5001`.
+2. **Zero Data Leaks:** Volume database development (`pgdata_dev`) **dilarang keras** dihubungkan atau dimount ke database production (`pgdata`). Eksperimen schema, drop table, atau seeding data uji coba hanya boleh dilakukan di development.
+3. **Single Cloudflare Tunnel:** Container `washly-tunnel` terhubung ke shared network `washly-net` sehingga satu tunnel dapat merutekan:
    - `api.washlylaundry.my.id` $\rightarrow$ `http://washly-backend:5000`
    - `dev-api.washlylaundry.my.id` $\rightarrow$ `http://washly-backend-dev:5001`
+4. **Kolaborasi Tim Tanpa Bentrok (Zero Conflicts):**
+   - Developer/kolaborator frontend dapat langsung menguji UI tanpa perlu menginstall Go atau PostgreSQL lokal, cukup membuka `dev.washlylaundry.my.id` atau mengarahkan `VITE_API_URL` ke `dev-api`.
+   - Seluruh anggota tim dilarang melakukan commit langsung (*direct commit*) ke branch `develop` atau `main`. Seluruh perubahan wajib melalui alur *Feature Branch* (`feature/<nama-fitur>`) dan Pull Request (PR).
 
 ---
 
