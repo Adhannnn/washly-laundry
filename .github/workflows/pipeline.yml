@@ -125,7 +125,9 @@ jobs:
         run: |
           echo "🚀 Memulai auto-deploy backend PRODUCTION di laptop server: $(hostname)..."
           docker network create washly-net 2>/dev/null || true
+          docker network connect washly-net washly-tunnel 2>/dev/null || true
           docker compose -f docker-compose.yml up -d --build washly-backend
+          docker network connect washly-net washly-tunnel 2>/dev/null || true
           echo "🧹 Membersihkan dangling images yang tidak terpakai..."
           docker image prune -f
           echo "📊 Status container Production:"
@@ -145,7 +147,9 @@ jobs:
         run: |
           echo "🧪 Memulai auto-deploy backend DEVELOPMENT di laptop server: $(hostname)..."
           docker network create washly-net 2>/dev/null || true
+          docker network connect washly-net washly-tunnel 2>/dev/null || true
           docker compose -f docker-compose.dev.yml up -d --build postgres-dev washly-backend-dev
+          docker network connect washly-net washly-tunnel 2>/dev/null || true
           echo "🧹 Membersihkan dangling images yang tidak terpakai..."
           docker image prune -f
           echo "📊 Status container Development:"

@@ -36,7 +36,7 @@ services:
       - PGUSER=postgres
       - PGPASSWORD=postgrespassword
       - PGDATABASE=washly_db
-      - JWT_SECRET=${JWT_SECRET}
+      - JWT_SECRET=${JWT_SECRET:-washly_secure_production_secret_key_2026}
       - ENV=production
     networks:
       - washly-net
