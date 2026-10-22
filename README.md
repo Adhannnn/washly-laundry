@@ -66,61 +66,43 @@ Aplikasi ini dapat di-host secara gratis selamanya dengan uptime 99.99%.
 
 ---
 
-## 🖥️ Menghubungkan Backend Go (Golang) + PostgreSQL di Laptop Pribadi
+## 🖥️ Backend Multi-Environment: Production vs Development (Go + PostgreSQL)
 
-Jika Anda memiliki laptop yang selalu aktif via SSH dengan PostgreSQL yang sudah berjalan:
+Server laptop menjalankan dua lingkungan terisolasi 100% menggunakan Docker Compose dan shared network `washly-net`:
 
-### 1. Jalankan Backend Go di Laptop via Docker
+| Komponen | 🔴 Production | 🟡 Development |
+|---|---|---|
+| **Branch Git** | `main` | `develop` |
+| **Compose File** | `docker-compose.yml` | `docker-compose.dev.yml` |
+| **Backend Port** | `5000` | `5001` |
+| **Database Port** | `5432` (`washly_db`) | `5433` (`washly_dev_db`) |
+| **Storage Volume** | `pgdata` | `pgdata_dev` |
+| **Public API** | `https://api.washlylaundry.my.id` | `https://dev-api.washlylaundry.my.id` |
 
-**Opsi Docker (Paling Praktis):**
+### 1. Menjalankan Container Production
 ```bash
-# Jalankan container di background
-docker compose up -d
-
-# Cek logs
-docker compose logs -f
+docker compose -f docker-compose.yml up -d
 ```
 
-*Atau tanpa Docker (langsung Go):*
+### 2. Menjalankan Container Development
 ```bash
-cd server
-go run ./cmd/api
+docker compose -f docker-compose.dev.yml up -d
 ```
-*Backend Go akan otomatis mendeteksi database PostgreSQL Anda, mengeksekusi migrasi tabel dan seeding awal, serta berjalan dengan penggunaan RAM ultra-rendah (~15 MB).*
 
-### 2. Buka Akses Publik Gratis via Cloudflare Tunnel
-Agar frontend di Vercel atau kasir dari HP di luar rumah bisa mengakses backend tanpa port forward router:
-```bash
-# Install cloudflared jika belum ada (brew install cloudflared / choco install cloudflared)
-cloudflared tunnel --url http://localhost:5000
-```
-Salin URL publik yang muncul (contoh: `https://washly-api.trycloudflare.com`).
-
-### 3. Sambungkan ke Frontend
-Buka menu **Pengaturan $\rightarrow$ Deployment 100% Free** di dashboard, masukkan URL Cloudflare Tunnel tersebut, lalu klik **Simpan & Tes Ping**. Selesai! Data Anda sekarang tersimpan langsung di database PostgreSQL laptop Anda.
+### 3. Alur Auto-Deploy CI/CD
+- **Push ke `develop`:** CI/CD otomatis mendeploy perubahan ke container **Development** (Port 5001, DB `washly_dev_db`).
+- **Push ke `main`:** CI/CD otomatis mendeploy perubahan ke container **Production** (Port 5000, DB `washly_db`).
 
 ---
 
-## ☁️ Sinkronisasi Multi-Perangkat (Cloud Sync Gratis)
-
-Secara default, Washly Laundry menggunakan penyimpanan **Local-First** (tersimpan aman di memori browser perangkat kasir dan dapat bekerja secara offline 100% tanpa internet).
-
-Jika pemilik ingin kasir di laptop dan kasir di HP tersinkronisasi secara realtime:
-1. Buat akun gratis di [supabase.com](https://supabase.com) (Free Tier 500MB PostgreSQL selamanya).
-2. Salin skema SQL yang telah disediakan di tab **Pengaturan $\rightarrow$ Deployment 100% Free** dan jalankan di SQL Editor Supabase.
-3. Masukkan `Project URL` dan `Anon Key` ke dalam form pengaturan. Semua perangkat akan langsung tersinkronisasi otomatis.
-
----
-
-## 🛠️ Menjalankan di Komputer Lokal
+## 🛠️ Menjalankan Frontend di Komputer Lokal
 
 ```bash
-# 1. Masuk ke folder proyek
-cd washly_laundry
+# 1. Install dependencies
+npm install
 
-# 2. Jalankan server development
+# 2. Jalankan server development Vite
 npm run dev
 
 # 3. Buka browser di http://localhost:5173
 ```
-CI/CD Pipeline Test
