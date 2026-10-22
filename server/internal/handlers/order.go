@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"time"
 
@@ -411,23 +412,18 @@ func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	var completedAt *time.Time
-	if req.Status == "completed" {
-		now := time.Now()
-		completedAt = &now
-	}
-
 	result, err := h.DB.Pool.Exec(r.Context(), `
 		UPDATE orders 
 		SET production_status = $1, 
-		    completed_at = COALESCE($2, completed_at),
+		    completed_at = CASE WHEN $1 = 'completed' THEN NOW() ELSE completed_at END,
 		    wa_notification_sent = CASE WHEN $1 = 'ready' THEN TRUE ELSE wa_notification_sent END,
 		    wa_notification_sent_at = CASE WHEN $1 = 'ready' THEN NOW() ELSE wa_notification_sent_at END
-		WHERE id = $3
-	`, req.Status, completedAt, id)
+		WHERE id = $2
+	`, req.Status, id)
 
 	if err != nil {
-		utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui status pesanan.")
+		log.Printf("❌ ERROR UpdateOrderStatus id=%s status=%s: %v", id, req.Status, err)
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui status pesanan: "+err.Error())
 		return
 	}
 
