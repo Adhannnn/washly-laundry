@@ -3,23 +3,18 @@ import {
   X,
   Search,
   PackageCheck,
-  Clock,
   Sparkles,
   Droplets,
   Sun,
   Flame,
   CheckCircle2,
-  AlertCircle,
   MapPin,
-  Phone,
   MessageCircle,
-  ArrowRight,
   Shirt,
-  Receipt,
-  Scale,
 } from 'lucide-react';
 import { LaundryOrder, OrderStatus, StoreProfile } from '../../types';
-import { formatRupiah, formatDateTime, formatDate } from '../../utils/formatters';
+import { formatRupiah, formatDateTime } from '../../utils/formatters';
+import { getOrderWorkflowSteps } from '../../utils/orderWorkflow';
 
 interface OrderTrackingModalProps {
   isOpen: boolean;
@@ -113,8 +108,14 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
 
   if (!isOpen) return null;
 
+  const activeSteps = useMemo(() => {
+    if (!selectedOrder) return STEPS;
+    const requiredStatuses = getOrderWorkflowSteps(selectedOrder);
+    return STEPS.filter((s) => requiredStatuses.includes(s.status));
+  }, [selectedOrder]);
+
   const currentStepIndex = selectedOrder
-    ? STEPS.findIndex((s) => s.status === selectedOrder.status)
+    ? activeSteps.findIndex((s) => s.status === selectedOrder.status)
     : -1;
 
   const handleContactWhatsApp = () => {
@@ -260,10 +261,9 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                 </h5>
 
                 <div className="space-y-4 relative before:absolute before:left-4 before:top-3 before:bottom-3 before:w-0.5 before:bg-slate-200">
-                  {STEPS.map((step, idx) => {
+                  {activeSteps.map((step, idx) => {
                     const isDone = currentStepIndex > idx || selectedOrder.status === 'completed';
                     const isCurrent = currentStepIndex === idx && selectedOrder.status !== 'completed';
-                    const isPending = currentStepIndex < idx;
                     const IconComponent = step.icon;
 
                     return (

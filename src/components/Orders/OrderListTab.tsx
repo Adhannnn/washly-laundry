@@ -22,6 +22,7 @@ import {
   generateWhatsAppReceiptUrl,
   generateReadyWhatsAppUrl,
 } from '../../utils/formatters';
+import { getNextOrderStatus } from '../../utils/orderWorkflow';
 
 interface OrderListTabProps {
   orders: LaundryOrder[];
@@ -113,39 +114,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
     }
   };
 
-  const getNextStatus = (current: OrderStatus): OrderStatus | null => {
-    switch (current) {
-      case 'received':
-        return 'washing';
-      case 'washing':
-        return 'drying';
-      case 'drying':
-        return 'ironing';
-      case 'ironing':
-        return 'ready';
-      case 'ready':
-        return 'completed';
-      default:
-        return null;
-    }
-  };
 
-  const getNextStatusLabel = (current: OrderStatus): string => {
-    switch (current) {
-      case 'received':
-        return 'Mulai Cuci';
-      case 'washing':
-        return 'Ke Pengering';
-      case 'drying':
-        return 'Mulai Setrika';
-      case 'ironing':
-        return 'Siap Diambil';
-      case 'ready':
-        return 'Selesai';
-      default:
-        return 'Lanjut';
-    }
-  };
 
   const handleOpenSettleModal = (order: LaundryOrder) => {
     setSettleOrder(order);
@@ -257,8 +226,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredOrders.map((order) => {
-                const nextStatus = getNextStatus(order.status);
-                const nextLabel = getNextStatusLabel(order.status);
+                const { nextStatus, actionLabel: nextLabel } = getNextOrderStatus(order);
                 const waUrl =
                   order.status === 'ready'
                     ? generateReadyWhatsAppUrl(order, storeProfile)

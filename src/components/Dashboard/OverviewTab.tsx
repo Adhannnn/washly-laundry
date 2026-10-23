@@ -22,10 +22,10 @@ import {
 } from '../../types';
 import {
   formatRupiah,
-  formatDateTime,
   generateReadyWhatsAppUrl,
   generateWhatsAppReceiptUrl,
 } from '../../utils/formatters';
+import { getNextOrderStatus } from '../../utils/orderWorkflow';
 
 interface OverviewTabProps {
   summary: DashboardSummary;
@@ -72,27 +72,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     }
   };
 
-  const getNextStatus = (current: OrderStatus): OrderStatus | null => {
-    switch (current) {
-      case 'received': return 'washing';
-      case 'washing': return 'drying';
-      case 'drying': return 'ironing';
-      case 'ironing': return 'ready';
-      case 'ready': return 'completed';
-      default: return null;
-    }
-  };
 
-  const getNextStatusLabel = (current: OrderStatus): string => {
-    switch (current) {
-      case 'received': return 'Mulai Cuci';
-      case 'washing': return 'Ke Pengering';
-      case 'drying': return 'Mulai Setrika';
-      case 'ironing': return 'Siap Diambil';
-      case 'ready': return 'Selesai / Diambil';
-      default: return 'Lanjut';
-    }
-  };
 
   return (
     <div className="space-y-6">
@@ -387,8 +367,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {activeOrders.map((order) => {
-              const nextStatus = getNextStatus(order.status);
-              const nextLabel = getNextStatusLabel(order.status);
+              const { nextStatus, actionLabel: nextLabel } = getNextOrderStatus(order);
               return (
                 <div
                   key={order.id}
