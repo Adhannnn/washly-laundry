@@ -115,12 +115,39 @@ jobs:
         id: deploy
         run: |
           DEPLOY_URL=$(npx vercel deploy --prebuilt --yes)
+          DEPLOY_HOST=$(echo "$DEPLOY_URL" | sed 's~https://~~' | tr -d '[:space:]')
           echo "🚀 Preview Deployed: $DEPLOY_URL"
-          echo "url=$DEPLOY_URL" >> $GITHUB_OUTPUT
+          echo "host=$DEPLOY_HOST" >> $GITHUB_OUTPUT
 
-      - name: Assign Custom Domain to Preview
+      - name: Assign dev.washlylaundry.my.id Domain
         run: |
-          npx vercel alias set ${{ steps.deploy.outputs.url }} dev.washlylaundry.my.id
+          DEPLOY_HOST="${{ steps.deploy.outputs.host }}"
+          echo "🔗 Menghubungkan dev.washlylaundry.my.id ke $DEPLOY_HOST..."
+          
+          API_URL="https://api.vercel.com/v2/deployments/$DEPLOY_HOST/aliases"
+          if [[ "$VERCEL_ORG_ID" == team_* ]]; then
+            API_URL="$API_URL?teamId=$VERCEL_ORG_ID"
+          fi
+          
+          RESPONSE=$(curl -s -w "\nHTTP_STATUS:%{http_code}" -X POST "$API_URL" \
+            -H "Authorization: Bearer $VERCEL_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d '{"alias": "dev.washlylaundry.my.id"}')
+            
+          HTTP_STATUS=$(echo "$RESPONSE" | grep "HTTP_STATUS" | cut -d: -f2)
+          BODY=$(echo "$RESPONSE" | grep -v "HTTP_STATUS")
+          
+          echo "HTTP Status: $HTTP_STATUS"
+          echo "Response: $BODY"
+          
+          if [ "$HTTP_STATUS" -ne 200 ] && [ "$HTTP_STATUS" -ne 201 ]; then
+            echo "🔄 Mencoba fallback tanpa teamId..."
+            FALLBACK_RES=$(curl -s -X POST "https://api.vercel.com/v2/deployments/$DEPLOY_HOST/aliases" \
+              -H "Authorization: Bearer $VERCEL_TOKEN" \
+              -H "Content-Type: application/json" \
+              -d '{"alias": "dev.washlylaundry.my.id"}')
+            echo "Fallback Response: $FALLBACK_RES"
+          fi
 
   # =====================================================================
   # ⚙️ BACKEND PIPELINE: BE Check -> BE Build -> BE Deploy (Prod & Dev)
