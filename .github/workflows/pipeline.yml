@@ -118,7 +118,7 @@ jobs:
 
       - name: Assign Custom Domain to Preview
         run: |
-          npx vercel alias set ${{ steps.deploy.outputs.url }} dev.washlylaundry.my.id --token=${{ secrets.VERCEL_TOKEN }} --scope=${{ secrets.VERCEL_ORG_ID }}
+          npx vercel alias set ${{ steps.deploy.outputs.url }} dev.washlylaundry.my.id --token=${{ secrets.VERCEL_TOKEN }}
 
   # =====================================================================
   # ⚙️ BACKEND PIPELINE: BE Check -> BE Build -> BE Deploy (Prod & Dev)
