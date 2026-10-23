@@ -56,18 +56,31 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - name: Trigger Vercel Production Deploy Hook
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Pull Vercel Environment Info
+        run: npx vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
         env:
-          HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_PROD }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+      - name: Build Project Artifacts for Production
+        run: npx vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}
+
+      - name: Deploy Production to Vercel
         run: |
-          echo "🚀 Frontend production build sukses diverifikasi!"
-          if [ -n "$HOOK_URL" ]; then
-            echo "📡 Memanggil Vercel Production Deploy Hook..."
-            RESPONSE=$(curl -s -X POST "$HOOK_URL")
-            echo "Vercel Response: $RESPONSE"
-          else
-            echo "🌐 Mengandalkan Vercel Git integration."
-          fi
+          DEPLOY_URL=$(npx vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }} --yes)
+          echo "🚀 Production Live at: $DEPLOY_URL"
 
   fe-deploy-dev:
     name: "FE 3. Deploy to Vercel (Development Preview)"
@@ -75,18 +88,37 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     steps:
-      - name: Trigger Vercel Development Deploy Hook
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Pull Vercel Environment Info
+        run: npx vercel pull --yes --environment=preview --token=${{ secrets.VERCEL_TOKEN }}
         env:
-          HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_DEV }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+      - name: Build Project Artifacts for Preview
+        run: npx vercel build --token=${{ secrets.VERCEL_TOKEN }}
+
+      - name: Deploy Preview to Vercel
+        id: deploy
         run: |
-          echo "🚀 Frontend development preview build sukses diverifikasi!"
-          if [ -n "$HOOK_URL" ]; then
-            echo "📡 Memanggil Vercel Development Deploy Hook..."
-            RESPONSE=$(curl -s -X POST "$HOOK_URL")
-            echo "Vercel Response: $RESPONSE"
-          else
-            echo "🌐 Mengandalkan Vercel Git integration."
-          fi
+          DEPLOY_URL=$(npx vercel deploy --prebuilt --token=${{ secrets.VERCEL_TOKEN }} --yes)
+          echo "🚀 Preview Deployed: $DEPLOY_URL"
+          echo "url=$DEPLOY_URL" >> $GITHUB_OUTPUT
+
+      - name: Assign Custom Domain to Preview
+        run: |
+          npx vercel alias set ${{ steps.deploy.outputs.url }} dev.washlylaundry.my.id --token=${{ secrets.VERCEL_TOKEN }} --scope=${{ secrets.VERCEL_ORG_ID }}
 
   # =====================================================================
   # ⚙️ BACKEND PIPELINE: BE Check -> BE Build -> BE Deploy (Prod & Dev)
