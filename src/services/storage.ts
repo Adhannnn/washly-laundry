@@ -27,7 +27,36 @@ const KEYS = {
   STOCK_MOVEMENTS: 'washly_stock_movements',
   ORDERS: 'washly_orders',
   SESSION: 'washly_user_session',
+  USERS: 'washly_users',
 };
+
+export interface StoredUser {
+  id: string;
+  username: string;
+  name: string;
+  role: 'owner' | 'cashier';
+  password: string;
+  createdAt: string;
+}
+
+export const defaultUsers: StoredUser[] = [
+  {
+    id: 'user-admin',
+    username: 'admin',
+    name: 'Admin Owner',
+    role: 'owner',
+    password: 'washly123',
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: 'user-kasir',
+    username: 'kasir',
+    name: 'Kasir Outlet',
+    role: 'cashier',
+    password: 'kasir123',
+    createdAt: new Date().toISOString(),
+  },
+];
 
 class StorageService {
   // STORE PROFILE
@@ -48,7 +77,20 @@ class StorageService {
   getPricingConfig(): PricingConfig {
     try {
       const data = localStorage.getItem(KEYS.PRICING_CONFIG);
-      return data ? JSON.parse(data) : defaultPricingConfig;
+      if (!data) return defaultPricingConfig;
+      const parsed = JSON.parse(data);
+      return {
+        ...defaultPricingConfig,
+        ...parsed,
+        wash_wet_flat: parsed.wash_wet_flat ?? defaultPricingConfig.wash_wet_flat,
+        dry_only_flat: parsed.dry_only_flat ?? defaultPricingConfig.dry_only_flat,
+        wash_dry_flat: parsed.wash_dry_flat ?? defaultPricingConfig.wash_dry_flat,
+        iron_regular_per_kg: parsed.iron_regular_per_kg ?? defaultPricingConfig.iron_regular_per_kg,
+        iron_express_per_kg: parsed.iron_express_per_kg ?? defaultPricingConfig.iron_express_per_kg,
+        drop_off_wash_fee: parsed.drop_off_wash_fee ?? defaultPricingConfig.drop_off_wash_fee,
+        drop_off_dry_fee: parsed.drop_off_dry_fee ?? defaultPricingConfig.drop_off_dry_fee,
+        drop_off_wash_dry_fee: parsed.drop_off_wash_dry_fee ?? defaultPricingConfig.drop_off_wash_dry_fee,
+      };
     } catch {
       return defaultPricingConfig;
     }
@@ -107,13 +149,31 @@ class StorageService {
     const idx = items.findIndex(i => i.id === id);
     if (idx === -1) return null;
 
+    const current = items[idx];
+    const newStock = updates.stockQuantity !== undefined ? Math.max(0, updates.stockQuantity) : current.stockQuantity;
+    const delta = newStock - current.stockQuantity;
+
     const updated = {
-      ...items[idx],
+      ...current,
       ...updates,
+      stockQuantity: newStock,
       updatedAt: new Date().toISOString(),
     };
     items[idx] = updated;
     this.saveInventory(items);
+
+    if (delta !== 0) {
+      this.addStockMovement({
+        itemId: current.id,
+        itemName: updates.name || current.name,
+        type: delta > 0 ? 'in' : 'adjustment',
+        quantity: Math.abs(delta),
+        remainingStock: newStock,
+        costOrPrice: delta > 0 ? (updates.costPrice ?? current.costPrice) : (updates.sellingPrice ?? current.sellingPrice),
+        notes: delta > 0 ? 'Penambahan stok via edit produk' : 'Pengurangan stok via edit produk',
+      });
+    }
+
     return updated;
   }
 
@@ -435,6 +495,96 @@ class StorageService {
     localStorage.setItem(KEYS.INVENTORY, JSON.stringify(defaultInventory));
     localStorage.setItem(KEYS.STOCK_MOVEMENTS, JSON.stringify(defaultStockMovements));
     localStorage.setItem(KEYS.ORDERS, JSON.stringify(defaultOrders));
+    localStorage.setItem(KEYS.USERS, JSON.stringify(defaultUsers));
+  }
+
+  // USERS (Local-First Offline Support)
+  getUsers(): StoredUser[] {
+    try {
+      const data = localStorage.getItem(KEYS.USERS);
+      if (!data) {
+        this.saveUsers(defaultUsers);
+        return defaultUsers;
+      }
+      return JSON.parse(data);
+    } catch {
+      return defaultUsers;
+    }
+  }
+
+  saveUsers(users: StoredUser[]): void {
+    localStorage.setItem(KEYS.USERS, JSON.stringify(users));
+  }
+
+  validateUser(username: string, password: string): StoredUser | null {
+    const users = this.getUsers();
+    const cleanUsername = username.trim().toLowerCase();
+    const found = users.find((u) => u.username.toLowerCase() === cleanUsername);
+    if (found && found.password === password) {
+      return found;
+    }
+    // Hardcoded fallback for default seeded credentials
+    if (cleanUsername === 'admin' && password === 'washly123') {
+      return defaultUsers[0];
+    }
+    if (cleanUsername === 'kasir' && password === 'kasir123') {
+      return defaultUsers[1];
+    }
+    return null;
+  }
+
+  addUser(user: {
+    username: string;
+    name: string;
+    password: string;
+    role: 'owner' | 'cashier';
+  }): StoredUser {
+    const users = this.getUsers();
+    const cleanUsername = user.username.trim().toLowerCase();
+    if (users.some((u) => u.username.toLowerCase() === cleanUsername)) {
+      throw new Error(`Username "${user.username}" sudah digunakan.`);
+    }
+    const newUser: StoredUser = {
+      id: 'usr-' + Date.now(),
+      username: user.username.trim(),
+      name: user.name.trim(),
+      password: user.password,
+      role: user.role,
+      createdAt: new Date().toISOString(),
+    };
+    users.push(newUser);
+    this.saveUsers(users);
+    return newUser;
+  }
+
+  deleteUser(id: string): boolean {
+    const users = this.getUsers();
+    const filtered = users.filter((u) => u.id !== id);
+    if (filtered.length !== users.length) {
+      this.saveUsers(filtered);
+      return true;
+    }
+    return false;
+  }
+
+  changeUserPassword(userId: string, currentPass: string, newPass: string): boolean {
+    const users = this.getUsers();
+    const idx = users.findIndex((u) => u.id === userId);
+    if (idx === -1) {
+      if (userId === 'user-admin' && currentPass === 'washly123') {
+        const adminUser = { ...defaultUsers[0], password: newPass };
+        users.push(adminUser);
+        this.saveUsers(users);
+        return true;
+      }
+      return false;
+    }
+    if (users[idx].password !== currentPass) {
+      return false;
+    }
+    users[idx].password = newPass;
+    this.saveUsers(users);
+    return true;
   }
 
   // USER SESSION

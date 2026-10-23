@@ -61,6 +61,21 @@ export const generateWhatsAppReceiptUrl = (
     ).join('');
   }
 
+  const isMachine = ['wash_wet', 'dry_only', 'wash_dry'].includes(order.serviceType);
+  const isPcs = ['bedcover_small', 'bedcover_large', 'blanket'].includes(order.serviceType);
+  const qtyLabel = isMachine
+    ? `${Math.max(1, Math.round(order.weightKg / 10))} Mesin (Maks. ${order.weightKg} kg) @ ${formatRupiah(order.unitPrice)}/mesin`
+    : isPcs
+    ? `${order.weightKg} potong @ ${formatRupiah(order.unitPrice)}/potong`
+    : `${order.weightKg} kg @ ${formatRupiah(order.unitPrice)}/kg`;
+
+  let serviceDetails = `• Layanan: ${order.serviceName}\n• Kuantitas/Timbangan: ${qtyLabel}`;
+  if (order.selectedServices && order.selectedServices.length > 0) {
+    serviceDetails = '*LAYANAN DIPILIH:*' + order.selectedServices.map(
+      s => `\n- ${s.name} (${s.qtyText}): ${formatRupiah(s.amount)}`
+    ).join('');
+  }
+
   const message = `*NOTA TRANSAKSI - ${store.storeName.toUpperCase()}*
 ${store.tagline ? `_${store.tagline}_\n` : ''}📍 ${store.address}
 📞 WA: ${store.phone}
@@ -70,8 +85,7 @@ ${store.tagline ? `_${store.tagline}_\n` : ''}📍 ${store.address}
 *Pelanggan:* ${order.customerName}
 ----------------------------------------
 *DETAIL CUCIAN:*
-• Layanan: ${order.serviceName}
-• Berat: ${order.weightKg} kg @ ${formatRupiah(order.unitPrice)}/kg
+${serviceDetails}
 • Gosok/Setrika: ${order.ironOption ? 'Ya' : 'Tidak (Hanya Cuci/Lipat)'}
 • Sabun: ${order.soapOption === 'shop_soap' ? 'Sabun Toko' : 'Bawa Sendiri'}
 • Drop-off / Kirim: ${
@@ -90,7 +104,11 @@ ${order.soapFee > 0 ? `• Biaya Sabun: ${formatRupiah(order.soapFee)}\n` : ''}$
 *Metode Bayar:* ${order.paymentMethod.toUpperCase()} (${statusBayar})
 ----------------------------------------
 *Estimasi Selesai:* ${formatDateTime(order.estimatedCompletionAt)}
-${order.notes ? `*Catatan Khusus:* ${order.notes}\n` : ''}
+${order.notes ? `*Catatan Khusus:* ${order.notes}\n` : ''}${
+  typeof window !== 'undefined'
+    ? `🔍 *Lacak Status Cucian Real-time:*\n${window.location.origin}/?track=${order.invoiceNo}\n`
+    : ''
+}
 ${store.receiptFooterMessage || 'Terima kasih telah mempercayakan pakaian Anda kepada kami!'}
 `;
 

@@ -14,6 +14,7 @@ import {
   Package,
   X,
   Receipt,
+  Plus,
 } from 'lucide-react';
 import { LaundryOrder, CustomerSummary, StoreProfile } from '../../types';
 
@@ -28,7 +29,7 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
   orders,
   storeProfile,
   onSelectOrder,
-  onNewOrderForCustomer: _onNewOrderForCustomer,
+  onNewOrderForCustomer,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState<'all' | 'loyal' | 'new' | 'active'>('all');
@@ -230,55 +231,55 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
       {/* Header & Title */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-            <Users className="w-7 h-7 text-cyan-600" />
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 flex items-center gap-2">
+            <Users className="w-6 h-6 text-teal-700" />
             Database & Loyalitas Pelanggan
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-xs text-slate-500 mt-1">
             Pantau siapa saja yang pernah mencuci, frekuensi kunjungan, dan riwayat transaksi mereka
           </p>
         </div>
       </div>
 
       {/* Metric Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">
-          <div className="w-12 h-12 rounded-lg bg-cyan-50 flex items-center justify-center text-cyan-600 shrink-0">
-            <Users className="w-6 h-6" />
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="bg-white p-3.5 rounded-lg border border-slate-200 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-teal-50 flex items-center justify-center text-teal-700 shrink-0">
+            <Users className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-xs font-medium text-slate-500">Total Pelanggan</p>
-            <p className="text-xl font-bold text-slate-800">{stats.totalCustomers} orang</p>
+            <p className="text-[11px] font-medium text-slate-500">Total Pelanggan</p>
+            <p className="text-lg font-bold text-slate-900">{stats.totalCustomers} orang</p>
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">
-          <div className="w-12 h-12 rounded-lg bg-amber-50 flex items-center justify-center text-amber-600 shrink-0">
-            <Star className="w-6 h-6" />
+        <div className="bg-white p-3.5 rounded-lg border border-slate-200 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-amber-50 flex items-center justify-center text-amber-700 shrink-0">
+            <Star className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-xs font-medium text-slate-500">Pelanggan Setia (≥3x)</p>
-            <p className="text-xl font-bold text-slate-800">{stats.loyalCount} orang</p>
+            <p className="text-[11px] font-medium text-slate-500">Pelanggan Setia (&ge;3x)</p>
+            <p className="text-lg font-bold text-slate-900">{stats.loyalCount} orang</p>
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">
-          <div className="w-12 h-12 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600 shrink-0">
-            <TrendingUp className="w-6 h-6" />
+        <div className="bg-white p-3.5 rounded-lg border border-slate-200 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-700 shrink-0">
+            <TrendingUp className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-xs font-medium text-slate-500">Akumulasi Belanja</p>
-            <p className="text-xl font-bold text-slate-800">{formatRupiah(stats.totalRevenue)}</p>
+            <p className="text-[11px] font-medium text-slate-500">Akumulasi Belanja</p>
+            <p className="text-lg font-bold text-slate-900 tabular-nums">{formatRupiah(stats.totalRevenue)}</p>
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">
-          <div className="w-12 h-12 rounded-lg bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
-            <Package className="w-6 h-6" />
+        <div className="bg-white p-3.5 rounded-lg border border-slate-200 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center text-slate-700 shrink-0">
+            <Package className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-xs font-medium text-slate-500">Total Cucian</p>
-            <p className="text-xl font-bold text-slate-800">{stats.totalKg.toFixed(1)} kg</p>
+            <p className="text-[11px] font-medium text-slate-500">Total Cucian</p>
+            <p className="text-lg font-bold text-slate-900 tabular-nums">{stats.totalKg.toFixed(1)} kg</p>
           </div>
         </div>
       </div>
@@ -569,18 +570,38 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 border-t border-slate-100 bg-slate-50 flex items-center justify-between">
-              <button
-                onClick={() => handleOpenWhatsApp(selectedCustomer)}
-                className="inline-flex items-center gap-1.5 py-2 px-3.5 rounded-lg text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700 transition-colors shadow-sm"
-              >
-                <MessageCircle className="w-4 h-4" />
-                Chat WhatsApp Pelanggan
-              </button>
+            <div className="p-4 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => handleOpenWhatsApp(selectedCustomer)}
+                  className="inline-flex items-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors shadow-xs cursor-pointer"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Chat WhatsApp
+                </button>
+
+                {onNewOrderForCustomer && (
+                  <button
+                    onClick={() => {
+                      const cust = {
+                        name: selectedCustomer.name,
+                        phone: selectedCustomer.phone,
+                        address: selectedCustomer.address,
+                      };
+                      setSelectedCustomer(null);
+                      onNewOrderForCustomer(cust);
+                    }}
+                    className="inline-flex items-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold bg-teal-600 text-white hover:bg-teal-700 transition-colors shadow-xs cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Buat Order Cucian
+                  </button>
+                )}
+              </div>
 
               <button
                 onClick={() => setSelectedCustomer(null)}
-                className="py-2 px-4 rounded-lg text-xs font-medium bg-slate-200 text-slate-700 hover:bg-slate-300 transition-colors"
+                className="py-2 px-4 rounded-lg text-xs font-semibold bg-slate-200 text-slate-700 hover:bg-slate-300 transition-colors cursor-pointer"
               >
                 Tutup
               </button>

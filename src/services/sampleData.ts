@@ -20,20 +20,29 @@ export const defaultStoreProfile: StoreProfile = {
 };
 
 export const defaultPricingConfig: PricingConfig = {
-  wash_iron_per_kg: 7000,    // Cuci + Kering + Setrika
-  wash_dry_per_kg: 5000,     // Cuci + Kering (Lipat)
-  wash_wet_per_kg: 4000,     // Cuci Basah
-  iron_only_per_kg: 4000,    // Setrika / Gosok Saja
+  wash_wet_flat: 10000,         // Cuci (Cuci Basah) 10.000 / 10 kg
+  dry_only_flat: 10000,         // Kering (Hanya Mengeringkan) 10.000 / 10 kg
+  wash_dry_flat: 20000,         // Cuci + Kering 20.000 / 10 kg
+  iron_regular_per_kg: 5000,    // Gosok Reguler (2 Hari) 5.000/kg
+  iron_express_per_kg: 6000,    // Gosok Express (1 Hari) 6.000/kg
+  drop_off_wash_fee: 3000,      // Drop Off Cuci (Rp 3.000)
+  drop_off_dry_fee: 3000,       // Drop Off Kering (Rp 3.000)
+  drop_off_wash_dry_fee: 5000,  // Drop Off Cuci Kering (Rp 5.000)
+
+  wash_iron_per_kg: 20000,   // Cuci + Kering + Setrika
+  wash_dry_per_kg: 20000,    // Cuci + Kering (Lipat)
+  wash_wet_per_kg: 10000,    // Cuci Basah
+  iron_only_per_kg: 5000,    // Setrika / Gosok Saja
   
   bedcover_small: 15000,     // Bedcover single
   bedcover_large: 25000,     // Bedcover king/queen
   blanket: 12000,            // Selimut tebal
 
-  express_surcharge_per_kg: 3000, // Biaya tambahan kilat (selesai 5-8 jam)
-  shop_soap_fee_per_kg: 1000,     // Biaya sabun toko jika pelanggan tidak bawa
+  express_surcharge_per_kg: 3000, // Biaya tambahan kilat
+  shop_soap_fee_per_kg: 0,        // Sabun toko default gratis/sudah include
   perfume_extra_fee_per_kg: 1000, // Biaya parfum ekstra
   pickup_delivery_fee: 5000,      // Antar / Jemput
-  min_weight_kg: 2,               // Minimal hitungan 2 kg
+  min_weight_kg: 1,               // Minimal hitungan kg
 };
 
 export const defaultInventory: InventoryItem[] = [

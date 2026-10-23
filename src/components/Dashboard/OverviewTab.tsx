@@ -11,7 +11,6 @@ import {
   Plus,
   Send,
   Boxes,
-  Sparkles,
   ChevronRight,
   TrendingUp,
 } from 'lucide-react';
@@ -102,16 +101,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         <div className="absolute -right-8 -bottom-8 w-60 h-60 bg-cyan-500/10 rounded-full blur-2xl" />
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-cyan-300 text-xs font-semibold uppercase tracking-wider">
-              <Sparkles size={16} />
-              <span>Dashboard Terintegrasi Washly</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold mt-1 tracking-tight">
-              {storeProfile.storeName}
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+              {storeProfile.storeName || 'Washly Laundry'}
             </h1>
-            <p className="text-cyan-100/80 text-sm mt-1 max-w-xl">
-              Pencatatan kiloan, setrika, opsi sabun, stok minuman/snack, dan pembayaran Cash/QRIS terpadu.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">

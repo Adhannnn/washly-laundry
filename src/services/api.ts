@@ -27,6 +27,12 @@ export const getBackendApiUrl = (): string => {
   if (envUrl && envUrl.includes('dev-api')) {
     return envUrl;
   }
+  if (import.meta.env.DEV && envUrl) {
+    return envUrl.trim().replace(/\/$/, '');
+  }
+  if (envUrl && !envUrl.includes('washlylaundry.my.id')) {
+    return envUrl;
+  }
 
   // 3. Dynamic Hostname Detection
   if (typeof window !== 'undefined') {
@@ -54,7 +60,13 @@ class ApiService {
 
   private async request<T>(endpoint: string, options?: RequestInit): Promise<T | null> {
     try {
-      const url = `${getBackendApiUrl()}${endpoint}`;
+      const backendUrl = getBackendApiUrl();
+      // If running locally without an explicit backend URL, fallback to local storage immediately
+      if (!backendUrl && typeof window !== 'undefined' && window.location.hostname === 'localhost') {
+        return null;
+      }
+
+      const url = `${backendUrl}${endpoint}`;
       const session = storage.getUserSession();
       const authHeader: Record<string, string> = session?.token
         ? { Authorization: `Bearer ${session.token}` }
@@ -69,20 +81,28 @@ class ApiService {
         },
       });
       if (!res.ok) {
-        throw new Error(`HTTP error! status: ${res.status}`);
+        return null;
+      }
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        return null;
       }
       return await res.json();
     } catch (e) {
       // Backend is offline or unreachable - log and return null for fallback
-      console.warn(`[Washly API] Backend unreachable at ${endpoint}, falling back to local storage`, e);
+      console.warn(`[Washly API] Backend unreachable at ${endpoint}, falling back to local storage`);
       return null;
     }
   }
 
   // Health check to see if backend is running
   async checkHealth(): Promise<boolean> {
+    const backendUrl = getBackendApiUrl();
+    if (!backendUrl && typeof window !== 'undefined' && window.location.hostname === 'localhost') {
+      return false;
+    }
     try {
-      const res = await fetch(`${getBackendApiUrl()}/api/health`, { method: 'GET' });
+      const res = await fetch(`${backendUrl}/api/health`, { method: 'GET' });
       return res.ok;
     } catch {
       return false;
@@ -241,6 +261,16 @@ class ApiService {
     }
   }
 
+  async updateInventoryItem(itemId: string, updates: Partial<InventoryItem>): Promise<void> {
+    const data = await this.request(`/api/inventory/${itemId}`, {
+      method: 'PUT',
+      body: JSON.stringify(updates),
+    });
+    if (!data) {
+      storage.updateInventoryItem(itemId, updates);
+    }
+  }
+
   async getStockMovements(): Promise<StockMovement[]> {
     const data = await this.request<any[]>('/api/inventory/movements');
     if (data) {
@@ -343,28 +373,68 @@ class ApiService {
 
   // AUTHENTICATION & USERS
   async login(username: string, password: string): Promise<{ token: string; user: UserSession }> {
-    const url = `${getBackendApiUrl()}/api/auth/login`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
-    });
+    const cleanUsername = username.trim().toLowerCase();
+    const backendUrl = getBackendApiUrl();
+    const isLocalhost = typeof window !== 'undefined' && window.location.hostname === 'localhost';
 
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || 'Login gagal, periksa username dan password.');
+    // 1. If backend URL is explicitly configured (or remote production environment), attempt backend login
+    if (backendUrl || !isLocalhost) {
+      try {
+        const url = `${backendUrl}/api/auth/login`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password }),
+        });
+
+        const contentType = res.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || 'Login gagal, periksa username dan password.');
+          }
+          const session: UserSession = {
+            ...data.user,
+            token: data.token,
+          };
+          return { token: data.token, user: session };
+        }
+      } catch (err: any) {
+        // If server explicitly returned validation or invalid credential error, throw it directly
+        if (
+          err.message &&
+          (err.message.includes('password salah') ||
+            err.message.includes('Terlalu banyak') ||
+            err.message.includes('wajib diisi'))
+        ) {
+          throw err;
+        }
+        console.warn(
+          '[Washly Auth] Backend authentication unavailable, checking local storage',
+          err
+        );
+      }
     }
 
-    const session: UserSession = {
-      ...data.user,
-      token: data.token,
-    };
-    return { token: data.token, user: session };
+    // 2. Local-first offline authentication fallback
+    const localUser = storage.validateUser(cleanUsername, password);
+    if (localUser) {
+      const session: UserSession = {
+        id: localUser.id,
+        username: localUser.username,
+        name: localUser.name,
+        role: localUser.role,
+        token: `local-token-${Date.now()}`,
+      };
+      return { token: session.token, user: session };
+    }
+
+    throw new Error('Username atau password salah. Periksa kembali data login Anda.');
   }
 
   async getMe(): Promise<UserSession | null> {
     const data = await this.request<any>('/api/auth/me');
-    if (!data) return null;
+    if (!data) return storage.getUserSession();
     const session = storage.getUserSession();
     return {
       id: data.id,
@@ -376,12 +446,17 @@ class ApiService {
   }
 
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    const currentSession = storage.getUserSession();
     const data = await this.request<any>('/api/auth/change-password', {
       method: 'PUT',
       body: JSON.stringify({ currentPassword, newPassword }),
     });
-    if (!data) {
-      throw new Error('Gagal mengganti password atau server backend tidak terjangkau.');
+    if (data) return;
+
+    if (!currentSession) throw new Error('Sesi login tidak ditemukan.');
+    const ok = storage.changeUserPassword(currentSession.id, currentPassword, newPassword);
+    if (!ok) {
+      throw new Error('Password saat ini salah.');
     }
   }
 
@@ -396,7 +471,13 @@ class ApiService {
         token: '',
       }));
     }
-    return [];
+    return storage.getUsers().map((u) => ({
+      id: u.id,
+      username: u.username,
+      name: u.name,
+      role: u.role,
+      token: '',
+    }));
   }
 
   async createUser(payload: {
@@ -409,14 +490,21 @@ class ApiService {
       method: 'POST',
       body: JSON.stringify(payload),
     });
-    if (!data) {
-      throw new Error('Gagal membuat user baru atau username sudah ada.');
+    if (data) {
+      return {
+        id: data.id,
+        username: data.username,
+        name: data.name,
+        role: data.role,
+        token: '',
+      };
     }
+    const newUser = storage.addUser(payload);
     return {
-      id: data.id,
-      username: data.username,
-      name: data.name,
-      role: data.role,
+      id: newUser.id,
+      username: newUser.username,
+      name: newUser.name,
+      role: newUser.role,
       token: '',
     };
   }
@@ -425,9 +513,8 @@ class ApiService {
     const data = await this.request<any>(`/api/auth/users/${id}`, {
       method: 'DELETE',
     });
-    if (!data) {
-      throw new Error('Gagal menghapus akun pengguna.');
-    }
+    if (data) return;
+    storage.deleteUser(id);
   }
 }
 

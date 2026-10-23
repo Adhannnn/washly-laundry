@@ -28,3 +28,4 @@ server/api
 *.njsproj
 *.sln
 *.sw?
+desktop.ini

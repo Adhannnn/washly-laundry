@@ -11,8 +11,10 @@ import { ReceiptModal } from './components/POS/ReceiptModal';
 import { OrderListTab } from './components/Orders/OrderListTab';
 import { CustomerListTab } from './components/Customers/CustomerListTab';
 import { InventoryTab } from './components/Inventory/InventoryTab';
+import { FinancialReportsTab } from './components/Reports/FinancialReportsTab';
 import { SettingsTab } from './components/Settings/SettingsTab';
 import { LoginPage } from './components/Auth/LoginPage';
+import { OrderTrackingModal } from './components/Tracking/OrderTrackingModal';
 
 import { storage } from './services/storage';
 import { api } from './services/api';
@@ -40,7 +42,24 @@ export function App() {
     return session?.role === 'cashier' ? 'laundry_pos' : 'dashboard';
   });
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('washly_sidebar_collapsed');
+      return saved !== null ? JSON.parse(saved) : false;
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleSidebar = () => {
+    setIsSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('washly_sidebar_collapsed', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
 
   // Core App State loaded from Local-First Storage & Backend API
   const [storeProfile, setStoreProfile] = useState<StoreProfile>(storage.getStoreProfile());
@@ -50,8 +69,37 @@ export function App() {
   const [movements, setMovements] = useState<StockMovement[]>(storage.getStockMovements());
   const [summary, setSummary] = useState<DashboardSummary>(storage.getDashboardSummary());
 
-  // Receipt Modal State
+  // Receipt / Laundry Tag Modal State
   const [receiptOrder, setReceiptOrder] = useState<LaundryOrder | null>(null);
+  const [receiptMode, setReceiptMode] = useState<'receipt' | 'tag'>('receipt');
+
+  const handleOpenReceipt = (order: LaundryOrder, mode: 'receipt' | 'tag' = 'receipt') => {
+    setReceiptMode(mode);
+    setReceiptOrder(order);
+  };
+
+  // Prefilled customer for new order from Customer Profile
+  const [prefilledCustomer, setPrefilledCustomer] = useState<{
+    name: string;
+    phone: string;
+    address?: string;
+  } | null>(null);
+
+  // Customer Order Tracking Modal State
+  const [isTrackingOpen, setIsTrackingOpen] = useState<boolean>(false);
+  const [trackingInvoice, setTrackingInvoice] = useState<string>('');
+
+  // Auto open tracking modal if ?track=INVOICE_NO is present in URL
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const trackId = params.get('track');
+      if (trackId) {
+        setTrackingInvoice(trackId);
+        setIsTrackingOpen(true);
+      }
+    }
+  }, []);
 
   // Sync state whenever underlying data updates
   const refreshAll = async () => {
@@ -106,7 +154,7 @@ export function App() {
 
   // Cashier role protection: restrict access to owner-only tabs
   useEffect(() => {
-    if (currentUser?.role === 'cashier' && ['dashboard', 'settings', 'inventory'].includes(activeTab)) {
+    if (currentUser?.role === 'cashier' && ['dashboard', 'settings', 'inventory', 'reports'].includes(activeTab)) {
       setActiveTab('laundry_pos');
     }
   }, [currentUser, activeTab]);
@@ -240,6 +288,11 @@ export function App() {
     await refreshAll();
   };
 
+  const handleUpdateInventoryItem = async (itemId: string, updates: Partial<InventoryItem>) => {
+    await api.updateInventoryItem(itemId, updates);
+    await refreshAll();
+  };
+
   // 7. Settings actions
   const handleSavePricing = async (config: PricingConfig) => {
     await api.savePricingConfig(config);
@@ -286,14 +339,17 @@ export function App() {
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         onOpenQuickPOS={() => setActiveTab('laundry_pos')}
+        onOpenTracking={() => setIsTrackingOpen(true)}
         isMobileMenuOpen={isMobileMenuOpen}
         setIsMobileMenuOpen={setIsMobileMenuOpen}
+        isSidebarCollapsed={isSidebarCollapsed}
+        onToggleSidebar={handleToggleSidebar}
         currentUser={currentUser}
         onLogout={handleLogout}
       />
 
-      {/* Main Layout */}
-      <div className="flex-1 flex">
+      {/* Main Layout (Push Content Responsive Architecture) */}
+      <div className="flex-1 flex w-full min-h-[calc(100vh-4rem)] relative">
         {/* Left Sidebar */}
         <Sidebar
           activeTab={activeTab}
@@ -302,93 +358,138 @@ export function App() {
           isMobileMenuOpen={isMobileMenuOpen}
           setIsMobileMenuOpen={setIsMobileMenuOpen}
           isCollapsed={isSidebarCollapsed}
-          setIsCollapsed={setIsSidebarCollapsed}
+          setIsCollapsed={(val) => {
+            if (typeof val === 'function') {
+              setIsSidebarCollapsed((prev) => {
+                const next = val(prev);
+                try {
+                  localStorage.setItem('washly_sidebar_collapsed', JSON.stringify(next));
+                } catch {}
+                return next;
+              });
+            } else {
+              setIsSidebarCollapsed(val);
+              try {
+                localStorage.setItem('washly_sidebar_collapsed', JSON.stringify(val));
+              } catch {}
+            }
+          }}
           userRole={currentUser.role}
         />
 
         {/* Content Area */}
-        <main
-          className={`flex-1 ${
-            isSidebarCollapsed ? 'md:pl-20' : 'md:pl-64'
-          } transition-all duration-300 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full`}
-        >
-          {activeTab === 'dashboard' && currentUser.role !== 'cashier' && (
-            <OverviewTab
-              summary={summary}
-              orders={orders}
-              storeProfile={storeProfile}
-              onNavigateTab={setActiveTab}
-              onUpdateOrderStatus={handleUpdateOrderStatus}
-              onSelectOrder={setReceiptOrder}
-            />
-          )}
+        <main className="flex-1 min-w-0 transition-all duration-300 ease-in-out p-4 sm:p-5 lg:p-6 w-full">
+          <div className="max-w-7xl mx-auto w-full">
+            {activeTab === 'dashboard' && currentUser.role !== 'cashier' && (
+              <OverviewTab
+                summary={summary}
+                orders={orders}
+                storeProfile={storeProfile}
+                onNavigateTab={setActiveTab}
+                onUpdateOrderStatus={handleUpdateOrderStatus}
+                onSelectOrder={handleOpenReceipt}
+              />
+            )}
 
-          {activeTab === 'laundry_pos' && (
-            <LaundryPOSTab
-              pricingConfig={pricingConfig}
-              storeProfile={storeProfile}
-              inventory={inventory}
-              recentCustomers={recentCustomers}
-              onSubmitOrder={handleCreateLaundryOrder}
-            />
-          )}
+            {activeTab === 'laundry_pos' && (
+              <LaundryPOSTab
+                onSwitchTab={setActiveTab}
+                pricingConfig={pricingConfig}
+                storeProfile={storeProfile}
+                inventory={inventory}
+                recentCustomers={recentCustomers}
+                initialCustomer={prefilledCustomer}
+                onSubmitOrder={(order) => {
+                  setPrefilledCustomer(null);
+                  handleCreateLaundryOrder(order);
+                }}
+              />
+            )}
 
-          {activeTab === 'retail_pos' && (
-            <RetailPOSTab
-              inventory={inventory}
-              onCompleteRetailSale={handleCompleteRetailSale}
-            />
-          )}
+            {activeTab === 'retail_pos' && (
+              <RetailPOSTab
+                onSwitchTab={setActiveTab}
+                inventory={inventory}
+                onCompleteRetailSale={handleCompleteRetailSale}
+                onAddItem={handleAddInventoryItem}
+              />
+            )}
 
-          {activeTab === 'orders' && (
-            <OrderListTab
-              orders={orders}
-              storeProfile={storeProfile}
-              onUpdateStatus={handleUpdateOrderStatus}
-              onUpdatePayment={handleUpdateOrderPayment}
-              onDeleteOrder={handleDeleteOrder}
-              onSelectOrder={setReceiptOrder}
-            />
-          )}
+            {activeTab === 'orders' && (
+              <OrderListTab
+                orders={orders}
+                storeProfile={storeProfile}
+                onUpdateStatus={handleUpdateOrderStatus}
+                onUpdatePayment={handleUpdateOrderPayment}
+                onDeleteOrder={handleDeleteOrder}
+                onSelectOrder={handleOpenReceipt}
+              />
+            )}
 
-          {activeTab === 'customers' && (
-            <CustomerListTab
-              orders={orders}
-              storeProfile={storeProfile}
-              onSelectOrder={setReceiptOrder}
-            />
-          )}
+            {activeTab === 'customers' && (
+              <CustomerListTab
+                orders={orders}
+                storeProfile={storeProfile}
+                onSelectOrder={handleOpenReceipt}
+                onNewOrderForCustomer={(cust) => {
+                  setPrefilledCustomer(cust);
+                  setActiveTab('laundry_pos');
+                }}
+              />
+            )}
 
-          {activeTab === 'inventory' && currentUser.role !== 'cashier' && (
-            <InventoryTab
-              inventory={inventory}
-              movements={movements}
-              onAddItem={handleAddInventoryItem}
-              onAdjustStock={handleAdjustStock}
-              onDeleteItem={handleDeleteInventoryItem}
-            />
-          )}
+            {activeTab === 'inventory' && currentUser.role !== 'cashier' && (
+              <InventoryTab
+                inventory={inventory}
+                movements={movements}
+                onAddItem={handleAddInventoryItem}
+                onUpdateItem={handleUpdateInventoryItem}
+                onAdjustStock={handleAdjustStock}
+                onDeleteItem={handleDeleteInventoryItem}
+              />
+            )}
 
-          {activeTab === 'settings' && currentUser.role !== 'cashier' && (
-            <SettingsTab
-              pricingConfig={pricingConfig}
-              storeProfile={storeProfile}
-              onSavePricing={handleSavePricing}
-              onSaveStoreProfile={handleSaveStoreProfile}
-              onExportBackup={handleExportBackup}
-              onImportBackup={handleImportBackup}
-              onResetDemoData={handleResetDemoData}
-              currentUser={currentUser}
-            />
-          )}
+            {activeTab === 'reports' && currentUser.role !== 'cashier' && (
+              <FinancialReportsTab
+                orders={orders}
+                inventory={inventory}
+                storeProfile={storeProfile}
+                onSelectOrder={handleOpenReceipt}
+              />
+            )}
+
+            {activeTab === 'settings' && currentUser.role !== 'cashier' && (
+              <SettingsTab
+                pricingConfig={pricingConfig}
+                storeProfile={storeProfile}
+                onSavePricing={handleSavePricing}
+                onSaveStoreProfile={handleSaveStoreProfile}
+                onExportBackup={handleExportBackup}
+                onImportBackup={handleImportBackup}
+                onResetDemoData={handleResetDemoData}
+                currentUser={currentUser}
+              />
+            )}
+          </div>
         </main>
       </div>
 
-      {/* Receipt / Invoice Modal (Thermal Print & WhatsApp) */}
+      {/* Receipt / Invoice Modal (Thermal Print, Laundry Tag & WhatsApp) */}
       <ReceiptModal
+        key={receiptOrder ? `${receiptOrder.id}-${receiptMode}` : 'no-order'}
         order={receiptOrder}
         storeProfile={storeProfile}
+        initialMode={receiptMode}
         onClose={() => setReceiptOrder(null)}
+      />
+
+      {/* Customer Order Tracking Modal (Real-time timeline progress) */}
+      <OrderTrackingModal
+        isOpen={isTrackingOpen}
+        onClose={() => setIsTrackingOpen(false)}
+        orders={orders}
+        storeProfile={storeProfile}
+        initialInvoiceNo={trackingInvoice}
       />
     </div>
   );

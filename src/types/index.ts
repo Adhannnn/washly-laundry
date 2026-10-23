@@ -1,6 +1,20 @@
 // Type definitions for Washly Laundry Dashboard
 
-export type ServiceType = 'wash_iron' | 'wash_dry' | 'wash_wet' | 'iron_only' | 'bedcover_small' | 'bedcover_large' | 'blanket' | 'custom';
+export type ServiceType = 
+  | 'wash_iron' 
+  | 'wash_dry' 
+  | 'wash_wet' 
+  | 'dry_only'
+  | 'iron_only' 
+  | 'iron_regular'
+  | 'iron_express'
+  | 'drop_off_wash'
+  | 'drop_off_dry'
+  | 'drop_off_wash_dry'
+  | 'bedcover_small' 
+  | 'bedcover_large' 
+  | 'blanket' 
+  | 'custom';
 
 export type DropOffType = 'customer_drop' | 'courier_pickup' | 'delivery_home';
 
@@ -21,10 +35,24 @@ export type OrderStatus =
   | 'completed'    // Selesai / Sudah Diambil
   | 'canceled';    // Dibatalkan
 
-export type ProductCategory = 'soap' | 'beverage' | 'snack' | 'supplies' | 'other';
+export type ProductCategory = 'soap' | 'beverage' | 'snack' | 'food' | 'supplies' | 'other';
 
 export interface PricingConfig {
-  // Service rates per kg
+  // Service rates per mesin (Flat maks 10 kg)
+  wash_wet_flat?: number;        // Cuci (Cuci Basah) per mesin (Rp 10.000)
+  dry_only_flat?: number;        // Kering (Hanya Mengeringkan) per mesin (Rp 10.000)
+  wash_dry_flat?: number;        // Cuci + Kering per mesin (Rp 20.000)
+
+  // Service rates murni per kg (Gosok / Setrika)
+  iron_regular_per_kg?: number;  // Gosok Reguler 2 Hari (Rp 5.000/kg)
+  iron_express_per_kg?: number;  // Gosok Express 1 Hari (Rp 6.000/kg)
+
+  // Service rates Drop Off
+  drop_off_wash_fee?: number;        // Drop Off Cuci (Rp 3.000)
+  drop_off_dry_fee?: number;         // Drop Off Kering (Rp 3.000)
+  drop_off_wash_dry_fee?: number;    // Drop Off Cuci Kering (Rp 5.000)
+
+  // Legacy rates per kg (untuk kompatibilitas)
   wash_iron_per_kg: number;   // Cuci + Kering + Setrika (Komplit)
   wash_dry_per_kg: number;    // Cuci + Kering (Lipat)
   wash_wet_per_kg: number;    // Cuci Basah
@@ -90,6 +118,16 @@ export interface OrderItemRetail {
   totalPrice: number;
 }
 
+export interface SelectedServiceItem {
+  id: ServiceType;
+  name: string;
+  price: number;
+  amount: number;
+  quantity?: number;
+  qtyText: string;
+  pricingModel?: 'per_mesin' | 'per_kg' | 'per_pcs';
+}
+
 export interface LaundryOrder {
   id: string;
   invoiceNo: string;
@@ -100,6 +138,7 @@ export interface LaundryOrder {
   // Layanan Laundry
   serviceType: ServiceType;
   serviceName: string;
+  selectedServices?: SelectedServiceItem[];
   weightKg: number;
   unitPrice: number;         // Harga per kg saat transaksi
   baseAmount: number;        // weightKg * unitPrice
