@@ -55,6 +55,10 @@ jobs:
     needs: [ fe-build ]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -69,17 +73,14 @@ jobs:
         run: npm ci
 
       - name: Pull Vercel Environment Info
-        run: npx vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
-        env:
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: npx vercel pull --yes --environment=production
 
       - name: Build Project Artifacts for Production
-        run: npx vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}
+        run: npx vercel build --prod
 
       - name: Deploy Production to Vercel
         run: |
-          DEPLOY_URL=$(npx vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }} --yes)
+          DEPLOY_URL=$(npx vercel deploy --prebuilt --prod --yes)
           echo "🚀 Production Live at: $DEPLOY_URL"
 
   fe-deploy-dev:
@@ -87,6 +88,10 @@ jobs:
     needs: [ fe-build ]
     if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -101,24 +106,21 @@ jobs:
         run: npm ci
 
       - name: Pull Vercel Environment Info
-        run: npx vercel pull --yes --environment=preview --token=${{ secrets.VERCEL_TOKEN }}
-        env:
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: npx vercel pull --yes --environment=preview
 
       - name: Build Project Artifacts for Preview
-        run: npx vercel build --token=${{ secrets.VERCEL_TOKEN }}
+        run: npx vercel build
 
       - name: Deploy Preview to Vercel
         id: deploy
         run: |
-          DEPLOY_URL=$(npx vercel deploy --prebuilt --token=${{ secrets.VERCEL_TOKEN }} --yes)
+          DEPLOY_URL=$(npx vercel deploy --prebuilt --yes)
           echo "🚀 Preview Deployed: $DEPLOY_URL"
           echo "url=$DEPLOY_URL" >> $GITHUB_OUTPUT
 
       - name: Assign Custom Domain to Preview
         run: |
-          npx vercel alias set ${{ steps.deploy.outputs.url }} dev.washlylaundry.my.id --token=${{ secrets.VERCEL_TOKEN }}
+          npx vercel alias set ${{ steps.deploy.outputs.url }} dev.washlylaundry.my.id
 
   # =====================================================================
   # ⚙️ BACKEND PIPELINE: BE Check -> BE Build -> BE Deploy (Prod & Dev)
