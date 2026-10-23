@@ -8,7 +8,11 @@ import {
   Tag,
   Banknote,
   QrCode,
+  MessageSquare,
+  CheckCircle2,
+  Loader2,
 } from 'lucide-react';
+import { api } from '../../services/api';
 import {
   LaundryOrder,
   OrderStatus,
@@ -54,6 +58,25 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
   const [settleOrder, setSettleOrder] = useState<LaundryOrder | null>(null);
   const [settleMethod, setSettleMethod] = useState<PaymentMethod>('cash');
   const [settleAmount, setSettleAmount] = useState<number>(0);
+
+  // WhatsApp resend state
+  const [resendingId, setResendingId] = useState<string | null>(null);
+
+  const handleResendWA = async (orderId: string) => {
+    setResendingId(orderId);
+    try {
+      const res = await api.resendOrderWhatsApp(orderId);
+      if (res.success) {
+        alert('Notifikasi WhatsApp berhasil dikirim ulang ke pelanggan!');
+      } else {
+        alert('Gagal mengirim WhatsApp: ' + res.message);
+      }
+    } catch (err: any) {
+      alert('Gagal mengirim WhatsApp: ' + (err.message || ''));
+    } finally {
+      setResendingId(null);
+    }
+  };
 
   const filteredOrders = orders.filter((order) => {
     const matchStatus = statusFilter === 'all' || order.status === statusFilter;
@@ -309,7 +332,34 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                     </td>
 
                     {/* Status badge */}
-                    <td className="py-3 px-3.5">{getStatusBadge(order.status)}</td>
+                    <td className="py-3 px-3.5">
+                      {getStatusBadge(order.status)}
+                      {order.status === 'ready' && (
+                        <div className="mt-1">
+                          {order.waNotificationSent ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded font-medium border border-emerald-200" title={`WA terkirim otomatis pada ${order.waNotificationSentAt || ''}`}>
+                              <CheckCircle2 size={10} />
+                              <span>WA Terkirim</span>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleResendWA(order.id)}
+                              disabled={resendingId === order.id}
+                              className="inline-flex items-center gap-1 text-[10px] text-amber-800 bg-amber-50 hover:bg-amber-100 px-1.5 py-0.5 rounded font-medium border border-amber-200 transition-colors cursor-pointer"
+                              title="Kirim notifikasi WhatsApp via bot WAHA"
+                            >
+                              {resendingId === order.id ? (
+                                <Loader2 size={10} className="animate-spin" />
+                              ) : (
+                                <MessageSquare size={10} />
+                              )}
+                              <span>Kirim Notif WA</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </td>
 
                     {/* Quick Step Button */}
                     <td className="py-3 px-3.5 text-center">

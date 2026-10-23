@@ -106,13 +106,13 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
     );
   }, [orders, searchQuery]);
 
-  if (!isOpen) return null;
-
   const activeSteps = useMemo(() => {
     if (!selectedOrder) return STEPS;
     const requiredStatuses = getOrderWorkflowSteps(selectedOrder);
     return STEPS.filter((s) => requiredStatuses.includes(s.status));
   }, [selectedOrder]);
+
+  if (!isOpen) return null;
 
   const currentStepIndex = selectedOrder
     ? activeSteps.findIndex((s) => s.status === selectedOrder.status)

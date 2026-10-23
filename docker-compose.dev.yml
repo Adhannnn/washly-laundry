@@ -38,11 +38,33 @@ services:
       - PGDATABASE=washly_dev_db
       - JWT_SECRET=${JWT_DEV_SECRET:-washly_dev_secret_key_2026}
       - ENV=development
+      - WAHA_URL=http://waha-dev:3000
+      - WAHA_SESSION=default
     networks:
       - washly-net
     depends_on:
       postgres-dev:
         condition: service_healthy
+
+  # WhatsApp HTTP API (WAHA Dev) - Baileys Engine (Port 3001)
+  waha-dev:
+    image: devlikeapro/waha:latest
+    container_name: washly-waha-dev
+    restart: unless-stopped
+    environment:
+      - WAHA_DEFAULT_ENGINE=NOWEB
+      - WAHA_PRINT_QR=False
+      - WAHA_DASHBOARD_ENABLED=True
+      - WAHA_DASHBOARD_USERNAME=admin
+      - WAHA_DASHBOARD_PASSWORD=${WAHA_DEV_DASHBOARD_PASSWORD:-washlydev2026}
+      - WHATSAPP_DEFAULT_SESSION=default
+      - WHATSAPP_RESTART_ON_FAIL=True
+    ports:
+      - "3001:3000"
+    volumes:
+      - waha_data_dev:/app/.sessions
+    networks:
+      - washly-net
 
   # 3. Cloudflare Tunnel (Optional: jika memakai token tunnel dev terpisah)
   # Jika dev-api.washlylaundry.my.id dirutekan melalui tunnel utama di dashboard Cloudflare, service ini tidak perlu dijalankan.
@@ -60,6 +82,7 @@ services:
 
 volumes:
   pgdata_dev:
+  waha_data_dev:
 
 networks:
   washly-net:

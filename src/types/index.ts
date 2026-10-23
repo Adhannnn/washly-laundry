@@ -172,6 +172,9 @@ export interface LaundryOrder {
   // Status & Tracking
   status: OrderStatus;
   notes?: string;
+  rackLocation?: string;
+  waNotificationSent?: boolean;
+  waNotificationSentAt?: string;
 
   // Waktu
   createdAt: string;
@@ -226,5 +229,15 @@ export interface UserSession {
   role: UserRole;
   token: string;
 }
+
+export interface WhatsAppStatus {
+  connected: boolean;
+  status: 'WORKING' | 'SCAN_QR_CODE' | 'STARTING' | 'STOPPED' | 'FAILED' | 'OFFLINE';
+  phone?: string;
+  sessionName?: string;
+  error?: string;
+  timestamp?: string;
+}
+
 
 

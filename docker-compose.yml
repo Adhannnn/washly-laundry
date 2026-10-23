@@ -38,13 +38,35 @@ services:
       - PGDATABASE=washly_db
       - JWT_SECRET=${JWT_SECRET:-washly_secure_production_secret_key_2026}
       - ENV=production
+      - WAHA_URL=http://waha:3000
+      - WAHA_SESSION=default
     networks:
       - washly-net
     depends_on:
       postgres:
         condition: service_healthy
 
-  # 3. Cloudflare Tunnel (100% Free - Otomatis Online ke Internet via washlylaundry.my.id)
+  # 3. WhatsApp HTTP API (WAHA) - Baileys Engine (Lightweight ~50MB RAM)
+  waha:
+    image: devlikeapro/waha:latest
+    container_name: washly-waha
+    restart: unless-stopped
+    environment:
+      - WAHA_DEFAULT_ENGINE=NOWEB
+      - WAHA_PRINT_QR=False
+      - WAHA_DASHBOARD_ENABLED=True
+      - WAHA_DASHBOARD_USERNAME=admin
+      - WAHA_DASHBOARD_PASSWORD=${WAHA_DASHBOARD_PASSWORD:-washlysecure2026}
+      - WHATSAPP_DEFAULT_SESSION=default
+      - WHATSAPP_RESTART_ON_FAIL=True
+    ports:
+      - "3000:3000"
+    volumes:
+      - waha_data:/app/.sessions
+    networks:
+      - washly-net
+
+  # 4. Cloudflare Tunnel (100% Free - Otomatis Online ke Internet via washlylaundry.my.id)
   tunnel:
     image: cloudflare/cloudflared:latest
     container_name: washly-tunnel
@@ -54,9 +76,11 @@ services:
       - washly-net
     depends_on:
       - washly-backend
+      - waha
 
 volumes:
   pgdata:
+  waha_data:
 
 networks:
   washly-net:

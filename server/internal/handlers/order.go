@@ -1,15 +1,18 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Adhannnn/washly-laundry/server/internal/database"
 	"github.com/Adhannnn/washly-laundry/server/internal/middleware"
 	"github.com/Adhannnn/washly-laundry/server/internal/models"
+	"github.com/Adhannnn/washly-laundry/server/internal/services"
 	"github.com/Adhannnn/washly-laundry/server/internal/utils"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -18,10 +21,14 @@ import (
 
 type OrderHandler struct {
 	DB *database.DB
+	WA *services.WhatsAppService
 }
 
-func NewOrderHandler(db *database.DB) *OrderHandler {
-	return &OrderHandler{DB: db}
+func NewOrderHandler(db *database.DB, wa *services.WhatsAppService) *OrderHandler {
+	return &OrderHandler{
+		DB: db,
+		WA: wa,
+	}
 }
 
 func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
@@ -416,8 +423,6 @@ func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request)
 	switch req.Status {
 	case "completed":
 		query = `UPDATE orders SET production_status = $1, completed_at = NOW() WHERE id = $2`
-	case "ready":
-		query = `UPDATE orders SET production_status = $1, wa_notification_sent = TRUE, wa_notification_sent_at = NOW() WHERE id = $2`
 	default:
 		query = `UPDATE orders SET production_status = $1 WHERE id = $2`
 	}
@@ -435,10 +440,135 @@ func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// Trigger automated WhatsApp notification worker when order transitions to 'ready'
+	if req.Status == "ready" && h.WA != nil {
+		go func(orderID string) {
+			_ = h.DispatchReadyNotification(orderID)
+		}(id)
+	}
+
 	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{
 		"message": "Status pesanan berhasil diperbarui.",
 		"status":  req.Status,
 	})
+}
+
+// ResendWANotification manually resends the ready WhatsApp notification for an order
+func (h *OrderHandler) ResendWANotification(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if id == "" {
+		utils.RespondError(w, http.StatusBadRequest, "ID pesanan tidak valid.")
+		return
+	}
+
+	if h.WA == nil {
+		utils.RespondError(w, http.StatusServiceUnavailable, "Layanan WhatsApp Gateway tidak aktif.")
+		return
+	}
+
+	if err := h.DispatchReadyNotification(id); err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal mengirim notifikasi WhatsApp: "+err.Error())
+		return
+	}
+
+	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{
+		"message":  "Notifikasi WhatsApp berhasil dikirim ulang ke pelanggan.",
+		"order_id": id,
+	})
+}
+
+// DispatchReadyNotification formats and sends a ready notification via WAHA worker
+func (h *OrderHandler) DispatchReadyNotification(orderID string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	var customerName, customerPhone, invoiceNo, paymentStatus, notes, rackLocation string
+	var totalAmount float64
+	orderQuery := `
+		SELECT 
+			customer_name, customer_phone, invoice_no, payment_status,
+			total_amount, COALESCE(notes, ''), COALESCE(rack_location, '')
+		FROM orders
+		WHERE id = $1
+	`
+	err := h.DB.Pool.QueryRow(ctx, orderQuery, orderID).Scan(
+		&customerName, &customerPhone, &invoiceNo, &paymentStatus,
+		&totalAmount, &notes, &rackLocation,
+	)
+	if err != nil {
+		log.Printf("⚠️ DispatchReadyNotification: Order not found id=%s: %v", orderID, err)
+		return err
+	}
+
+	if customerPhone == "" {
+		log.Printf("⚠️ DispatchReadyNotification: Order id=%s has no phone number", orderID)
+		return fmt.Errorf("nomor telepon customer tidak tersedia")
+	}
+
+	// Fetch store profile
+	var storeName, storePhone, storeAddress string
+	storeQuery := `SELECT store_name, COALESCE(phone, ''), COALESCE(address, '') FROM store_profile LIMIT 1`
+	_ = h.DB.Pool.QueryRow(ctx, storeQuery).Scan(&storeName, &storePhone, &storeAddress)
+	if storeName == "" {
+		storeName = "Washly Laundry"
+	}
+
+	// Fetch items
+	var itemsLines []string
+	rows, err := h.DB.Pool.Query(ctx, "SELECT item_name, qty, unit FROM order_items WHERE order_id = $1", orderID)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var name, unit string
+			var qty float64
+			if err := rows.Scan(&name, &qty, &unit); err == nil {
+				itemsLines = append(itemsLines, fmt.Sprintf("• %s (%.1f %s)", name, qty, unit))
+			}
+		}
+	}
+
+	itemsText := ""
+	if len(itemsLines) > 0 {
+		itemsText = "\n" + strings.Join(itemsLines, "\n")
+	} else {
+		itemsText = "\n• Layanan Laundry"
+	}
+
+	paymentLabel := "⏳ Belum Lunas"
+	if paymentStatus == "paid" {
+		paymentLabel = "✅ Lunas"
+	}
+
+	rackText := ""
+	if rackLocation != "" {
+		rackText = fmt.Sprintf("\n📍 *Nomor Rak/Lemari:* %s", rackLocation)
+	}
+
+	message := fmt.Sprintf(
+		"🧺 *%s* - Cucian Selesai & Siap Diambil! ✨\n\n"+
+			"Halo Kak *%s*,\n"+
+			"Kabar gembira! Pesanan laundry Anda dengan No. Nota *#%s* sudah selesai diproses, rapi, dan siap diambil.\n\n"+
+			"📋 *Rincian Cucian:*%s\n"+
+			"• Total Tagihan: Rp %s\n"+
+			"• Status Pembayaran: %s%s\n\n"+
+			"📍 *Lokasi Pengambilan:*\n"+
+			"%s\n"+
+			"WhatsApp Toko: %s\n\n"+
+			"Silakan tunjukkan nomor nota #%s kepada kasir saat pengambilan. Terima kasih telah mempercayakan pakaian Anda di %s! 🙏",
+		storeName, customerName, invoiceNo, itemsText,
+		utils.FormatRupiah(totalAmount), paymentLabel, rackText,
+		storeAddress, storePhone, invoiceNo, storeName,
+	)
+
+	if err := h.WA.SendTextMessage(ctx, customerPhone, message); err != nil {
+		log.Printf("⚠️ DispatchReadyNotification failed for order %s (%s): %v", orderID, customerPhone, err)
+		return err
+	}
+
+	updateQuery := `UPDATE orders SET wa_notification_sent = TRUE, wa_notification_sent_at = NOW() WHERE id = $1`
+	_, _ = h.DB.Pool.Exec(ctx, updateQuery, orderID)
+	log.Printf("✅ DispatchReadyNotification sent successfully for order %s to %s", orderID, customerPhone)
+	return nil
 }
 
 // UpdateOrderPayment records payments and updates order payment status

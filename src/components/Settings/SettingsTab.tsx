@@ -17,8 +17,15 @@ import {
   User as UserIcon,
   AlertCircle,
   Loader2,
+  MessageSquare,
+  QrCode,
+  Send,
+  Smartphone,
+  CheckCircle2,
+  AlertTriangle,
+  X,
 } from 'lucide-react';
-import { PricingConfig, StoreProfile, UserSession } from '../../types';
+import { PricingConfig, StoreProfile, UserSession, WhatsAppStatus } from '../../types';
 import { api } from '../../services/api';
 
 interface SettingsTabProps {
@@ -42,7 +49,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onResetDemoData,
   currentUser,
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'pricing' | 'profile' | 'backup' | 'account'>('pricing');
+  const [activeSubTab, setActiveSubTab] = useState<'pricing' | 'profile' | 'whatsapp' | 'backup' | 'account'>('pricing');
 
   // Pricing Form State
   const [pricing, setPricing] = useState<PricingConfig>(pricingConfig);
@@ -51,6 +58,75 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   // Profile Form State
   const [profile, setProfile] = useState<StoreProfile>(storeProfile);
   const [profileSavedToast, setProfileSavedToast] = useState(false);
+
+  // WhatsApp Automation (WAHA) State
+  const [waStatus, setWaStatus] = useState<WhatsAppStatus | null>(null);
+  const [waLoading, setWaLoading] = useState(false);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [qrData, setQrData] = useState<string | null>(null);
+  const [qrLoading, setQrLoading] = useState(false);
+  const [testPhone, setTestPhone] = useState('');
+  const [testMessage, setTestMessage] = useState('');
+  const [testSending, setTestSending] = useState(false);
+  const [testToast, setTestToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const loadWhatsAppStatus = async () => {
+    setWaLoading(true);
+    try {
+      const data = await api.getWhatsAppStatus();
+      setWaStatus(data);
+    } catch {
+      setWaStatus({
+        connected: false,
+        status: 'OFFLINE',
+        error: 'Tidak dapat menghubungi WhatsApp Gateway',
+      });
+    } finally {
+      setWaLoading(false);
+    }
+  };
+
+  const openQrModal = async () => {
+    setQrModalOpen(true);
+    setQrLoading(true);
+    setQrData(null);
+    try {
+      const res = await api.getWhatsAppQR();
+      setQrData(res.qr);
+    } catch (err: any) {
+      alert('Gagal mengambil QR WhatsApp: ' + (err.message || ''));
+    } finally {
+      setQrLoading(false);
+    }
+  };
+
+  const handleRestartWASession = async () => {
+    if (!confirm('Restart sesi WhatsApp Gateway?')) return;
+    setWaLoading(true);
+    try {
+      await api.restartWhatsAppSession();
+      setTimeout(loadWhatsAppStatus, 1500);
+    } catch (err: any) {
+      alert('Gagal restart sesi: ' + (err.message || ''));
+      setWaLoading(false);
+    }
+  };
+
+  const handleSendTestMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!testPhone) return;
+    setTestSending(true);
+    setTestToast(null);
+    try {
+      const res = await api.sendTestWhatsApp(testPhone, testMessage);
+      setTestToast({ type: 'success', text: res.message || 'Pesan uji coba berhasil dikirim!' });
+      setTimeout(() => setTestToast(null), 5000);
+    } catch (err: any) {
+      setTestToast({ type: 'error', text: err.message || 'Gagal mengirim pesan uji coba' });
+    } finally {
+      setTestSending(false);
+    }
+  };
 
   // Account & Security State
   const [currentPassword, setCurrentPassword] = useState('');
@@ -100,6 +176,29 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       isMounted = false;
     };
   }, [activeSubTab, currentUser]);
+
+  useEffect(() => {
+    if (activeSubTab === 'whatsapp') {
+      loadWhatsAppStatus();
+    }
+  }, [activeSubTab]);
+
+  // Polling status when QR modal is open to auto-detect successful scan
+  useEffect(() => {
+    if (!qrModalOpen) return;
+    const interval = setInterval(async () => {
+      try {
+        const res = await api.getWhatsAppStatus();
+        setWaStatus(res);
+        if (res.connected) {
+          setQrModalOpen(false);
+          alert('Selamat! WhatsApp Toko berhasil ditautkan dan siap digunakan.');
+        }
+      } catch {}
+    }, 4000);
+
+    return () => clearInterval(interval);
+  }, [qrModalOpen]);
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -228,6 +327,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         {[
           { id: 'pricing', label: '💵 Tarif Layanan (Configurable)', icon: DollarSign },
           { id: 'profile', label: '🏪 Profil Outlet Washly', icon: Store },
+          { id: 'whatsapp', label: '💬 Otomasi WhatsApp (WAHA)', icon: MessageSquare },
           { id: 'backup', label: '💾 Cadangan & Restore Data', icon: Download },
           { id: 'account', label: '🔐 Akun & Keamanan', icon: ShieldCheck },
         ].map((tab) => {
@@ -720,6 +820,263 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             </div>
           </div>
         </form>
+      )}
+
+      {/* WHATSAPP AUTOMATION (WAHA) TAB */}
+      {activeSubTab === 'whatsapp' && (
+        <div className="space-y-6 animate-in fade-in">
+          {/* 1. Connection Status Card */}
+          <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-2xs space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h3 className="font-extrabold text-slate-900 text-base flex items-center gap-2">
+                  <MessageSquare className="text-emerald-600" size={20} />
+                  <span>WhatsApp Automation Gateway (WAHA - Baileys)</span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Engine pengiriman pesan otomatis headless ringan (~50MB RAM) tanpa browser berat.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={loadWhatsAppStatus}
+                  disabled={waLoading}
+                  className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 transition-all flex items-center gap-1.5 active:scale-95 disabled:opacity-50"
+                  title="Segarkan status gateway"
+                >
+                  <RefreshCw size={14} className={waLoading ? 'animate-spin' : ''} />
+                  <span>Cek Status</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openQrModal}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md transition-all flex items-center gap-1.5 active:scale-95"
+                >
+                  <QrCode size={14} />
+                  <span>Scan QR WhatsApp</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Gateway Status Badge */}
+            <div className="p-4 rounded-xl border border-slate-100 bg-slate-50/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div
+                  className={`w-3.5 h-3.5 rounded-full ${
+                    waStatus?.connected
+                      ? 'bg-emerald-500 shadow-xs shadow-emerald-500/50 animate-pulse'
+                      : waStatus?.status === 'SCAN_QR_CODE'
+                      ? 'bg-amber-500 animate-pulse'
+                      : 'bg-rose-500'
+                  }`}
+                />
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-slate-900">
+                      Status:{' '}
+                      {waStatus?.connected
+                        ? '🟢 Terhubung & Siap Kirim'
+                        : waStatus?.status === 'SCAN_QR_CODE'
+                        ? '🟡 Menunggu Scan QR Code'
+                        : waStatus?.status === 'STARTING'
+                        ? '🔵 Sedang Memulai Engine...'
+                        : '🔴 Gateway Belum Terhubung'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-mono">
+                      Engine: NOWEB (Baileys)
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {waStatus?.connected && waStatus.phone
+                      ? `Nomor WhatsApp Toko Terhubung: +${waStatus.phone}`
+                      : waStatus?.error || 'Koneksikan WhatsApp smartphone outlet Anda dengan menekan tombol Scan QR di atas.'}
+                  </p>
+                </div>
+              </div>
+
+              {waStatus?.connected && (
+                <button
+                  type="button"
+                  onClick={handleRestartWASession}
+                  className="text-xs text-slate-500 hover:text-rose-600 font-semibold transition-colors underline text-left sm:text-right"
+                >
+                  Restart Sesi WhatsApp
+                </button>
+              )}
+            </div>
+
+            {/* Features Info Box */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
+              <div className="p-3.5 rounded-xl border border-slate-100 bg-emerald-50/40">
+                <div className="flex items-center gap-2 text-emerald-800 font-bold text-xs mb-1">
+                  <CheckCircle2 size={16} />
+                  <span>Otomatis Cucian Siap</span>
+                </div>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  Saat status pesanan digeser ke <strong>Siap Diambil</strong>, pesan notifikasi dan nomor nota otomatis dikirim ke WhatsApp pelanggan.
+                </p>
+              </div>
+
+              <div className="p-3.5 rounded-xl border border-slate-100 bg-sky-50/40">
+                <div className="flex items-center gap-2 text-sky-800 font-bold text-xs mb-1">
+                  <Smartphone size={16} />
+                  <span>Background Go Worker</span>
+                </div>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  Pengiriman dieksekusi asinkron di server Go tanpa membuat kasir menunggu atau browser terasa lambat.
+                </p>
+              </div>
+
+              <div className="p-3.5 rounded-xl border border-slate-100 bg-purple-50/40">
+                <div className="flex items-center gap-2 text-purple-800 font-bold text-xs mb-1">
+                  <Send size={16} />
+                  <span>Kirim Ulang Manual</span>
+                </div>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  Jika nomor pelanggan sempat sibuk/gagal, kasir tetap dapat mengirim ulang notifikasi 1-klik di tabel pesanan.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* 2. Live Test Message Card */}
+          <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-2xs space-y-4">
+            <h3 className="font-extrabold text-slate-900 text-base flex items-center gap-2">
+              <Send className="text-cyan-600" size={18} />
+              <span>Uji Coba Pengiriman Pesan WhatsApp</span>
+            </h3>
+            <p className="text-xs text-slate-500">
+              Kirim pesan uji coba ke nomor Anda sendiri untuk memverifikasi bahwa bot WhatsApp dapat mengirim pesan dengan lancar.
+            </p>
+
+            {testToast && (
+              <div
+                className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 ${
+                  testToast.type === 'success'
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                    : 'bg-rose-50 text-rose-800 border border-rose-200'
+                }`}
+              >
+                {testToast.type === 'success' ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+                <span>{testToast.text}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSendTestMessage} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Nomor WhatsApp Tujuan
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Contoh: 08123456789 atau 628123456789"
+                    value={testPhone}
+                    onChange={(e) => setTestPhone(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Isi Pesan (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Kosongkan untuk menggunakan pesan uji coba default"
+                    value={testMessage}
+                    onChange={(e) => setTestMessage(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={testSending || !testPhone}
+                  className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-md transition-all flex items-center gap-2 active:scale-95 disabled:opacity-50"
+                >
+                  {testSending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+                  <span>{testSending ? 'Mengirim...' : 'Kirim Pesan Uji Coba'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* QR CODE MODAL FOR PAIRING WHATSAPP */}
+      {qrModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-5 animate-in zoom-in-95">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2 text-slate-900 font-extrabold text-base">
+                <QrCode className="text-emerald-600" size={20} />
+                <span>Pindai QR WhatsApp Outlet</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQrModalOpen(false)}
+                className="p-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="flex flex-col items-center justify-center p-4 bg-slate-50 rounded-2xl border border-slate-200/80 min-h-[260px]">
+              {qrLoading ? (
+                <div className="flex flex-col items-center gap-3 text-slate-500 text-xs font-medium">
+                  <Loader2 className="animate-spin text-emerald-600" size={32} />
+                  <span>Mengambil QR Code dari WAHA Gateway...</span>
+                </div>
+              ) : qrData ? (
+                <div className="flex flex-col items-center gap-3">
+                  <img
+                    src={qrData}
+                    alt="WhatsApp QR Code"
+                    className="w-56 h-56 object-contain rounded-xl bg-white p-2 shadow-xs border border-slate-200"
+                  />
+                  <span className="text-[11px] text-slate-400 font-medium">
+                    QR diperbarui secara otomatis setiap beberapa detik
+                  </span>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center gap-2 text-rose-500 text-xs font-semibold text-center p-4">
+                  <AlertCircle size={28} />
+                  <span>Tidak dapat memuat QR Code. Pastikan container WAHA aktif.</span>
+                  <button
+                    type="button"
+                    onClick={openQrModal}
+                    className="mt-2 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold"
+                  >
+                    Coba Lagi
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="text-xs text-slate-600 space-y-1.5 bg-emerald-50/60 p-4 rounded-2xl border border-emerald-100">
+              <p className="font-bold text-emerald-900 mb-1">Langkah Menghubungkan:</p>
+              <p>1. Buka <strong>WhatsApp</strong> di HP toko/kasir.</p>
+              <p>2. Buka menu titik tiga (Android) atau <strong>Pengaturan</strong> (iOS) &gt; <strong>Perangkat Tertaut</strong>.</p>
+              <p>3. Pilih <strong>Tautkan Perangkat</strong> lalu arahkan kamera ke QR Code di atas.</p>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setQrModalOpen(false)}
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-all"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* 3. BACKUP & RESTORE TAB */}

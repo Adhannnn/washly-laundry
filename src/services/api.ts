@@ -12,6 +12,7 @@ import {
   PaymentStatus,
   PaymentMethod,
   UserSession,
+  WhatsAppStatus,
 } from '../types';
 import { storage } from './storage';
 
@@ -145,6 +146,9 @@ class ApiService {
         change: parseFloat(o.change),
         status: o.status,
         notes: o.notes,
+        rackLocation: o.rack_location,
+        waNotificationSent: !!o.wa_notification_sent,
+        waNotificationSentAt: o.wa_notification_sent_at,
         createdAt: o.created_at,
         estimatedCompletionAt: o.estimated_completion_at,
         completedAt: o.completed_at,
@@ -515,6 +519,53 @@ class ApiService {
     });
     if (data) return;
     storage.deleteUser(id);
+  }
+
+  // ==========================================
+  // WHATSAPP AUTOMATION (WAHA - Baileys)
+  // ==========================================
+
+  async getWhatsAppStatus(): Promise<WhatsAppStatus> {
+    const data = await this.request<WhatsAppStatus>('/api/whatsapp/status');
+    if (data) return data;
+    return {
+      connected: false,
+      status: 'OFFLINE',
+      error: 'Backend API tidak dapat dihubungi atau WAHA offline',
+    };
+  }
+
+  async getWhatsAppQR(): Promise<{ qr: string }> {
+    const data = await this.request<{ qr: string }>('/api/whatsapp/qr');
+    if (data) return data;
+    throw new Error('Gagal mengambil QR Code dari WhatsApp Gateway');
+  }
+
+  async restartWhatsAppSession(): Promise<{ message: string }> {
+    const data = await this.request<{ message: string }>('/api/whatsapp/restart', {
+      method: 'POST',
+    });
+    if (data) return data;
+    throw new Error('Gagal me-restart sesi WhatsApp');
+  }
+
+  async sendTestWhatsApp(phone: string, message?: string): Promise<{ message: string }> {
+    const data = await this.request<{ message: string }>('/api/whatsapp/test', {
+      method: 'POST',
+      body: JSON.stringify({ phone, message }),
+    });
+    if (data) return data;
+    throw new Error('Gagal mengirim pesan uji coba WhatsApp');
+  }
+
+  async resendOrderWhatsApp(orderId: string): Promise<{ success: boolean; message: string }> {
+    const data = await this.request<{ message: string; order_id: string }>(`/api/orders/${orderId}/resend-wa`, {
+      method: 'POST',
+    });
+    if (data) {
+      return { success: true, message: data.message || 'Notifikasi WhatsApp berhasil dikirim ulang' };
+    }
+    return { success: false, message: 'Gagal mengirim ulang WhatsApp ke backend' };
   }
 }
 
