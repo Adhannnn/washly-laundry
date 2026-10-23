@@ -53,12 +53,13 @@ services:
     restart: unless-stopped
     environment:
       - WAHA_DEFAULT_ENGINE=NOWEB
+      - WHATSAPP_DEFAULT_ENGINE=NOWEB
+      - WHATSAPP_START_SESSION=default
+      - WHATSAPP_RESTART_ALL_SESSIONS=True
       - WAHA_PRINT_QR=False
       - WAHA_DASHBOARD_ENABLED=True
       - WAHA_DASHBOARD_USERNAME=admin
       - WAHA_DASHBOARD_PASSWORD=${WAHA_DEV_DASHBOARD_PASSWORD:-washlydev2026}
-      - WHATSAPP_DEFAULT_SESSION=default
-      - WHATSAPP_RESTART_ON_FAIL=True
     ports:
       - "3001:3000"
     volumes:
