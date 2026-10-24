@@ -26,7 +26,7 @@ import {
   generateWhatsAppReceiptUrl,
   generateReadyWhatsAppUrl,
 } from '../../utils/formatters';
-import { getNextOrderStatus } from '../../utils/orderWorkflow';
+import { getNextOrderStatus, needsIroning } from '../../utils/orderWorkflow';
 
 interface OrderListTabProps {
   orders: LaundryOrder[];
@@ -323,7 +323,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                       <div className="font-medium text-slate-800">{order.serviceName}</div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
                         <strong className="text-slate-700">{order.weightKg} kg</strong> &bull;{' '}
-                        {order.ironOption ? 'Setrika' : 'Lipat'} &bull;{' '}
+                        {needsIroning(order) ? 'Setrika' : 'Lipat'} &bull;{' '}
                         {order.soapOption === 'shop_soap' ? 'Sabun Toko' : 'Sabun Sendiri'}
                       </div>
                       <div className="flex flex-wrap gap-1 mt-1">

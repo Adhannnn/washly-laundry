@@ -1,8 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Search,
   CheckCircle2,
-  Clock,
   MapPin,
   MessageCircle,
   Shirt,
@@ -21,6 +20,7 @@ import {
 import { OrderStatus } from '../../types';
 import { api } from '../../services/api';
 import { formatRupiah, formatDateTime } from '../../utils/formatters';
+import { getOrderWorkflowSteps } from '../../utils/orderWorkflow';
 
 interface OrderTrackingPageProps {
   initialInvoiceNo?: string;
@@ -132,13 +132,23 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
     fetchTracking(searchQuery);
   };
 
-  // Determine active step index
-  const getStepIndex = (currentStatus: string): number => {
-    const orderStatuses: OrderStatus[] = ['received', 'washing', 'drying', 'ironing', 'ready', 'completed'];
-    return orderStatuses.indexOf(currentStatus as OrderStatus);
-  };
+  // Filter steps dynamically based on the specific laundry order workflow
+  const activeSteps = useMemo(() => {
+    if (!order) return ALL_STEPS;
+    const normalizedOrder = {
+      ...order,
+      serviceType: order.service_type || order.service_name,
+      serviceName: order.service_name,
+      ironOption: order.iron_option ?? false,
+    };
+    const workflowStatusList = getOrderWorkflowSteps(normalizedOrder as any);
+    return ALL_STEPS.filter((s) => workflowStatusList.includes(s.status));
+  }, [order]);
 
-  const currentStepIdx = order ? getStepIndex(order.status) : -1;
+  const currentStepIdx = useMemo(() => {
+    if (!order) return -1;
+    return activeSteps.findIndex((s) => s.status === order.status);
+  }, [order, activeSteps]);
 
   // Contact WhatsApp Toko link
   const storePhone = store?.phone || '081298765432';
@@ -310,8 +320,18 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                   Tahapan Pengerjaan
                 </h3>
 
-                <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
-                  {ALL_STEPS.map((step, idx) => {
+                <div
+                  className={`grid grid-cols-1 gap-3 ${
+                    activeSteps.length === 3
+                      ? 'md:grid-cols-3'
+                      : activeSteps.length === 4
+                      ? 'md:grid-cols-4'
+                      : activeSteps.length === 5
+                      ? 'md:grid-cols-5'
+                      : 'md:grid-cols-6'
+                  }`}
+                >
+                  {activeSteps.map((step, idx) => {
                     const StepIcon = step.icon;
                     const isDone = currentStepIdx > idx;
                     const isCurrent = currentStepIdx === idx;

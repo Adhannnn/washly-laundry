@@ -105,11 +105,17 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		order_type VARCHAR(20) NOT NULL DEFAULT 'laundry_only',
 		production_status VARCHAR(50) NOT NULL DEFAULT 'received',
 		payment_status VARCHAR(20) NOT NULL DEFAULT 'unpaid',
+		payment_method VARCHAR(50) DEFAULT 'cash',
 		subtotal NUMERIC(12, 2) NOT NULL,
 		discount_amount NUMERIC(12, 2) DEFAULT 0,
 		total_amount NUMERIC(12, 2) NOT NULL,
 		amount_paid NUMERIC(12, 2) DEFAULT 0,
 		change_amount NUMERIC(12, 2) DEFAULT 0,
+		iron_option BOOLEAN DEFAULT FALSE,
+		soap_option VARCHAR(50) DEFAULT 'shop_soap',
+		perfume_option VARCHAR(50) DEFAULT 'standard',
+		drop_off_type VARCHAR(50) DEFAULT 'customer_drop',
+		is_express BOOLEAN DEFAULT FALSE,
 		notes TEXT,
 		rack_location VARCHAR(50),
 		wa_notification_sent BOOLEAN DEFAULT FALSE,
@@ -120,6 +126,14 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 	);
 	CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(production_status);
 	CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at);
+
+	-- Backward-compatibility column migrations for existing orders table
+	ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50) DEFAULT 'cash';
+	ALTER TABLE orders ADD COLUMN IF NOT EXISTS iron_option BOOLEAN DEFAULT FALSE;
+	ALTER TABLE orders ADD COLUMN IF NOT EXISTS soap_option VARCHAR(50) DEFAULT 'shop_soap';
+	ALTER TABLE orders ADD COLUMN IF NOT EXISTS perfume_option VARCHAR(50) DEFAULT 'standard';
+	ALTER TABLE orders ADD COLUMN IF NOT EXISTS drop_off_type VARCHAR(50) DEFAULT 'customer_drop';
+	ALTER TABLE orders ADD COLUMN IF NOT EXISTS is_express BOOLEAN DEFAULT FALSE;
 
 	-- 7. Order Items Table
 	CREATE TABLE IF NOT EXISTS order_items (

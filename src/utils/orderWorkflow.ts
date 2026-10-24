@@ -53,7 +53,13 @@ export const needsDrying = (order: LaundryOrder): boolean => {
   if (!order) return false;
 
   // Layanan cuci basah murni tidak perlu mesin pengering
-  if (order.serviceType === 'wash_wet' && (!order.selectedServices || order.selectedServices.length <= 1)) {
+  const sn = (order.serviceName || '').toLowerCase();
+  if (
+    (order.serviceType === 'wash_wet' || sn.includes('cuci basah')) &&
+    !sn.includes('kering') &&
+    !sn.includes('dry') &&
+    (!order.selectedServices || order.selectedServices.length <= 1)
+  ) {
     return false;
   }
 
@@ -78,7 +84,6 @@ export const needsDrying = (order: LaundryOrder): boolean => {
   }
 
   const st = order.serviceType;
-  const sn = (order.serviceName || '').toLowerCase();
 
   if (['iron_only', 'iron_regular', 'iron_express', 'wash_wet', 'drop_off_wash'].includes(st)) {
     return false;
@@ -97,12 +102,7 @@ export const needsDrying = (order: LaundryOrder): boolean => {
 export const needsIroning = (order: LaundryOrder): boolean => {
   if (!order) return false;
 
-  // Jika ironOption eksplisit bernilai true
-  if (order.ironOption === true) {
-    return true;
-  }
-
-  // Cek breakdown selectedServices
+  // 1. Cek breakdown selectedServices jika tersedia (sumber kebenaran paling akurat dari kasir)
   if (order.selectedServices && order.selectedServices.length > 0) {
     return order.selectedServices.some((s) => {
       const id = s.id;
@@ -119,15 +119,32 @@ export const needsIroning = (order: LaundryOrder): boolean => {
     });
   }
 
-  const st = order.serviceType;
+  const st = order.serviceType || '';
   const sn = (order.serviceName || '').toLowerCase();
 
-  return (
+  // 2. Jika jenis layanan secara eksplisit hanya cuci / kering / drop off tanpa kata setrika/gosok
+  const isExplicitNonIronService =
+    ['wash_wet', 'dry_only', 'wash_dry', 'drop_off_wash', 'drop_off_dry', 'drop_off_wash_dry'].includes(st) &&
+    !sn.includes('setrika') &&
+    !sn.includes('gosok') &&
+    !sn.includes('iron');
+
+  if (isExplicitNonIronService) {
+    return false;
+  }
+
+  // 3. Cek apakah kode service atau nama layanan mencantumkan setrika/gosok
+  if (
     ['iron_regular', 'iron_express', 'iron_only', 'wash_iron'].includes(st) ||
     sn.includes('setrika') ||
     sn.includes('gosok') ||
     sn.includes('iron')
-  );
+  ) {
+    return true;
+  }
+
+  // 4. Fallback ke properti boolean ironOption
+  return order.ironOption === true;
 };
 
 /**
