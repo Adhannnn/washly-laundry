@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -440,11 +441,14 @@ func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// Trigger automated WhatsApp notification worker when order transitions to 'ready'
+	// Trigger automated WhatsApp notification worker safely with panic recovery
 	if req.Status == "ready" && h.WA != nil {
-		go func(orderID string) {
-			_ = h.DispatchReadyNotification(orderID)
-		}(id)
+		orderID := id
+		utils.SafeGo("whatsapp-ready-notification", func() {
+			if notifyErr := h.DispatchReadyNotification(orderID); notifyErr != nil {
+				log.Printf("⚠️ Background WhatsApp notification failed for order %s: %v", orderID, notifyErr)
+			}
+		})
 	}
 
 	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{
@@ -505,10 +509,15 @@ func (h *OrderHandler) DispatchReadyNotification(orderID string) error {
 		return fmt.Errorf("nomor telepon customer tidak tersedia")
 	}
 
-	// Fetch store profile
+	// Fetch store profile with graceful fallback
 	var storeName, storePhone, storeAddress string
 	storeQuery := `SELECT store_name, COALESCE(phone, ''), COALESCE(address, '') FROM store_profile LIMIT 1`
-	_ = h.DB.Pool.QueryRow(ctx, storeQuery).Scan(&storeName, &storePhone, &storeAddress)
+	if storeErr := h.DB.Pool.QueryRow(ctx, storeQuery).Scan(&storeName, &storePhone, &storeAddress); storeErr != nil {
+		if !errors.Is(storeErr, pgx.ErrNoRows) {
+			log.Printf("⚠️ Query store_profile warning for order %s: %v", orderID, storeErr)
+		}
+		storeName = "Washly Laundry"
+	}
 	if storeName == "" {
 		storeName = "Washly Laundry"
 	}
