@@ -12,7 +12,6 @@ import {
   Building2,
   Clock,
   RotateCcw,
-  Shirt,
   ArrowRight,
   X,
   Receipt,
@@ -50,7 +49,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   inventory,
   recentCustomers,
   initialCustomer,
-  onSwitchTab,
+  onSwitchTab: _onSwitchTab,
   onSubmitOrder,
 }) => {
   // Unique accessible IDs for form fields
@@ -639,28 +638,8 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
             </h1>
           </div>
 
-          {/* Quick POS Navigation & Reset */}
+          {/* Reset Action */}
           <div className="flex items-center gap-2 self-start md:self-auto">
-            {onSwitchTab && (
-              <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200">
-                <button
-                  type="button"
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-900 shadow-xs flex items-center gap-1.5"
-                >
-                  <Shirt size={14} className="text-cyan-700" />
-                  <span>Kasir Laundry</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSwitchTab('retail_pos')}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 transition-colors flex items-center gap-1.5 cursor-pointer"
-                >
-                  <ShoppingBag size={14} />
-                  <span>Kasir Retail</span>
-                </button>
-              </div>
-            )}
-
             <button
               type="button"
               onClick={handleResetOrder}
