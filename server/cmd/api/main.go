@@ -88,6 +88,9 @@ func main() {
 		})
 	})
 
+	// Public Customer Order Tracking Endpoint (Protected by rate limiter)
+	r.With(appMiddleware.RateLimit(30, time.Minute)).Get("/api/track/{invoiceNo}", orderHandler.TrackOrder)
+
 	// Public Auth Endpoints (Protected by sliding window rate limiter)
 	r.With(appMiddleware.RateLimit(10, time.Minute)).Post("/api/auth/login", authHandler.Login)
 
