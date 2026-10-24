@@ -11,11 +11,13 @@ export interface WorkflowAction {
 export const needsWashing = (order: LaundryOrder): boolean => {
   if (!order) return false;
 
-  // Jika ada breakdown selectedServices
-  if (order.selectedServices && order.selectedServices.length > 0) {
-    return order.selectedServices.some((s) => {
-      const id = s.id;
-      const name = (s.name || '').toLowerCase();
+  // 1. Cek breakdown selectedServices atau items dari database
+  const items = order.selectedServices || (order as any).items || [];
+  if (items.length > 0) {
+    const hasWash = items.some((s: any) => {
+      if (s.item_type === 'product') return false;
+      const id = s.id || s.service_id || '';
+      const name = (s.name || s.item_name || '').toLowerCase();
       return (
         id === 'wash_wet' ||
         id === 'wash_dry' ||
@@ -29,11 +31,12 @@ export const needsWashing = (order: LaundryOrder): boolean => {
         name.includes('wash')
       );
     });
+    if (hasWash) return true;
   }
 
-  // Fallback berdasarkan serviceType utama
-  const st = order.serviceType;
-  const sn = (order.serviceName || '').toLowerCase();
+  // 2. Fallback berdasarkan serviceType atau serviceName utama
+  const st = order.serviceType || (order as any).service_type || '';
+  const sn = (order.serviceName || (order as any).service_name || '').toLowerCase();
 
   if (['iron_only', 'iron_regular', 'iron_express', 'dry_only', 'drop_off_dry'].includes(st)) {
     return false;
@@ -52,21 +55,25 @@ export const needsWashing = (order: LaundryOrder): boolean => {
 export const needsDrying = (order: LaundryOrder): boolean => {
   if (!order) return false;
 
+  const items = order.selectedServices || (order as any).items || [];
+  const sn = (order.serviceName || (order as any).service_name || '').toLowerCase();
+  const st = order.serviceType || (order as any).service_type || '';
+
   // Layanan cuci basah murni tidak perlu mesin pengering
-  const sn = (order.serviceName || '').toLowerCase();
   if (
-    (order.serviceType === 'wash_wet' || sn.includes('cuci basah')) &&
+    (st === 'wash_wet' || sn.includes('cuci basah')) &&
     !sn.includes('kering') &&
-    !sn.includes('dry') &&
-    (!order.selectedServices || order.selectedServices.length <= 1)
+    !sn.includes('dry')
   ) {
     return false;
   }
 
-  if (order.selectedServices && order.selectedServices.length > 0) {
-    const hasDryer = order.selectedServices.some((s) => {
-      const id = s.id;
-      const name = (s.name || '').toLowerCase();
+  // 1. Cek breakdown selectedServices atau items dari database
+  if (items.length > 0) {
+    const hasDryer = items.some((s: any) => {
+      if (s.item_type === 'product') return false;
+      const id = s.id || s.service_id || '';
+      const name = (s.name || s.item_name || '').toLowerCase();
       return (
         id === 'dry_only' ||
         id === 'wash_dry' ||
@@ -82,8 +89,6 @@ export const needsDrying = (order: LaundryOrder): boolean => {
     });
     if (hasDryer) return true;
   }
-
-  const st = order.serviceType;
 
   if (['iron_only', 'iron_regular', 'iron_express', 'wash_wet', 'drop_off_wash'].includes(st)) {
     return false;
@@ -102,11 +107,13 @@ export const needsDrying = (order: LaundryOrder): boolean => {
 export const needsIroning = (order: LaundryOrder): boolean => {
   if (!order) return false;
 
-  // 1. Cek breakdown selectedServices jika tersedia (sumber kebenaran paling akurat dari kasir)
-  if (order.selectedServices && order.selectedServices.length > 0) {
-    return order.selectedServices.some((s) => {
-      const id = s.id;
-      const name = (s.name || '').toLowerCase();
+  const items = order.selectedServices || (order as any).items || [];
+  // 1. Cek breakdown selectedServices atau items dari database jika tersedia (sumber kebenaran paling akurat dari kasir)
+  if (items.length > 0) {
+    const hasIron = items.some((s: any) => {
+      if (s.item_type === 'product') return false;
+      const id = s.id || s.service_id || '';
+      const name = (s.name || s.item_name || '').toLowerCase();
       return (
         id === 'iron_regular' ||
         id === 'iron_express' ||
@@ -117,10 +124,11 @@ export const needsIroning = (order: LaundryOrder): boolean => {
         name.includes('iron')
       );
     });
+    if (hasIron) return true;
   }
 
-  const st = order.serviceType || '';
-  const sn = (order.serviceName || '').toLowerCase();
+  const st = order.serviceType || (order as any).service_type || '';
+  const sn = (order.serviceName || (order as any).service_name || '').toLowerCase();
 
   // 2. Jika jenis layanan secara eksplisit hanya cuci / kering / drop off tanpa kata setrika/gosok
   const isExplicitNonIronService =
@@ -144,7 +152,8 @@ export const needsIroning = (order: LaundryOrder): boolean => {
   }
 
   // 4. Fallback ke properti boolean ironOption
-  return order.ironOption === true;
+  const ironOpt = order.ironOption ?? (order as any).iron_option;
+  return ironOpt === true;
 };
 
 /**

@@ -106,12 +106,17 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 							orders[i].BaseAmount = it.Subtotal
 						}
 
-						// Detect ironing option if not already flagged in database
-						if !orders[i].IronOption {
-							itemNameLower := strings.ToLower(it.ItemName)
-							if strings.Contains(itemNameLower, "setrika") || strings.Contains(itemNameLower, "gosok") || strings.Contains(itemNameLower, "iron") {
-								orders[i].IronOption = true
+						// Auto-correct corrupt legacy item subtotal if single item subtotal exceeds total_amount
+						if orders[i].TotalAmount > 0 && it.Subtotal > orders[i].TotalAmount {
+							it.Subtotal = orders[i].Subtotal
+							if it.Subtotal == 0 {
+								it.Subtotal = orders[i].TotalAmount
 							}
+						}
+
+						// Detect ironing option if not already flagged in database
+						if !orders[i].IronOption && ShouldRequireIroning(false, it.ItemName) {
+							orders[i].IronOption = true
 						}
 					}
 				}
@@ -301,7 +306,7 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 4. Save Main Laundry Item if present
+	// 4. Save Laundry Services (Breakdown if selected_services exists, otherwise single primary service)
 	weightKg, _ := getFloat(body["weight_kg"])
 	if weightKg == 0 {
 		weightKg, _ = getFloat(body["weightKg"])
@@ -311,16 +316,80 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		unitPrice, _ = getFloat(body["unitPrice"])
 	}
 
-	if serviceName != "" {
-		itemID := "itm_" + uuid.New().String()
-		itemSubtotal := weightKg * unitPrice
-		if itemSubtotal == 0 {
-			itemSubtotal = subtotal
+	selectedServicesRaw, ok := body["selected_services"].([]interface{})
+	if !ok {
+		selectedServicesRaw, _ = body["selectedServices"].([]interface{})
+	}
+
+	if len(selectedServicesRaw) > 0 {
+		for _, sRaw := range selectedServicesRaw {
+			sMap, ok := sRaw.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			sID, _ := sMap["id"].(string)
+			sName, _ := sMap["name"].(string)
+			sQty, _ := getFloat(sMap["quantity"])
+			if sQty == 0 {
+				sQty = 1
+			}
+			sPrice, _ := getFloat(sMap["price"])
+			sAmount, _ := getFloat(sMap["amount"])
+			if sAmount == 0 {
+				sAmount = sQty * sPrice
+			}
+			pricingModel, _ := sMap["pricingModel"].(string)
+			unit := "paket"
+			if pricingModel == "per_kg" {
+				unit = "kg"
+				if weightKg > 0 {
+					sQty = weightKg
+				}
+			} else if pricingModel == "per_mesin" {
+				unit = "mesin"
+			} else if pricingModel == "per_pcs" {
+				unit = "pcs"
+			}
+
+			itemID := "itm_" + uuid.New().String()
+			var sIDPtr *string
+			if sID != "" {
+				sIDPtr = &sID
+			}
+
+			_, err = tx.Exec(r.Context(), `
+				INSERT INTO order_items (id, order_id, item_type, service_id, item_name, qty, unit, unit_price, subtotal)
+				VALUES ($1, $2, 'service', $3, $4, $5, $6, $7, $8)
+			`, itemID, orderID, sIDPtr, sName, sQty, unit, sPrice, sAmount)
+			if err != nil {
+				utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat rincian paket layanan cucian.")
+				return
+			}
 		}
+	} else if serviceName != "" {
+		baseAmount, _ := getFloat(body["base_amount"])
+		if baseAmount == 0 {
+			baseAmount, _ = getFloat(body["baseAmount"])
+			if baseAmount == 0 {
+				baseAmount = subtotal
+			}
+		}
+		itemSubtotal := baseAmount
+		itemQty := weightKg
+		unit := "kg"
+		if itemQty == 0 {
+			itemQty = 1
+			unit = "paket"
+		}
+		if unitPrice == 0 && itemQty > 0 {
+			unitPrice = itemSubtotal / itemQty
+		}
+
+		itemID := "itm_" + uuid.New().String()
 		_, err = tx.Exec(r.Context(), `
 			INSERT INTO order_items (id, order_id, item_type, item_name, qty, unit, unit_price, subtotal)
-			VALUES ($1, $2, 'service', $3, $4, 'kg', $5, $6)
-		`, itemID, orderID, serviceName, weightKg, unitPrice, itemSubtotal)
+			VALUES ($1, $2, 'service', $3, $4, $5, $6, $7)
+		`, itemID, orderID, serviceName, itemQty, unit, unitPrice, itemSubtotal)
 		if err != nil {
 			utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat rincian layanan cucian.")
 			return
@@ -863,12 +932,17 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 						o.BaseAmount = it.Subtotal
 					}
 
-					// Detect ironing option if not already flagged in database
-					if !o.IronOption {
-						itemNameLower := strings.ToLower(it.ItemName)
-						if strings.Contains(itemNameLower, "setrika") || strings.Contains(itemNameLower, "gosok") || strings.Contains(itemNameLower, "iron") {
-							o.IronOption = true
+					// Auto-correct corrupt legacy item subtotal if single item subtotal exceeds total_amount
+					if o.TotalAmount > 0 && it.Subtotal > o.TotalAmount {
+						it.Subtotal = o.Subtotal
+						if it.Subtotal == 0 {
+							it.Subtotal = o.TotalAmount
 						}
+					}
+
+					// Detect ironing option if not already flagged in database
+					if !o.IronOption && ShouldRequireIroning(false, it.ItemName) {
+						o.IronOption = true
 					}
 				}
 			}
