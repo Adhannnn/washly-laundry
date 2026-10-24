@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Adhannnn/washly-laundry/server/internal/utils"
 )
 
 type WhatsAppService struct {
@@ -159,11 +161,11 @@ func (s *WhatsAppService) GetSessionStatus(ctx context.Context) (*WhatsAppStatus
 		phone = strings.Split(phone, ":")[0]
 	}
 
-	// If session status is STOPPED, trigger start in background
+	// If session status is STOPPED, trigger start in background safely
 	if targetSession.Status == "STOPPED" {
-		go func() {
+		utils.SafeGo("waha-start-stopped-session", func() {
 			_ = s.StartSession(context.Background())
-		}()
+		})
 	}
 
 	connected := targetSession.Status == "WORKING"
