@@ -40,6 +40,7 @@ services:
       - ENV=development
       - WAHA_URL=http://waha-dev:3000
       - WAHA_SESSION=default
+      - WAHA_API_KEY=${WAHA_DEV_API_KEY:-washlydev2026}
     networks:
       - washly-net
     depends_on:
@@ -60,6 +61,7 @@ services:
       - WAHA_DASHBOARD_ENABLED=True
       - WAHA_DASHBOARD_USERNAME=admin
       - WAHA_DASHBOARD_PASSWORD=${WAHA_DEV_DASHBOARD_PASSWORD:-washlydev2026}
+      - WAHA_API_KEY=${WAHA_DEV_API_KEY:-washlydev2026}
     ports:
       - "3001:3000"
     volumes:

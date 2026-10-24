@@ -18,6 +18,7 @@ import (
 type WhatsAppService struct {
 	BaseURL    string
 	Session    string
+	APIKey     string
 	httpClient *http.Client
 }
 
@@ -29,7 +30,7 @@ type WhatsAppStatusResponse struct {
 	Error       string `json:"error,omitempty"`
 }
 
-func NewWhatsAppService(baseURL, session string) *WhatsAppService {
+func NewWhatsAppService(baseURL, session, apiKey string) *WhatsAppService {
 	cleanURL := strings.TrimRight(baseURL, "/")
 	if cleanURL == "" {
 		cleanURL = "http://localhost:3000"
@@ -41,9 +42,18 @@ func NewWhatsAppService(baseURL, session string) *WhatsAppService {
 	return &WhatsAppService{
 		BaseURL: cleanURL,
 		Session: session,
+		APIKey:  apiKey,
 		httpClient: &http.Client{
 			Timeout: 15 * time.Second,
 		},
+	}
+}
+
+// decorateRequest adds authentication headers (X-Api-Key and Basic Auth)
+func (s *WhatsAppService) decorateRequest(req *http.Request) {
+	if s.APIKey != "" {
+		req.Header.Set("X-Api-Key", s.APIKey)
+		req.SetBasicAuth("admin", s.APIKey)
 	}
 }
 
@@ -82,6 +92,7 @@ func (s *WhatsAppService) GetSessionStatus(ctx context.Context) (*WhatsAppStatus
 	if err != nil {
 		return nil, err
 	}
+	s.decorateRequest(req)
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := s.httpClient.Do(req)
@@ -185,6 +196,7 @@ func (s *WhatsAppService) StartSession(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	s.decorateRequest(req)
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
 		return err
@@ -205,6 +217,7 @@ func (s *WhatsAppService) EnsureSession(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	s.decorateRequest(postReq)
 	postReq.Header.Set("Content-Type", "application/json")
 	resp, err := s.httpClient.Do(postReq)
 	if err != nil {
@@ -284,6 +297,7 @@ func (s *WhatsAppService) GetQRCode(ctx context.Context) (string, error) {
 			lastErr = err
 			continue
 		}
+		s.decorateRequest(req)
 		req.Header.Set("Accept", "image/png, application/json")
 
 		resp, err := s.httpClient.Do(req)
@@ -303,6 +317,7 @@ func (s *WhatsAppService) GetQRCode(ctx context.Context) (string, error) {
 	time.Sleep(1500 * time.Millisecond)
 	retryURL := fmt.Sprintf("%s/api/%s/auth/qr", s.BaseURL, s.Session)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, retryURL, nil)
+	s.decorateRequest(req)
 	req.Header.Set("Accept", "image/png, application/json")
 	if resp, err := s.httpClient.Do(req); err == nil {
 		defer resp.Body.Close()
@@ -323,6 +338,7 @@ func (s *WhatsAppService) RestartSession(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	s.decorateRequest(req)
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
@@ -360,6 +376,7 @@ func (s *WhatsAppService) SendTextMessage(ctx context.Context, phone, message st
 	if err != nil {
 		return err
 	}
+	s.decorateRequest(req)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := s.httpClient.Do(req)

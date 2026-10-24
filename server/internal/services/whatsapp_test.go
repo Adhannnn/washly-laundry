@@ -5,7 +5,7 @@ import (
 )
 
 func TestNormalizePhone(t *testing.T) {
-	svc := NewWhatsAppService("http://localhost:3000", "default")
+	svc := NewWhatsAppService("http://localhost:3000", "default", "washlytest2026")
 
 	tests := []struct {
 		input    string
@@ -29,7 +29,7 @@ func TestNormalizePhone(t *testing.T) {
 }
 
 func TestFormatChatID(t *testing.T) {
-	svc := NewWhatsAppService("http://localhost:3000", "default")
+	svc := NewWhatsAppService("http://localhost:3000", "default", "washlytest2026")
 
 	tests := []struct {
 		input    string
