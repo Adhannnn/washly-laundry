@@ -155,7 +155,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
               </div>
               {order.soapFee > 0 || ['wash_wet', 'wash_dry'].includes(order.serviceType) ? (
                 <div className="text-[11px] text-slate-600 pl-2">
-                  • Sabun: {order.soapOption === 'shop_soap' ? 'Sabun Toko' : 'Bawa Sendiri'}
+                  • Sabun: {order.soapOption === 'shop_soap' ? 'Sabun Toko (Beli Retail)' : 'Bawa Sendiri / Tanpa Sabun'}
                 </div>
               ) : null}
               {order.dropOffFee > 0 && (
@@ -332,7 +332,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 </div>
                 <div className="space-y-0.5 pl-1 text-[10px]">
                   <p>• Gosok / Setrika: <strong>{order.ironOption ? 'YA (RAPI)' : 'TIDAK (LIPAT)'}</strong></p>
-                  <p>• Sabun: <strong>{order.soapOption === 'shop_soap' ? 'SABUN TOKO' : 'SABUN SENDIRI'}</strong></p>
+                  <p>• Sabun: <strong>{order.soapOption === 'shop_soap' ? 'SABUN TOKO (BELI RETAIL)' : 'BAWA SENDIRI / TANPA SABUN'}</strong></p>
                   {order.isExpress && (
                     <p className="font-black text-amber-900 bg-amber-100 px-1 py-0.5 rounded">
                       ⚡ PRIORITAS KILAT (EXPRESS)
