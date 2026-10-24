@@ -399,9 +399,9 @@ export function App() {
                 inventory={inventory}
                 recentCustomers={recentCustomers}
                 initialCustomer={prefilledCustomer}
-                onSubmitOrder={(order) => {
+                onSubmitOrder={async (order) => {
                   setPrefilledCustomer(null);
-                  handleCreateLaundryOrder(order);
+                  await handleCreateLaundryOrder(order);
                 }}
               />
             )}

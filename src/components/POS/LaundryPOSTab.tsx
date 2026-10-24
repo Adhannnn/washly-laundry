@@ -16,6 +16,7 @@ import {
   ArrowRight,
   X,
   Receipt,
+  Loader2,
 } from 'lucide-react';
 import {
   PricingConfig,
@@ -36,7 +37,7 @@ interface LaundryPOSTabProps {
   recentCustomers: { name: string; phone: string; address?: string }[];
   initialCustomer?: { name: string; phone: string; address?: string } | null;
   onSwitchTab?: (tab: 'laundry_pos' | 'retail_pos') => void;
-  onSubmitOrder: (order: Omit<LaundryOrder, 'id' | 'invoiceNo' | 'createdAt'>) => void;
+  onSubmitOrder: (order: Omit<LaundryOrder, 'id' | 'invoiceNo' | 'createdAt'>) => Promise<void> | void;
 }
 
 export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
@@ -59,6 +60,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   const [customerName, setCustomerName] = useState(() => initialCustomer?.name || '');
   const [customerPhone, setCustomerPhone] = useState(() => initialCustomer?.phone || '');
   const [customerAddress, setCustomerAddress] = useState(() => initialCustomer?.address || '');
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   useEffect(() => {
     if (initialCustomer) {
@@ -442,8 +444,9 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   const actualAmountPaid = paymentStatus === 'paid' ? amountPaidInput || totalAmount : 0;
   const change = Math.max(0, actualAmountPaid - totalAmount);
 
-  const handleSubmit = (e?: React.FormEvent) => {
+  const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (isSubmitting) return;
     if (!customerName.trim()) {
       alert('Mohon masukkan nama pelanggan.');
       return;
@@ -473,48 +476,55 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     const combinedServiceName = selectedServices.map((s) => `${s.quantity}x ${s.name}`).join(' + ');
     const primaryServiceType = selectedServices[0]?.id || 'wash_dry';
 
-    onSubmitOrder({
-      customerName: customerName.trim(),
-      customerPhone: customerPhone.trim(),
-      customerAddress: customerAddress.trim() || undefined,
-      serviceType: primaryServiceType,
-      serviceName: combinedServiceName,
-      selectedServices: serviceBreakdown.map((s) => ({
-        id: s.id,
-        name: s.name,
-        price: s.price,
-        amount: s.amount,
-        quantity: s.quantity,
-        qtyText: s.qtyText,
-        pricingModel: s.pricingModel,
-      })),
-      weightKg: orderWeight,
-      unitPrice: primaryUnitPrice,
-      baseAmount,
-      isExpress: (serviceQuantities['iron_express'] || 0) > 0,
-      expressFee: 0,
-      dropOffType: 'customer_drop',
-      dropOffFee: 0,
-      soapOption: 'shop_soap',
-      soapFee: 0,
-      perfumeOption: 'standard',
-      perfumeFee: 0,
-      ironOption: hasIronService,
-      retailItems,
-      retailTotal,
-      subtotal,
-      discount,
-      totalAmount,
-      paymentMethod,
-      paymentStatus,
-      amountPaid: actualAmountPaid,
-      change,
-      status: 'received',
-      notes: notes.trim() || undefined,
-      estimatedCompletionAt,
-    });
+    setIsSubmitting(true);
+    try {
+      await onSubmitOrder({
+        customerName: customerName.trim(),
+        customerPhone: customerPhone.trim(),
+        customerAddress: customerAddress.trim() || undefined,
+        serviceType: primaryServiceType,
+        serviceName: combinedServiceName,
+        selectedServices: serviceBreakdown.map((s) => ({
+          id: s.id,
+          name: s.name,
+          price: s.price,
+          amount: s.amount,
+          quantity: s.quantity,
+          qtyText: s.qtyText,
+          pricingModel: s.pricingModel,
+        })),
+        weightKg: orderWeight,
+        unitPrice: primaryUnitPrice,
+        baseAmount,
+        isExpress: (serviceQuantities['iron_express'] || 0) > 0,
+        expressFee: 0,
+        dropOffType: 'customer_drop',
+        dropOffFee: 0,
+        soapOption: 'shop_soap',
+        soapFee: 0,
+        perfumeOption: 'standard',
+        perfumeFee: 0,
+        ironOption: hasIronService,
+        retailItems,
+        retailTotal,
+        subtotal,
+        discount,
+        totalAmount,
+        paymentMethod,
+        paymentStatus,
+        amountPaid: actualAmountPaid,
+        change,
+        status: 'received',
+        notes: notes.trim() || undefined,
+        estimatedCompletionAt,
+      });
 
-    setIsMobileDrawerOpen(false);
+      setIsMobileDrawerOpen(false);
+    } catch (err: any) {
+      alert('Gagal menyimpan pesanan: ' + (err?.message || 'Terjadi kesalahan'));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const filteredServices = serviceOptions.filter((s) => s.category === serviceCategory);
@@ -1361,16 +1371,25 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
             {/* Submit Action Button */}
             <button
               type="button"
-              disabled={totalSelectedCount === 0}
+              disabled={totalSelectedCount === 0 || isSubmitting}
               onClick={() => handleSubmit()}
               className={`w-full py-4 px-4 rounded-xl font-black text-sm tracking-wide shadow-md transition-all flex items-center justify-center gap-2 ${
-                totalSelectedCount === 0
-                  ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                totalSelectedCount === 0 || isSubmitting
+                  ? 'bg-slate-200 text-slate-400 cursor-not-allowed opacity-75'
                   : 'bg-cyan-700 hover:bg-cyan-800 active:scale-[0.99] text-white cursor-pointer'
               }`}
             >
-              <Check size={18} strokeWidth={3} />
-              <span>{totalSelectedCount === 0 ? 'PILIH MINIMAL 1 LAYANAN' : 'SIMPAN & BUAT NOTA'}</span>
+              {isSubmitting ? (
+                <>
+                  <Loader2 size={18} className="animate-spin" />
+                  <span>MEMPROSES PESANAN...</span>
+                </>
+              ) : (
+                <>
+                  <Check size={18} strokeWidth={3} />
+                  <span>{totalSelectedCount === 0 ? 'PILIH MINIMAL 1 LAYANAN' : 'SIMPAN & BUAT NOTA'}</span>
+                </>
+              )}
             </button>
           </div>
         </div>
@@ -1603,16 +1622,25 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
             {/* Confirm Submit */}
             <button
               type="button"
-              disabled={totalSelectedCount === 0}
+              disabled={totalSelectedCount === 0 || isSubmitting}
               onClick={() => handleSubmit()}
               className={`w-full py-4 px-4 rounded-xl text-white font-black text-sm tracking-wide shadow-md transition-all flex items-center justify-center gap-2 ${
-                totalSelectedCount === 0
-                  ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                totalSelectedCount === 0 || isSubmitting
+                  ? 'bg-slate-200 text-slate-400 cursor-not-allowed opacity-75'
                   : 'bg-cyan-700 active:bg-cyan-800 cursor-pointer'
               }`}
             >
-              <Check size={18} strokeWidth={3} />
-              <span>{totalSelectedCount === 0 ? 'PILIH MINIMAL 1 LAYANAN' : 'SIMPAN & SELESAIKAN NOTA'}</span>
+              {isSubmitting ? (
+                <>
+                  <Loader2 size={18} className="animate-spin" />
+                  <span>MEMPROSES PESANAN...</span>
+                </>
+              ) : (
+                <>
+                  <Check size={18} strokeWidth={3} />
+                  <span>{totalSelectedCount === 0 ? 'PILIH MINIMAL 1 LAYANAN' : 'SIMPAN & SELESAIKAN NOTA'}</span>
+                </>
+              )}
             </button>
           </div>
         </div>
