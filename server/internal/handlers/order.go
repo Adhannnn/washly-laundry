@@ -40,7 +40,10 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 			o.order_type, o.production_status, o.payment_status, o.subtotal, 
 			o.discount_amount, o.total_amount, o.amount_paid, o.change_amount,
 			COALESCE(o.notes, ''), COALESCE(o.rack_location, ''), o.wa_notification_sent,
-			o.created_at, o.estimated_completion_at, o.completed_at
+			o.created_at, o.estimated_completion_at, o.completed_at,
+			COALESCE(o.payment_method, 'cash'), COALESCE(o.iron_option, false),
+			COALESCE(o.soap_option, 'shop_soap'), COALESCE(o.perfume_option, 'standard'),
+			COALESCE(o.drop_off_type, 'customer_drop'), COALESCE(o.is_express, false)
 		FROM orders o
 		ORDER BY o.created_at DESC
 		LIMIT 200
@@ -63,17 +66,13 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 			&o.DiscountAmount, &o.TotalAmount, &o.AmountPaid, &o.ChangeAmount,
 			&o.Notes, &o.RackLocation, &o.WANotificationSent,
 			&o.CreatedAt, &o.EstimatedCompletionAt, &o.CompletedAt,
+			&o.PaymentMethod, &o.IronOption,
+			&o.SoapOption, &o.PerfumeOption,
+			&o.DropOffType, &o.IsExpress,
 		); err == nil {
 			o.CustomerID = custID
 			o.CashierID = cashierID
-
-			// Defaults for compatibility with frontend LaundryOrder
 			o.RetailItems = make([]models.OrderItem, 0)
-			o.PaymentMethod = "cash"
-			o.SoapOption = "shop_soap"
-			o.PerfumeOption = "standard"
-			o.DropOffType = "customer_drop"
-			o.IronOption = true
 
 			orders = append(orders, o)
 		}
@@ -97,13 +96,28 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 					if it.ItemType == "product" {
 						orders[i].RetailItems = append(orders[i].RetailItems, it)
 						orders[i].RetailTotal += it.Subtotal
-					} else if orders[i].ServiceName == "" {
-						// Set primary service details for frontend compatibility
-						orders[i].ServiceName = it.ItemName
-						orders[i].ServiceType = it.ItemName
-						orders[i].WeightKg = it.Qty
-						orders[i].UnitPrice = it.UnitPrice
-						orders[i].BaseAmount = it.Subtotal
+					} else {
+						if orders[i].ServiceName == "" {
+							// Set primary service details for frontend compatibility
+							orders[i].ServiceName = it.ItemName
+							orders[i].ServiceType = it.ItemName
+							orders[i].WeightKg = it.Qty
+							orders[i].UnitPrice = it.UnitPrice
+							orders[i].BaseAmount = it.Subtotal
+						}
+
+						// Auto-correct corrupt legacy item subtotal if single item subtotal exceeds total_amount
+						if orders[i].TotalAmount > 0 && it.Subtotal > orders[i].TotalAmount {
+							it.Subtotal = orders[i].Subtotal
+							if it.Subtotal == 0 {
+								it.Subtotal = orders[i].TotalAmount
+							}
+						}
+
+						// Detect ironing option if not already flagged in database
+						if !orders[i].IronOption && ShouldRequireIroning(false, it.ItemName) {
+							orders[i].IronOption = true
+						}
 					}
 				}
 			}
@@ -236,28 +250,63 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	estCompletion := time.Now().Add(time.Duration(estHours) * time.Hour)
 
+	// Options
+	ironOption, _ := body["iron_option"].(bool)
+	if !ironOption {
+		ironOption, _ = body["ironOption"].(bool)
+	}
+	nameLower := strings.ToLower(serviceName)
+	if strings.Contains(nameLower, "setrika") || strings.Contains(nameLower, "gosok") || strings.Contains(nameLower, "iron") {
+		ironOption = true
+	}
+
+	soapOption, _ := body["soap_option"].(string)
+	if soapOption == "" {
+		soapOption, _ = body["soapOption"].(string)
+		if soapOption == "" {
+			soapOption = "shop_soap"
+		}
+	}
+	perfumeOption, _ := body["perfume_option"].(string)
+	if perfumeOption == "" {
+		perfumeOption, _ = body["perfumeOption"].(string)
+		if perfumeOption == "" {
+			perfumeOption = "standard"
+		}
+	}
+	dropOffType, _ := body["drop_off_type"].(string)
+	if dropOffType == "" {
+		dropOffType, _ = body["dropOffType"].(string)
+		if dropOffType == "" {
+			dropOffType = "customer_drop"
+		}
+	}
+
 	// Insert order header
 	_, err = tx.Exec(r.Context(), `
 		INSERT INTO orders (
 			id, invoice_no, customer_id, customer_name, customer_phone, customer_address,
 			cashier_id, cashier_name, order_type, production_status, payment_status,
 			subtotal, discount_amount, total_amount, amount_paid, change_amount,
-			notes, created_at, estimated_completion_at
+			notes, created_at, estimated_completion_at,
+			payment_method, iron_option, soap_option, perfume_option, drop_off_type, is_express
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8, $9, 'received', $10,
-			$11, $12, $13, $14, $15, $16, NOW(), $17
+			$11, $12, $13, $14, $15, $16, NOW(), $17,
+			$18, $19, $20, $21, $22, $23
 		)
 	`, orderID, invoiceNo, customerID, customerName, customerPhone, customerAddress,
 		cashierID, cashierName, orderType, paymentStatus,
 		subtotal, discount, totalAmount, amountPaid, change,
 		notes, estCompletion,
+		paymentMethod, ironOption, soapOption, perfumeOption, dropOffType, isExpress,
 	)
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal membuat nota pesanan.")
 		return
 	}
 
-	// 4. Save Main Laundry Item if present
+	// 4. Save Laundry Services (Breakdown if selected_services exists, otherwise single primary service)
 	weightKg, _ := getFloat(body["weight_kg"])
 	if weightKg == 0 {
 		weightKg, _ = getFloat(body["weightKg"])
@@ -267,16 +316,80 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		unitPrice, _ = getFloat(body["unitPrice"])
 	}
 
-	if serviceName != "" {
-		itemID := "itm_" + uuid.New().String()
-		itemSubtotal := weightKg * unitPrice
-		if itemSubtotal == 0 {
-			itemSubtotal = subtotal
+	selectedServicesRaw, ok := body["selected_services"].([]interface{})
+	if !ok {
+		selectedServicesRaw, _ = body["selectedServices"].([]interface{})
+	}
+
+	if len(selectedServicesRaw) > 0 {
+		for _, sRaw := range selectedServicesRaw {
+			sMap, ok := sRaw.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			sID, _ := sMap["id"].(string)
+			sName, _ := sMap["name"].(string)
+			sQty, _ := getFloat(sMap["quantity"])
+			if sQty == 0 {
+				sQty = 1
+			}
+			sPrice, _ := getFloat(sMap["price"])
+			sAmount, _ := getFloat(sMap["amount"])
+			if sAmount == 0 {
+				sAmount = sQty * sPrice
+			}
+			pricingModel, _ := sMap["pricingModel"].(string)
+			unit := "paket"
+			if pricingModel == "per_kg" {
+				unit = "kg"
+				if weightKg > 0 {
+					sQty = weightKg
+				}
+			} else if pricingModel == "per_mesin" {
+				unit = "mesin"
+			} else if pricingModel == "per_pcs" {
+				unit = "pcs"
+			}
+
+			itemID := "itm_" + uuid.New().String()
+			var sIDPtr *string
+			if sID != "" {
+				sIDPtr = &sID
+			}
+
+			_, err = tx.Exec(r.Context(), `
+				INSERT INTO order_items (id, order_id, item_type, service_id, item_name, qty, unit, unit_price, subtotal)
+				VALUES ($1, $2, 'service', $3, $4, $5, $6, $7, $8)
+			`, itemID, orderID, sIDPtr, sName, sQty, unit, sPrice, sAmount)
+			if err != nil {
+				utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat rincian paket layanan cucian.")
+				return
+			}
 		}
+	} else if serviceName != "" {
+		baseAmount, _ := getFloat(body["base_amount"])
+		if baseAmount == 0 {
+			baseAmount, _ = getFloat(body["baseAmount"])
+			if baseAmount == 0 {
+				baseAmount = subtotal
+			}
+		}
+		itemSubtotal := baseAmount
+		itemQty := weightKg
+		unit := "kg"
+		if itemQty == 0 {
+			itemQty = 1
+			unit = "paket"
+		}
+		if unitPrice == 0 && itemQty > 0 {
+			unitPrice = itemSubtotal / itemQty
+		}
+
+		itemID := "itm_" + uuid.New().String()
 		_, err = tx.Exec(r.Context(), `
 			INSERT INTO order_items (id, order_id, item_type, item_name, qty, unit, unit_price, subtotal)
-			VALUES ($1, $2, 'service', $3, $4, 'kg', $5, $6)
-		`, itemID, orderID, serviceName, weightKg, unitPrice, itemSubtotal)
+			VALUES ($1, $2, 'service', $3, $4, $5, $6, $7)
+		`, itemID, orderID, serviceName, itemQty, unit, unitPrice, itemSubtotal)
 		if err != nil {
 			utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat rincian layanan cucian.")
 			return
@@ -344,10 +457,6 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 6. Deduct raw detergent if shop soap is used
-	soapOption, _ := body["soap_option"].(string)
-	if soapOption == "" {
-		soapOption, _ = body["soapOption"].(string)
-	}
 	if soapOption == "shop_soap" && weightKg > 0 {
 		var soapID, soapName string
 		var currentStock float64
@@ -765,7 +874,10 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 			o.order_type, o.production_status, o.payment_status, o.subtotal, 
 			o.discount_amount, o.total_amount, o.amount_paid, o.change_amount,
 			COALESCE(o.notes, ''), COALESCE(o.rack_location, ''), o.wa_notification_sent,
-			o.created_at, o.estimated_completion_at, o.completed_at
+			o.created_at, o.estimated_completion_at, o.completed_at,
+			COALESCE(o.payment_method, 'cash'), COALESCE(o.iron_option, false),
+			COALESCE(o.soap_option, 'shop_soap'), COALESCE(o.perfume_option, 'standard'),
+			COALESCE(o.drop_off_type, 'customer_drop'), COALESCE(o.is_express, false)
 		FROM orders o
 		WHERE LOWER(o.invoice_no) = LOWER($1)
 		LIMIT 1
@@ -780,6 +892,9 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 		&o.DiscountAmount, &o.TotalAmount, &o.AmountPaid, &o.ChangeAmount,
 		&o.Notes, &o.RackLocation, &o.WANotificationSent,
 		&o.CreatedAt, &o.EstimatedCompletionAt, &o.CompletedAt,
+		&o.PaymentMethod, &o.IronOption,
+		&o.SoapOption, &o.PerfumeOption,
+		&o.DropOffType, &o.IsExpress,
 	)
 
 	if err != nil {
@@ -808,12 +923,27 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 				if it.ItemType == "product" {
 					o.RetailItems = append(o.RetailItems, it)
 					o.RetailTotal += it.Subtotal
-				} else if o.ServiceName == "" {
-					o.ServiceName = it.ItemName
-					o.ServiceType = it.ItemName
-					o.WeightKg = it.Qty
-					o.UnitPrice = it.UnitPrice
-					o.BaseAmount = it.Subtotal
+				} else {
+					if o.ServiceName == "" {
+						o.ServiceName = it.ItemName
+						o.ServiceType = it.ItemName
+						o.WeightKg = it.Qty
+						o.UnitPrice = it.UnitPrice
+						o.BaseAmount = it.Subtotal
+					}
+
+					// Auto-correct corrupt legacy item subtotal if single item subtotal exceeds total_amount
+					if o.TotalAmount > 0 && it.Subtotal > o.TotalAmount {
+						it.Subtotal = o.Subtotal
+						if it.Subtotal == 0 {
+							it.Subtotal = o.TotalAmount
+						}
+					}
+
+					// Detect ironing option if not already flagged in database
+					if !o.IronOption && ShouldRequireIroning(false, it.ItemName) {
+						o.IronOption = true
+					}
 				}
 			}
 		}
@@ -837,12 +967,18 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 			"invoice_no":              o.InvoiceNo,
 			"customer_name":           o.CustomerName,
 			"customer_phone_masked":   maskedPhone,
+			"service_type":            o.ServiceType,
 			"service_name":            o.ServiceName,
 			"weight_kg":               o.WeightKg,
 			"production_status":       o.ProductionStatus,
 			"status":                  o.ProductionStatus,
 			"payment_status":          o.PaymentStatus,
-			"payment_method":          "cash",
+			"payment_method":          o.PaymentMethod,
+			"iron_option":             o.IronOption,
+			"is_express":              o.IsExpress,
+			"soap_option":             o.SoapOption,
+			"perfume_option":          o.PerfumeOption,
+			"drop_off_type":           o.DropOffType,
 			"total_amount":            o.TotalAmount,
 			"amount_paid":             o.AmountPaid,
 			"notes":                   o.Notes,
@@ -859,6 +995,15 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 			"tagline":    tagline,
 		},
 	})
+}
+
+// ShouldRequireIroning determines if an order requires the ironing/gosok workflow step
+func ShouldRequireIroning(ironOption bool, itemName string) bool {
+	if ironOption {
+		return true
+	}
+	nameLower := strings.ToLower(itemName)
+	return strings.Contains(nameLower, "setrika") || strings.Contains(nameLower, "gosok") || strings.Contains(nameLower, "iron")
 }
 
 func getFloat(val interface{}) (float64, bool) {

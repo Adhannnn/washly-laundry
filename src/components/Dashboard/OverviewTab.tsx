@@ -26,7 +26,7 @@ import {
   generateReadyWhatsAppUrl,
   generateWhatsAppReceiptUrl,
 } from '../../utils/formatters';
-import { getNextOrderStatus } from '../../utils/orderWorkflow';
+import { getNextOrderStatus, needsIroning } from '../../utils/orderWorkflow';
 
 interface OverviewTabProps {
   summary: DashboardSummary;
@@ -415,7 +415,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                         </span>
                       )}
                       <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-700">
-                        {order.ironOption ? 'Gosok: Ya' : 'Gosok: Tidak'}
+                        {needsIroning(order) ? 'Gosok: Ya' : 'Gosok: Tidak'}
                       </span>
                       <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-700">
                         {order.soapOption === 'shop_soap' ? 'Sabun Toko' : 'Sabun Sendiri'}

@@ -1,8 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Search,
   CheckCircle2,
-  Clock,
   MapPin,
   MessageCircle,
   Shirt,
@@ -13,7 +12,6 @@ import {
   AlertCircle,
   Loader2,
   RefreshCw,
-  LogIn,
   ChevronRight,
   ShieldCheck,
   Calendar,
@@ -21,11 +19,10 @@ import {
 import { OrderStatus } from '../../types';
 import { api } from '../../services/api';
 import { formatRupiah, formatDateTime } from '../../utils/formatters';
+import { getOrderWorkflowSteps } from '../../utils/orderWorkflow';
 
 interface OrderTrackingPageProps {
   initialInvoiceNo?: string;
-  onBackToLogin?: () => void;
-  isLoggedIn?: boolean;
 }
 
 interface StepConfig {
@@ -76,8 +73,6 @@ const ALL_STEPS: StepConfig[] = [
 
 export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
   initialInvoiceNo = '',
-  onBackToLogin,
-  isLoggedIn = false,
 }) => {
   const [searchQuery, setSearchQuery] = useState(initialInvoiceNo);
   const [loading, setLoading] = useState(false);
@@ -132,13 +127,32 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
     fetchTracking(searchQuery);
   };
 
-  // Determine active step index
-  const getStepIndex = (currentStatus: string): number => {
-    const orderStatuses: OrderStatus[] = ['received', 'washing', 'drying', 'ironing', 'ready', 'completed'];
-    return orderStatuses.indexOf(currentStatus as OrderStatus);
-  };
+  // Filter steps dynamically based on the specific laundry order workflow
+  const activeSteps = useMemo(() => {
+    if (!order) return ALL_STEPS;
+    const normalizedOrder = {
+      ...order,
+      serviceType: order.service_type || order.service_name,
+      serviceName: order.service_name,
+      ironOption: order.iron_option ?? false,
+      items: order.items || [],
+    };
+    const workflowStatusList = getOrderWorkflowSteps(normalizedOrder as any);
+    // Ensure current order status is represented if it is an in-progress step
+    if (
+      order.status &&
+      !workflowStatusList.includes(order.status) &&
+      ['washing', 'drying', 'ironing'].includes(order.status)
+    ) {
+      workflowStatusList.splice(workflowStatusList.length - 2, 0, order.status);
+    }
+    return ALL_STEPS.filter((s) => workflowStatusList.includes(s.status));
+  }, [order]);
 
-  const currentStepIdx = order ? getStepIndex(order.status) : -1;
+  const currentStepIdx = useMemo(() => {
+    if (!order) return -1;
+    return activeSteps.findIndex((s) => s.status === order.status);
+  }, [order, activeSteps]);
 
   // Contact WhatsApp Toko link
   const storePhone = store?.phone || '081298765432';
@@ -152,7 +166,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 antialiased flex flex-col">
-      {/* Top Customer Header */}
+      {/* Top Customer Header (Purely Public - No Admin/Login links) */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-2xs">
         <div className="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -171,20 +185,6 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
               </span>
             </div>
           </div>
-
-          {onBackToLogin && (
-            <button
-              type="button"
-              onClick={onBackToLogin}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
-              title={isLoggedIn ? 'Kembali ke Dashboard' : 'Masuk ke halaman login kasir / owner'}
-            >
-              <LogIn size={13} />
-              <span className="hidden sm:inline">
-                {isLoggedIn ? 'Kembali ke Dashboard' : 'Login Kasir / Owner'}
-              </span>
-            </button>
-          )}
         </div>
       </header>
 
@@ -306,12 +306,43 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
 
               {/* Steps Visual Tracker */}
               <div className="space-y-4">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Tahapan Pengerjaan
-                </h3>
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Tahapan Pengerjaan ({currentStepIdx >= 0 ? currentStepIdx + 1 : 0}/{activeSteps.length})
+                  </h3>
+                  {currentStepIdx >= 0 && (
+                    <span className="text-[11px] font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200">
+                      {Math.round(((currentStepIdx + 1) / activeSteps.length) * 100)}% Selesai
+                    </span>
+                  )}
+                </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
-                  {ALL_STEPS.map((step, idx) => {
+                {/* Progress Bar Indicator */}
+                <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                  <div
+                    className="bg-teal-600 h-2 rounded-full transition-all duration-500 ease-out"
+                    style={{
+                      width: `${
+                        currentStepIdx >= 0
+                          ? Math.round(((currentStepIdx + 1) / activeSteps.length) * 100)
+                          : 0
+                      }%`,
+                    }}
+                  />
+                </div>
+
+                <div
+                  className={`grid grid-cols-1 gap-3 ${
+                    activeSteps.length === 3
+                      ? 'md:grid-cols-3'
+                      : activeSteps.length === 4
+                      ? 'md:grid-cols-4'
+                      : activeSteps.length === 5
+                      ? 'md:grid-cols-5'
+                      : 'md:grid-cols-6'
+                  }`}
+                >
+                  {activeSteps.map((step, idx) => {
                     const StepIcon = step.icon;
                     const isDone = currentStepIdx > idx;
                     const isCurrent = currentStepIdx === idx;
@@ -429,17 +460,24 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                   <span className="text-xs font-bold text-slate-700 block mb-2">
                     Rincian Item Cucian:
                   </span>
-                  <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
-                    {order.items.map((it: any, i: number) => (
-                      <div key={i} className="py-2 px-3 flex justify-between items-center text-xs">
-                        <span className="font-medium text-slate-800">
-                          {it.item_name} <span className="text-slate-400">({it.qty} {it.unit || 'x'})</span>
-                        </span>
-                        <span className="font-bold text-slate-900 tabular-nums">
-                          {formatRupiah(it.subtotal || it.price * it.qty)}
-                        </span>
-                      </div>
-                    ))}
+                  <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden bg-slate-50/50">
+                    {order.items.map((it: any, i: number) => {
+                      const displaySubtotal =
+                        order.total_amount > 0 && it.subtotal > order.total_amount && (!order.items || order.items.length === 1)
+                          ? order.total_amount
+                          : it.subtotal || it.price * it.qty || 0;
+
+                      return (
+                        <div key={i} className="py-2.5 px-3.5 flex justify-between items-center text-xs hover:bg-slate-50 transition-colors">
+                          <span className="font-medium text-slate-800">
+                            {it.item_name} <span className="text-slate-400 font-mono text-[11px]">({it.qty} {it.unit || 'x'})</span>
+                          </span>
+                          <span className="font-bold text-slate-900 tabular-nums">
+                            {formatRupiah(displaySubtotal)}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}

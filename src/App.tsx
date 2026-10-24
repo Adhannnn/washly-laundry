@@ -353,23 +353,11 @@ export function App() {
     refreshAll();
   };
 
-  // Dedicated Public Tracking Page View (No login required)
+  // Dedicated Public Tracking Page View (No login required - strictly public)
   if (isTrackingView) {
     return (
       <OrderTrackingPage
         initialInvoiceNo={trackingInvoice}
-        isLoggedIn={!!currentUser}
-        onBackToLogin={() => {
-          setIsTrackingView(false);
-          if (typeof window !== 'undefined' && window.history?.replaceState) {
-            const url = new URL(window.location.href);
-            url.searchParams.delete('track');
-            url.searchParams.delete('nota');
-            url.searchParams.delete('page');
-            const cleanPath = url.pathname.startsWith('/track') || url.pathname.startsWith('/lacak') ? '/' : url.pathname;
-            window.history.replaceState({}, '', cleanPath);
-          }
-        }}
       />
     );
   }
