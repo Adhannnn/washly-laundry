@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   DollarSign,
   Scale,
@@ -13,6 +13,7 @@ import {
   Boxes,
   ChevronRight,
   TrendingUp,
+  Loader2,
 } from 'lucide-react';
 import {
   LaundryOrder,
@@ -32,7 +33,7 @@ interface OverviewTabProps {
   orders: LaundryOrder[];
   storeProfile: StoreProfile;
   onNavigateTab: (tab: string) => void;
-  onUpdateOrderStatus: (orderId: string, newStatus: OrderStatus) => void;
+  onUpdateOrderStatus: (orderId: string, newStatus: OrderStatus) => Promise<void> | void;
   onSelectOrder: (order: LaundryOrder) => void;
 }
 
@@ -44,6 +45,20 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   onUpdateOrderStatus,
   onSelectOrder,
 }) => {
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
+
+  const handleUpdateStatus = async (orderId: string, newStatus: OrderStatus) => {
+    if (updatingStatusId) return;
+    setUpdatingStatusId(orderId);
+    try {
+      await onUpdateOrderStatus(orderId, newStatus);
+    } catch (err: any) {
+      alert('Gagal memperbarui status pesanan: ' + (err?.message || 'Terjadi kesalahan'));
+    } finally {
+      setUpdatingStatusId(null);
+    }
+  };
+
   // Filter active and ready orders for pipeline
   const activeOrders = orders.filter(o =>
     ['received', 'washing', 'drying', 'ironing'].includes(o.status)
@@ -319,11 +334,20 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                       <span>Kirim WA</span>
                     </a>
                     <button
-                      onClick={() => onUpdateOrderStatus(order.id, 'completed')}
-                      className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold py-2 px-3 rounded-lg transition-colors"
+                      type="button"
+                      disabled={updatingStatusId !== null}
+                      onClick={() => handleUpdateStatus(order.id, 'completed')}
+                      className="bg-slate-100 hover:bg-slate-200 disabled:opacity-60 disabled:cursor-not-allowed text-slate-700 text-xs font-semibold py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1"
                       title="Tandai sudah diambil oleh pelanggan"
                     >
-                      Diambil
+                      {updatingStatusId === order.id ? (
+                        <>
+                          <Loader2 size={12} className="animate-spin" />
+                          <span>Menyimpan...</span>
+                        </>
+                      ) : (
+                        <span>Diambil</span>
+                      )}
                     </button>
                   </div>
                 </div>
@@ -415,11 +439,22 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
                     {nextStatus && (
                       <button
-                        onClick={() => onUpdateOrderStatus(order.id, nextStatus)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold shadow-xs active:scale-95 transition-all"
+                        type="button"
+                        disabled={updatingStatusId !== null}
+                        onClick={() => handleUpdateStatus(order.id, nextStatus)}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-700 disabled:bg-cyan-800/60 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs active:scale-95 transition-all"
                       >
-                        <span>{nextLabel}</span>
-                        <ArrowRight size={13} />
+                        {updatingStatusId === order.id ? (
+                          <>
+                            <Loader2 size={13} className="animate-spin" />
+                            <span>Memproses...</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>{nextLabel}</span>
+                            <ArrowRight size={13} />
+                          </>
+                        )}
                       </button>
                     )}
                   </div>

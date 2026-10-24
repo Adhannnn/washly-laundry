@@ -31,14 +31,14 @@ import { getNextOrderStatus } from '../../utils/orderWorkflow';
 interface OrderListTabProps {
   orders: LaundryOrder[];
   storeProfile: StoreProfile;
-  onUpdateStatus: (orderId: string, status: OrderStatus) => void;
+  onUpdateStatus: (orderId: string, status: OrderStatus) => Promise<void> | void;
   onUpdatePayment: (
     orderId: string,
     status: PaymentStatus,
     amount: number,
     method: PaymentMethod
-  ) => void;
-  onDeleteOrder: (orderId: string) => void;
+  ) => Promise<void> | void;
+  onDeleteOrder: (orderId: string) => Promise<void> | void;
   onSelectOrder: (order: LaundryOrder, mode?: 'receipt' | 'tag') => void;
 }
 
@@ -58,9 +58,26 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
   const [settleOrder, setSettleOrder] = useState<LaundryOrder | null>(null);
   const [settleMethod, setSettleMethod] = useState<PaymentMethod>('cash');
   const [settleAmount, setSettleAmount] = useState<number>(0);
+  const [isSettling, setIsSettling] = useState<boolean>(false);
+
+  // Status & action loading states to prevent double requests
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // WhatsApp resend state
   const [resendingId, setResendingId] = useState<string | null>(null);
+
+  const handleUpdateStatus = async (orderId: string, status: OrderStatus) => {
+    if (updatingStatusId) return;
+    setUpdatingStatusId(orderId);
+    try {
+      await onUpdateStatus(orderId, status);
+    } catch (err: any) {
+      alert('Gagal memperbarui status pesanan: ' + (err?.message || 'Terjadi kesalahan'));
+    } finally {
+      setUpdatingStatusId(null);
+    }
+  };
 
   const handleResendWA = async (orderId: string) => {
     setResendingId(orderId);
@@ -145,10 +162,31 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
     setSettleMethod('cash');
   };
 
-  const handleConfirmSettle = () => {
-    if (!settleOrder) return;
-    onUpdatePayment(settleOrder.id, 'paid', settleAmount, settleMethod);
-    setSettleOrder(null);
+  const handleConfirmSettle = async () => {
+    if (!settleOrder || isSettling) return;
+    setIsSettling(true);
+    try {
+      await onUpdatePayment(settleOrder.id, 'paid', settleAmount, settleMethod);
+      setSettleOrder(null);
+    } catch (err: any) {
+      alert('Gagal memperbarui pembayaran: ' + (err?.message || 'Terjadi kesalahan'));
+    } finally {
+      setIsSettling(false);
+    }
+  };
+
+  const handleDeleteOrder = async (order: LaundryOrder) => {
+    if (deletingId) return;
+    if (confirm(`Hapus pesanan ${order.invoiceNo}?`)) {
+      setDeletingId(order.id);
+      try {
+        await onDeleteOrder(order.id);
+      } catch (err: any) {
+        alert('Gagal menghapus pesanan: ' + (err?.message || 'Terjadi kesalahan'));
+      } finally {
+        setDeletingId(null);
+      }
+    }
   };
 
   return (
@@ -365,11 +403,22 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                     <td className="py-3 px-3.5 text-center">
                       {nextStatus ? (
                         <button
-                          onClick={() => onUpdateStatus(order.id, nextStatus)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors"
+                          type="button"
+                          disabled={updatingStatusId !== null}
+                          onClick={() => handleUpdateStatus(order.id, nextStatus)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-teal-700 hover:bg-teal-800 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors shadow-2xs"
                         >
-                          <span>{nextLabel}</span>
-                          <ArrowRight size={12} />
+                          {updatingStatusId === order.id ? (
+                            <>
+                              <Loader2 size={12} className="animate-spin" />
+                              <span>Memproses...</span>
+                            </>
+                          ) : (
+                            <>
+                              <span>{nextLabel}</span>
+                              <ArrowRight size={12} />
+                            </>
+                          )}
                         </button>
                       ) : (
                         <span className="text-[11px] text-slate-400">Selesai</span>
@@ -417,15 +466,17 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
 
                         {/* Delete button */}
                         <button
-                          onClick={() => {
-                            if (confirm(`Hapus pesanan ${order.invoiceNo}?`)) {
-                              onDeleteOrder(order.id);
-                            }
-                          }}
-                          className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                          type="button"
+                          disabled={deletingId === order.id}
+                          onClick={() => handleDeleteOrder(order)}
+                          className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                           title="Hapus pesanan"
                         >
-                          <Trash2 size={14} />
+                          {deletingId === order.id ? (
+                            <Loader2 size={14} className="animate-spin text-rose-600" />
+                          ) : (
+                            <Trash2 size={14} />
+                          )}
                         </button>
                       </div>
                     </td>
@@ -492,17 +543,26 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
             <div className="flex items-center gap-2 pt-2">
               <button
                 type="button"
+                disabled={isSettling}
                 onClick={() => setSettleOrder(null)}
-                className="flex-1 py-2 rounded-lg border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors"
+                className="flex-1 py-2 rounded-lg border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 Batal
               </button>
               <button
                 type="button"
+                disabled={isSettling}
                 onClick={handleConfirmSettle}
-                className="flex-1 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition-colors"
+                className="flex-1 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-xs transition-colors flex items-center justify-center gap-1.5"
               >
-                Tandai Lunas
+                {isSettling ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    <span>Menyimpan...</span>
+                  </>
+                ) : (
+                  <span>Tandai Lunas</span>
+                )}
               </button>
             </div>
           </div>
