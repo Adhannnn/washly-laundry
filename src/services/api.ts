@@ -209,6 +209,66 @@ class ApiService {
     }
   }
 
+  // PUBLIC TRACKING (No login required)
+  async trackOrder(invoiceNo: string): Promise<{ order: any; store: any } | null> {
+    const cleanInvoice = encodeURIComponent(invoiceNo.trim());
+    try {
+      const data = await this.request<{ order: any; store: any }>(`/api/track/${cleanInvoice}`);
+      if (data && data.order) {
+        return data;
+      }
+    } catch {
+      // Fallback to local storage
+    }
+
+    // Local fallback for offline/demo:
+    const local = storage.getOrders().find(
+      (o) => o.invoiceNo.toLowerCase() === invoiceNo.trim().toLowerCase()
+    );
+    if (local) {
+      const store = storage.getStoreProfile();
+      return {
+        order: {
+          id: local.id,
+          invoice_no: local.invoiceNo,
+          customer_name: local.customerName,
+          customer_phone_masked: local.customerPhone
+            ? (local.customerPhone.length > 7
+                ? local.customerPhone.slice(0, 4) + '****' + local.customerPhone.slice(-4)
+                : local.customerPhone)
+            : '',
+          service_name: local.serviceName,
+          weight_kg: local.weightKg,
+          production_status: local.status,
+          status: local.status,
+          payment_status: local.paymentStatus,
+          payment_method: local.paymentMethod,
+          total_amount: local.totalAmount,
+          amount_paid: local.amountPaid,
+          notes: local.notes || '',
+          rack_location: local.rackLocation || '',
+          created_at: local.createdAt,
+          estimated_completion_at: local.estimatedCompletionAt,
+          items: local.selectedServices?.map((s) => ({
+            item_name: s.name,
+            qty: s.quantity,
+            unit: 'paket',
+            price: s.price,
+            subtotal: s.amount,
+          })) || [],
+        },
+        store: {
+          store_name: store.storeName,
+          phone: store.phone,
+          address: store.address,
+          tagline: store.tagline,
+        },
+      };
+    }
+
+    return null;
+  }
+
   // INVENTORY
   async getInventory(): Promise<InventoryItem[]> {
     const data = await this.request<any[]>('/api/inventory');

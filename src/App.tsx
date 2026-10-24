@@ -15,6 +15,7 @@ import { FinancialReportsTab } from './components/Reports/FinancialReportsTab';
 import { SettingsTab } from './components/Settings/SettingsTab';
 import { LoginPage } from './components/Auth/LoginPage';
 import { OrderTrackingModal } from './components/Tracking/OrderTrackingModal';
+import { OrderTrackingPage } from './components/Tracking/OrderTrackingPage';
 
 import { storage } from './services/storage';
 import { api } from './services/api';
@@ -85,18 +86,44 @@ export function App() {
     address?: string;
   } | null>(null);
 
-  // Customer Order Tracking Modal State
-  const [isTrackingOpen, setIsTrackingOpen] = useState<boolean>(false);
-  const [trackingInvoice, setTrackingInvoice] = useState<string>('');
+  // Dedicated Customer Order Tracking Page State (purely public, no login required)
+  const [isTrackingView, setIsTrackingView] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      const pathname = window.location.pathname.toLowerCase();
+      const params = new URLSearchParams(window.location.search);
+      return (
+        pathname.startsWith('/track') ||
+        pathname.startsWith('/lacak') ||
+        params.has('track') ||
+        params.get('page') === 'track' ||
+        params.get('page') === 'lacak'
+      );
+    }
+    return false;
+  });
 
-  // Auto open tracking modal if ?track=INVOICE_NO is present in URL
+  const [trackingInvoice, setTrackingInvoice] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('track') || params.get('nota') || '';
+    }
+    return '';
+  });
+
+  // Customer Order Tracking Modal State (internal quick preview)
+  const [isTrackingOpen, setIsTrackingOpen] = useState<boolean>(false);
+
+  // Auto detect tracking URL parameters on mount
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
-      const trackId = params.get('track');
+      const trackId = params.get('track') || params.get('nota');
+      const pathname = window.location.pathname.toLowerCase();
       if (trackId) {
         setTrackingInvoice(trackId);
-        setIsTrackingOpen(true);
+        setIsTrackingView(true);
+      } else if (pathname.startsWith('/track') || pathname.startsWith('/lacak')) {
+        setIsTrackingView(true);
       }
     }
   }, []);
@@ -326,8 +353,34 @@ export function App() {
     refreshAll();
   };
 
+  // Dedicated Public Tracking Page View (No login required)
+  if (isTrackingView) {
+    return (
+      <OrderTrackingPage
+        initialInvoiceNo={trackingInvoice}
+        isLoggedIn={!!currentUser}
+        onBackToLogin={() => {
+          setIsTrackingView(false);
+          if (typeof window !== 'undefined' && window.history?.replaceState) {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('track');
+            url.searchParams.delete('nota');
+            url.searchParams.delete('page');
+            const cleanPath = url.pathname.startsWith('/track') || url.pathname.startsWith('/lacak') ? '/' : url.pathname;
+            window.history.replaceState({}, '', cleanPath);
+          }
+        }}
+      />
+    );
+  }
+
   if (!currentUser) {
-    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
+    return (
+      <LoginPage
+        onLoginSuccess={handleLoginSuccess}
+        onOpenTracking={() => setIsTrackingView(true)}
+      />
+    );
   }
 
   return (
@@ -339,7 +392,7 @@ export function App() {
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         onOpenQuickPOS={() => setActiveTab('laundry_pos')}
-        onOpenTracking={() => setIsTrackingOpen(true)}
+        onOpenTracking={() => setIsTrackingView(true)}
         isMobileMenuOpen={isMobileMenuOpen}
         setIsMobileMenuOpen={setIsMobileMenuOpen}
         isSidebarCollapsed={isSidebarCollapsed}

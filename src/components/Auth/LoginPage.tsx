@@ -8,6 +8,7 @@ import {
   KeyRound,
   AlertCircle,
   Loader2,
+  Search,
 } from 'lucide-react';
 import { UserSession } from '../../types';
 import { api } from '../../services/api';
@@ -15,9 +16,10 @@ import { storage } from '../../services/storage';
 
 interface LoginPageProps {
   onLoginSuccess: (session: UserSession) => void;
+  onOpenTracking?: () => void;
 }
 
-export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
+export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenTracking }) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -201,6 +203,23 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             </div>
           </div>
         </div>
+
+        {/* Customer Tracking Shortcut (No login required) */}
+        {onOpenTracking && (
+          <div className="mt-4 p-4 bg-white rounded-xl border border-slate-200 text-center shadow-xs space-y-2">
+            <p className="text-xs text-slate-500 font-medium">
+              Pelanggan ingin cek progres cucian?
+            </p>
+            <button
+              type="button"
+              onClick={onOpenTracking}
+              className="w-full py-2.5 px-3 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Search className="w-3.5 h-3.5 text-teal-700" />
+              <span>Lacak Status Cucian (Tanpa Login)</span>
+            </button>
+          </div>
+        )}
 
         {/* Footer */}
         <p className="text-[11px] text-slate-400 text-center mt-5">

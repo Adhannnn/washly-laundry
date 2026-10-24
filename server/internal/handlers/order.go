@@ -749,6 +749,118 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 	utils.RespondJSON(w, http.StatusOK, s)
 }
 
+// TrackOrder is a public endpoint allowing customers to look up their order status by invoice number without authentication
+func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
+	invoiceNo := strings.TrimSpace(chi.URLParam(r, "invoiceNo"))
+	if invoiceNo == "" {
+		utils.RespondError(w, http.StatusBadRequest, "Nomor nota wajib diisi.")
+		return
+	}
+
+	ctx := r.Context()
+	query := `
+		SELECT 
+			o.id, o.invoice_no, o.customer_name, o.customer_phone, 
+			COALESCE(o.customer_address, ''), o.cashier_name,
+			o.order_type, o.production_status, o.payment_status, o.subtotal, 
+			o.discount_amount, o.total_amount, o.amount_paid, o.change_amount,
+			COALESCE(o.notes, ''), COALESCE(o.rack_location, ''), o.wa_notification_sent,
+			o.created_at, o.estimated_completion_at, o.completed_at
+		FROM orders o
+		WHERE LOWER(o.invoice_no) = LOWER($1)
+		LIMIT 1
+	`
+
+	var o models.Order
+	var custPhone string
+	err := h.DB.Pool.QueryRow(ctx, query, invoiceNo).Scan(
+		&o.ID, &o.InvoiceNo, &o.CustomerName, &custPhone,
+		&o.CustomerAddress, &o.CashierName,
+		&o.OrderType, &o.ProductionStatus, &o.PaymentStatus, &o.Subtotal,
+		&o.DiscountAmount, &o.TotalAmount, &o.AmountPaid, &o.ChangeAmount,
+		&o.Notes, &o.RackLocation, &o.WANotificationSent,
+		&o.CreatedAt, &o.EstimatedCompletionAt, &o.CompletedAt,
+	)
+
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			utils.RespondError(w, http.StatusNotFound, "Pesanan dengan nomor nota tersebut tidak ditemukan.")
+			return
+		}
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal memuat status pesanan.")
+		return
+	}
+
+	// Fetch items for this order
+	itemRows, err := h.DB.Pool.Query(ctx, `
+		SELECT id, order_id, item_type, service_id, product_id, item_name, qty, unit, unit_cost_price, unit_price, subtotal, COALESCE(notes, '')
+		FROM order_items WHERE order_id = $1
+	`, o.ID)
+	if err == nil {
+		for itemRows.Next() {
+			var it models.OrderItem
+			var sID, pID *string
+			if err := itemRows.Scan(&it.ID, &it.OrderID, &it.ItemType, &sID, &pID, &it.ItemName, &it.Qty, &it.Unit, &it.UnitCostPrice, &it.UnitPrice, &it.Subtotal, &it.Notes); err == nil {
+				it.ServiceID = sID
+				it.ProductID = pID
+				o.Items = append(o.Items, it)
+
+				if it.ItemType == "product" {
+					o.RetailItems = append(o.RetailItems, it)
+					o.RetailTotal += it.Subtotal
+				} else if o.ServiceName == "" {
+					o.ServiceName = it.ItemName
+					o.ServiceType = it.ItemName
+					o.WeightKg = it.Qty
+					o.UnitPrice = it.UnitPrice
+					o.BaseAmount = it.Subtotal
+				}
+			}
+		}
+		itemRows.Close()
+	}
+
+	// Fetch store profile
+	var storeName, storePhone, storeAddress, tagline string
+	_ = h.DB.Pool.QueryRow(ctx, `SELECT store_name, COALESCE(phone, ''), COALESCE(address, ''), COALESCE(tagline, '') FROM store_profile LIMIT 1`).
+		Scan(&storeName, &storePhone, &storeAddress, &tagline)
+	if storeName == "" {
+		storeName = "Washly Laundry"
+	}
+
+	// Mask phone for customer privacy
+	maskedPhone := utils.MaskPhone(custPhone)
+
+	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{
+		"order": map[string]interface{}{
+			"id":                      o.ID,
+			"invoice_no":              o.InvoiceNo,
+			"customer_name":           o.CustomerName,
+			"customer_phone_masked":   maskedPhone,
+			"service_name":            o.ServiceName,
+			"weight_kg":               o.WeightKg,
+			"production_status":       o.ProductionStatus,
+			"status":                  o.ProductionStatus,
+			"payment_status":          o.PaymentStatus,
+			"payment_method":          "cash",
+			"total_amount":            o.TotalAmount,
+			"amount_paid":             o.AmountPaid,
+			"notes":                   o.Notes,
+			"rack_location":           o.RackLocation,
+			"created_at":              o.CreatedAt,
+			"estimated_completion_at": o.EstimatedCompletionAt,
+			"completed_at":            o.CompletedAt,
+			"items":                   o.Items,
+		},
+		"store": map[string]interface{}{
+			"store_name": storeName,
+			"phone":      storePhone,
+			"address":    storeAddress,
+			"tagline":    tagline,
+		},
+	})
+}
+
 func getFloat(val interface{}) (float64, bool) {
 	if val == nil {
 		return 0, false
