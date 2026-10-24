@@ -163,17 +163,22 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 
 	// 1. Link or Auto-Create Customer
 	var customerID string
-	err = tx.QueryRow(r.Context(), `SELECT id FROM customers WHERE phone = $1`, customerPhone).Scan(&customerID)
-	if err == pgx.ErrNoRows {
+	err = tx.QueryRow(r.Context(), `SELECT id FROM customers WHERE phone = $1 LIMIT 1`, customerPhone).Scan(&customerID)
+	if err == pgx.ErrNoRows || customerID == "" {
 		customerID = "cst_" + uuid.New().String()
 		_, err = tx.Exec(r.Context(), `
 			INSERT INTO customers (id, name, phone, address)
 			VALUES ($1, $2, $3, $4)
+			ON CONFLICT (phone) DO UPDATE SET name = EXCLUDED.name, address = EXCLUDED.address
 		`, customerID, customerName, customerPhone, customerAddress)
 		if err != nil {
-			utils.RespondError(w, http.StatusInternalServerError, "Gagal membuat profil pelanggan.")
-			return
+			_ = tx.QueryRow(r.Context(), `SELECT id FROM customers WHERE phone = $1 LIMIT 1`, customerPhone).Scan(&customerID)
 		}
+	}
+
+	var customerIDPtr *string
+	if customerID != "" {
+		customerIDPtr = &customerID
 	}
 
 	// 2. Determine Cashier Info
@@ -295,14 +300,15 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			$11, $12, $13, $14, $15, $16, NOW(), $17,
 			$18, $19, $20, $21, $22, $23
 		)
-	`, orderID, invoiceNo, customerID, customerName, customerPhone, customerAddress,
+	`, orderID, invoiceNo, customerIDPtr, customerName, customerPhone, customerAddress,
 		cashierID, cashierName, orderType, paymentStatus,
 		subtotal, discount, totalAmount, amountPaid, change,
 		notes, estCompletion,
 		paymentMethod, ironOption, soapOption, perfumeOption, dropOffType, isExpress,
 	)
 	if err != nil {
-		utils.RespondError(w, http.StatusInternalServerError, "Gagal membuat nota pesanan.")
+		log.Printf("❌ ERROR inserting order header %s: %v", orderID, err)
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal membuat nota pesanan: "+err.Error())
 		return
 	}
 
@@ -352,17 +358,21 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			}
 
 			itemID := "itm_" + uuid.New().String()
-			var sIDPtr *string
+			var validServiceID *string
 			if sID != "" {
-				sIDPtr = &sID
+				var dbServiceID string
+				if err := tx.QueryRow(r.Context(), `SELECT id FROM services WHERE id = $1 OR code = $1 LIMIT 1`, sID).Scan(&dbServiceID); err == nil && dbServiceID != "" {
+					validServiceID = &dbServiceID
+				}
 			}
 
 			_, err = tx.Exec(r.Context(), `
 				INSERT INTO order_items (id, order_id, item_type, service_id, item_name, qty, unit, unit_price, subtotal)
 				VALUES ($1, $2, 'service', $3, $4, $5, $6, $7, $8)
-			`, itemID, orderID, sIDPtr, sName, sQty, unit, sPrice, sAmount)
+			`, itemID, orderID, validServiceID, sName, sQty, unit, sPrice, sAmount)
 			if err != nil {
-				utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat rincian paket layanan cucian.")
+				log.Printf("❌ ERROR inserting order item in CreateOrder for order %s: %v", orderID, err)
+				utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat rincian paket layanan cucian: "+err.Error())
 				return
 			}
 		}
@@ -391,7 +401,8 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			VALUES ($1, $2, 'service', $3, $4, $5, $6, $7)
 		`, itemID, orderID, serviceName, itemQty, unit, unitPrice, itemSubtotal)
 		if err != nil {
-			utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat rincian layanan cucian.")
+			log.Printf("❌ ERROR inserting single service item for order %s: %v", orderID, err)
+			utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat rincian layanan cucian: "+err.Error())
 			return
 		}
 	}
@@ -427,30 +438,39 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 
 		if qty > 0 {
 			rItemID := "itm_" + uuid.New().String()
+			var validProdID *string
+			if prodID != "" {
+				var dbProdID string
+				if err := tx.QueryRow(r.Context(), `SELECT id FROM products WHERE id = $1 OR sku = $1 OR barcode = $1 LIMIT 1`, prodID).Scan(&dbProdID); err == nil && dbProdID != "" {
+					validProdID = &dbProdID
+				}
+			}
+
 			_, err = tx.Exec(r.Context(), `
 				INSERT INTO order_items (id, order_id, item_type, product_id, item_name, qty, unit, unit_price, subtotal)
 				VALUES ($1, $2, 'product', $3, $4, $5, 'pcs', $6, $7)
-			`, rItemID, orderID, prodID, prodName, qty, price, itemSubtotal)
+			`, rItemID, orderID, validProdID, prodName, qty, price, itemSubtotal)
 			if err != nil {
-				utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat item retail pesanan.")
+				log.Printf("❌ ERROR inserting retail item in CreateOrder for order %s: %v", orderID, err)
+				utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat item retail pesanan: "+err.Error())
 				return
 			}
 
-			// Deduct inventory stock & record mutation
-			if prodID != "" {
+			// Deduct inventory stock & record mutation if product exists in database
+			if validProdID != nil {
 				var remaining float64
 				err = tx.QueryRow(r.Context(), `
 					UPDATE products 
 					SET current_stock = GREATEST(0, current_stock - $1), updated_at = NOW() 
 					WHERE id = $2 
 					RETURNING current_stock
-				`, qty, prodID).Scan(&remaining)
+				`, qty, *validProdID).Scan(&remaining)
 
 				if err == nil {
 					_, _ = tx.Exec(r.Context(), `
 						INSERT INTO stock_mutations (id, product_id, mutation_type, qty_change, remaining_stock, reference_id, notes, created_by_user_id)
 						VALUES ($1, $2, 'sale', $3, $4, $5, 'Penjualan kasir retail', $6)
-					`, uuid.New().String(), prodID, -qty, remaining, invoiceNo, cashierID)
+					`, uuid.New().String(), *validProdID, -qty, remaining, invoiceNo, cashierID)
 				}
 			}
 		}
