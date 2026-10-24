@@ -269,7 +269,7 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	if soapOption == "" {
 		soapOption, _ = body["soapOption"].(string)
 		if soapOption == "" {
-			soapOption = "shop_soap"
+			soapOption = "bring_own"
 		}
 	}
 	perfumeOption, _ := body["perfume_option"].(string)
@@ -476,8 +476,20 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 6. Deduct raw detergent if shop soap is used
-	if soapOption == "shop_soap" && weightKg > 0 {
+	// 6. Deduct raw detergent only if explicitly requested as bulk shop soap and not already bought via retail items
+	hasRetailSoap := false
+	for _, itRaw := range retailItemsRaw {
+		if itMap, ok := itRaw.(map[string]interface{}); ok {
+			name, _ := itMap["name"].(string)
+			nameLower := strings.ToLower(name)
+			if strings.Contains(nameLower, "sabun") || strings.Contains(nameLower, "deterjen") || strings.Contains(nameLower, "soap") {
+				hasRetailSoap = true
+				break
+			}
+		}
+	}
+
+	if soapOption == "shop_soap" && !hasRetailSoap && weightKg > 0 {
 		var soapID, soapName string
 		var currentStock float64
 		err = tx.QueryRow(r.Context(), `

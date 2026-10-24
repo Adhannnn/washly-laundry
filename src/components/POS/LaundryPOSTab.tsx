@@ -17,6 +17,10 @@ import {
   X,
   Receipt,
   Loader2,
+  Search,
+  Trash2,
+  Sparkles,
+  Package,
 } from 'lucide-react';
 import {
   PricingConfig,
@@ -95,8 +99,10 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   const [notes, setNotes] = useState('');
   const [discount] = useState<number>(0);
 
-  // Retail items added to laundry order
+  // Retail items added to laundry order (Sabun sachet, Minuman, Snack dsb)
   const [retailItems, setRetailItems] = useState<OrderItemRetail[]>([]);
+  const [retailCategory, setRetailCategory] = useState<'all' | 'soap' | 'beverage' | 'snack' | 'other'>('all');
+  const [retailSearchQuery, setRetailSearchQuery] = useState<string>('');
 
   // Payment status & method
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('paid');
@@ -476,6 +482,19 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     const combinedServiceName = selectedServices.map((s) => `${s.quantity}x ${s.name}`).join(' + ');
     const primaryServiceType = selectedServices[0]?.id || 'wash_dry';
 
+    // Deteksi apakah pelanggan membeli sabun cuci / deterjen dari retail
+    const hasSoapFromRetail = retailItems.some((r) => {
+      const inv = inventory.find((i) => i.id === r.itemId);
+      const name = r.name.toLowerCase();
+      return (
+        inv?.category === 'soap' ||
+        name.includes('sabun') ||
+        name.includes('deterjen')
+      );
+    });
+    // Default tidak ada sabun (bawa sendiri), kecuali jika beli sabun dari retail
+    const determinedSoapOption: 'shop_soap' | 'bring_own' = hasSoapFromRetail ? 'shop_soap' : 'bring_own';
+
     setIsSubmitting(true);
     try {
       await onSubmitOrder({
@@ -500,7 +519,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
         expressFee: 0,
         dropOffType: 'customer_drop',
         dropOffFee: 0,
-        soapOption: 'shop_soap',
+        soapOption: determinedSoapOption,
         soapFee: 0,
         perfumeOption: 'standard',
         perfumeFee: 0,
@@ -528,6 +547,73 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   };
 
   const filteredServices = serviceOptions.filter((s) => s.category === serviceCategory);
+
+  // Available Retail Products (sellingPrice > 0)
+  const retailProducts = inventory.filter((item) => item.sellingPrice > 0);
+
+  const isSoapItem = (item: InventoryItem) => {
+    const name = item.name.toLowerCase();
+    return (
+      item.category === 'soap' ||
+      name.includes('sabun') ||
+      name.includes('deterjen') ||
+      name.includes('detergent') ||
+      name.includes('pewangi') ||
+      name.includes('softener') ||
+      name.includes('parfum')
+    );
+  };
+
+  const isBeverageItem = (item: InventoryItem) => {
+    const name = item.name.toLowerCase();
+    return (
+      item.category === 'beverage' ||
+      name.includes('minum') ||
+      name.includes('aqua') ||
+      name.includes('minerale') ||
+      name.includes('teh') ||
+      name.includes('kopi') ||
+      name.includes('cola') ||
+      name.includes('jus')
+    );
+  };
+
+  const isSnackItem = (item: InventoryItem) => {
+    const name = item.name.toLowerCase();
+    return (
+      item.category === 'snack' ||
+      item.category === 'food' ||
+      name.includes('snack') ||
+      name.includes('keripik') ||
+      name.includes('makan') ||
+      name.includes('roti') ||
+      name.includes('biskuit')
+    );
+  };
+
+  const filteredRetailProducts = retailProducts.filter((item) => {
+    // Category Filter
+    if (retailCategory === 'soap' && !isSoapItem(item)) return false;
+    if (retailCategory === 'beverage' && !isBeverageItem(item)) return false;
+    if (retailCategory === 'snack' && !isSnackItem(item)) return false;
+    if (retailCategory === 'other' && (isSoapItem(item) || isBeverageItem(item) || isSnackItem(item))) return false;
+
+    // Search Query Filter
+    if (retailSearchQuery.trim()) {
+      const q = retailSearchQuery.toLowerCase().trim();
+      const matchName = item.name.toLowerCase().includes(q);
+      const matchSku = item.sku?.toLowerCase().includes(q);
+      return matchName || matchSku;
+    }
+    return true;
+  });
+
+  const soapCount = retailProducts.filter(isSoapItem).length;
+  const beverageCount = retailProducts.filter(isBeverageItem).length;
+  const snackCount = retailProducts.filter(isSnackItem).length;
+  const otherCount = retailProducts.filter(
+    (i) => !isSoapItem(i) && !isBeverageItem(i) && !isSnackItem(i)
+  ).length;
 
   return (
     <div className="space-y-4 pb-24 lg:pb-8">
@@ -1062,81 +1148,344 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
             </div>
           )}
 
-          {/* STEP 4: Tambah Produk Retail / Minuman & Catatan Khusus */}
-          <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-cyan-100 text-cyan-800 flex items-center justify-center font-bold text-xs">
+          {/* STEP 4: Produk Retail, Sabun & Minuman (1 Nota Transaksi) */}
+          <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs space-y-4">
+            {/* Header Section */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-cyan-100 text-cyan-800 flex items-center justify-center font-bold text-sm">
                   4
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">Tambah Retail / Minuman</h2>
-                  <p className="text-[11px] text-slate-500">Minuman dingin, sabun sachet & snack pelengkap</p>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                      Produk Retail, Sabun & Minuman
+                    </h2>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                      1 Nota
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Pilih sabun sachet/botol, minuman, atau snack untuk digabung langsung dalam 1 nota transaksi
+                  </p>
                 </div>
+              </div>
+
+              {retailItems.length > 0 && (
+                <div className="flex items-center gap-2 self-start sm:self-auto">
+                  <span className="text-xs font-bold text-cyan-800 bg-cyan-50 px-2.5 py-1 rounded-lg border border-cyan-200">
+                    {retailItems.reduce((sum, r) => sum + r.quantity, 0)} item ({formatRupiah(retailTotal)})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setRetailItems([])}
+                    className="text-xs font-semibold text-rose-600 hover:text-rose-700 hover:underline px-2 py-1 rounded-md cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Soap Reminder Notice Banner */}
+            <div className="p-3 bg-amber-50/90 rounded-xl border border-amber-200/80 flex items-start gap-2.5 text-xs text-amber-900">
+              <Sparkles size={16} className="text-amber-600 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <span className="font-bold block">Pilihan Sabun Laundry di Katalog Retail:</span>
+                <span className="text-amber-800 leading-relaxed block">
+                  Tarif cuci mesin default <strong>belum termasuk sabun toko</strong> (bawa sendiri). Jika pelanggan ingin sabun toko, silakan pilih produk sabun sachet atau botol di tab <strong>Sabun & Deterjen</strong> di bawah agar otomatis masuk ke nota transaksi ini.
+                </span>
               </div>
             </div>
 
-            {/* Quick Retail Item Buttons */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {inventory
-                .filter((i) => i.sellingPrice > 0 && i.stockQuantity > 0)
-                .slice(0, 4)
-                .map((item) => (
+            {/* Controls: Category Filter Tabs & Search Bar */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+              {/* Category Pills */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
+                <button
+                  type="button"
+                  onClick={() => setRetailCategory('all')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 border ${
+                    retailCategory === 'all'
+                      ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  <span>Semua</span>
+                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                    retailCategory === 'all' ? 'bg-slate-700 text-white' : 'bg-white text-slate-600'
+                  }`}>
+                    {retailProducts.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setRetailCategory('soap')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 border ${
+                    retailCategory === 'soap'
+                      ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
+                      : 'bg-cyan-50/80 hover:bg-cyan-100/70 text-cyan-800 border-cyan-200'
+                  }`}
+                >
+                  <span>🧼 Sabun & Deterjen</span>
+                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                    retailCategory === 'soap' ? 'bg-cyan-800 text-white' : 'bg-white text-cyan-700'
+                  }`}>
+                    {soapCount}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setRetailCategory('beverage')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 border ${
+                    retailCategory === 'beverage'
+                      ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  <span>🥤 Minuman</span>
+                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                    retailCategory === 'beverage' ? 'bg-cyan-800 text-white' : 'bg-white text-slate-600'
+                  }`}>
+                    {beverageCount}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setRetailCategory('snack')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 border ${
+                    retailCategory === 'snack'
+                      ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  <span>🍿 Snack</span>
+                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                    retailCategory === 'snack' ? 'bg-cyan-800 text-white' : 'bg-white text-slate-600'
+                  }`}>
+                    {snackCount}
+                  </span>
+                </button>
+
+                {otherCount > 0 && (
                   <button
-                    key={item.id}
                     type="button"
-                    onClick={() => handleAddRetailItem(item)}
-                    className="p-2.5 rounded-xl border border-slate-200 hover:border-cyan-600 hover:bg-cyan-50/40 text-left transition-all cursor-pointer group active:scale-95"
+                    onClick={() => setRetailCategory('other')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 border ${
+                      retailCategory === 'other'
+                        ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                    }`}
                   >
-                    <div className="text-xs font-bold text-slate-800 truncate group-hover:text-cyan-800">
-                      {item.name}
-                    </div>
-                    <div className="flex items-center justify-between mt-1">
-                      <span className="text-[11px] font-bold text-cyan-800">
-                        {formatRupiah(item.sellingPrice)}
-                      </span>
-                      <span className="w-5 h-5 rounded-md bg-slate-100 group-hover:bg-cyan-600 group-hover:text-white flex items-center justify-center text-slate-600 font-bold text-xs">
-                        +
-                      </span>
-                    </div>
+                    <span>📦 Lainnya</span>
+                    <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                      retailCategory === 'other' ? 'bg-cyan-800 text-white' : 'bg-white text-slate-600'
+                    }`}>
+                      {otherCount}
+                    </span>
                   </button>
-                ))}
+                )}
+              </div>
+
+              {/* Search Bar */}
+              <div className="relative min-w-[180px] sm:w-56">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="Cari barang retail..."
+                  value={retailSearchQuery}
+                  onChange={(e) => setRetailSearchQuery(e.target.value)}
+                  className="w-full pl-8 pr-7 py-1.5 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 bg-slate-50 focus:bg-white"
+                />
+                {retailSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setRetailSearchQuery('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
             </div>
 
-            {/* Retail items list in current order */}
-            {retailItems.length > 0 && (
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                  Barang Retail Terpilih:
-                </span>
-                {retailItems.map((item) => (
-                  <div
-                    key={item.itemId}
-                    className="flex items-center justify-between bg-white px-3 py-2 rounded-lg border border-slate-200 shadow-2xs"
-                  >
-                    <span className="font-semibold text-slate-800">{item.name}</span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateRetailQty(item.itemId, -1)}
-                        className="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold flex items-center justify-center cursor-pointer"
-                      >
-                        -
-                      </button>
-                      <span className="font-bold w-5 text-center">{item.quantity}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateRetailQty(item.itemId, 1)}
-                        className="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold flex items-center justify-center cursor-pointer"
-                      >
-                        +
-                      </button>
-                      <span className="font-black text-slate-900 ml-2 tabular-nums">
-                        {formatRupiah(item.totalPrice)}
-                      </span>
+            {/* Retail Items Grid */}
+            {filteredRetailProducts.length === 0 ? (
+              <div className="p-6 text-center rounded-xl bg-slate-50 border border-dashed border-slate-200 text-xs text-slate-500">
+                <Package size={24} className="mx-auto text-slate-400 mb-1.5" />
+                <p className="font-semibold text-slate-700">Tidak ada produk retail yang ditemukan</p>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Coba ubah kata kunci pencarian atau ganti kategori.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 max-h-72 overflow-y-auto pr-1">
+                {filteredRetailProducts.map((item) => {
+                  const cartItem = retailItems.find((r) => r.itemId === item.id);
+                  const selectedQty = cartItem ? cartItem.quantity : 0;
+                  const isOutOfStock = item.stockQuantity <= 0;
+                  const isLowStock = !isOutOfStock && item.stockQuantity <= item.minStockAlert;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={`p-3 rounded-xl border-2 transition-all flex flex-col justify-between select-none ${
+                        isOutOfStock
+                          ? 'border-slate-200 bg-slate-50/70 opacity-60'
+                          : selectedQty > 0
+                          ? 'border-cyan-600 bg-cyan-50/50 shadow-2xs ring-1 ring-cyan-600/30'
+                          : 'border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/50 shadow-2xs'
+                      }`}
+                    >
+                      <div>
+                        {/* Top: Category Tag & Selected Badge */}
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <span className="text-[9px] font-extrabold uppercase tracking-wider text-slate-400 truncate">
+                            {isSoapItem(item)
+                              ? '🧼 Sabun'
+                              : isBeverageItem(item)
+                              ? '🥤 Minuman'
+                              : isSnackItem(item)
+                              ? '🍿 Snack'
+                              : '📦 Retail'}
+                          </span>
+                          {selectedQty > 0 && (
+                            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-cyan-700 text-white shrink-0">
+                              {selectedQty}x
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Name */}
+                        <div className="text-xs font-bold text-slate-900 line-clamp-2 leading-tight">
+                          {item.name}
+                        </div>
+
+                        {/* Stock status */}
+                        <div className="text-[10px] font-medium mt-1">
+                          {isOutOfStock ? (
+                            <span className="text-rose-600 font-bold">Stok Habis</span>
+                          ) : isLowStock ? (
+                            <span className="text-amber-700 font-semibold">Sisa {item.stockQuantity} {item.unit}</span>
+                          ) : (
+                            <span className="text-slate-500">Stok: {item.stockQuantity} {item.unit}</span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Bottom Price & Add/Counter Actions */}
+                      <div className="flex items-center justify-between pt-2.5 mt-2 border-t border-slate-100">
+                        <span className="text-xs font-black text-cyan-800 tabular-nums">
+                          {formatRupiah(item.sellingPrice)}
+                        </span>
+
+                        {isOutOfStock ? (
+                          <span className="text-[10px] text-slate-400 font-bold">Habis</span>
+                        ) : selectedQty > 0 ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleUpdateRetailQty(item.id, -1);
+                              }}
+                              className="w-5 h-5 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs flex items-center justify-center cursor-pointer"
+                              title="Kurangi"
+                            >
+                              -
+                            </button>
+                            <span className="text-xs font-black w-4 text-center tabular-nums">
+                              {selectedQty}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleAddRetailItem(item);
+                              }}
+                              className="w-5 h-5 rounded bg-cyan-700 hover:bg-cyan-800 text-white font-bold text-xs flex items-center justify-center cursor-pointer shadow-xs"
+                              title="Tambah"
+                            >
+                              +
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleAddRetailItem(item)}
+                            className="px-2 py-1 rounded-lg bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200/80 font-bold text-[11px] flex items-center gap-1 transition-all cursor-pointer active:scale-95"
+                          >
+                            <Plus size={12} strokeWidth={3} />
+                            <span>Tambah</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Selected Retail Items Summary Box */}
+            {retailItems.length > 0 && (
+              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between text-xs font-bold">
+                  <div className="flex items-center gap-1.5 text-slate-800">
+                    <ShoppingBag size={14} className="text-cyan-700" />
+                    <span>Rincian Retail dalam Nota ({retailItems.length} barang):</span>
                   </div>
-                ))}
+                  <span className="text-cyan-800 font-black tabular-nums">
+                    Total: {formatRupiah(retailTotal)}
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  {retailItems.map((item) => (
+                    <div
+                      key={item.itemId}
+                      className="flex items-center justify-between bg-white px-3 py-2 rounded-lg border border-slate-200 shadow-2xs text-xs"
+                    >
+                      <div className="min-w-0 pr-2">
+                        <span className="font-semibold text-slate-800 truncate block">{item.name}</span>
+                        <span className="text-[10px] text-slate-500">
+                          {formatRupiah(item.unitPrice)} / item
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateRetailQty(item.itemId, -1)}
+                          className="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold flex items-center justify-center cursor-pointer"
+                        >
+                          -
+                        </button>
+                        <span className="font-bold w-5 text-center tabular-nums">{item.quantity}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateRetailQty(item.itemId, 1)}
+                          className="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold flex items-center justify-center cursor-pointer"
+                        >
+                          +
+                        </button>
+                        <span className="font-black text-slate-900 w-20 text-right tabular-nums">
+                          {formatRupiah(item.totalPrice)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateRetailQty(item.itemId, -item.quantity)}
+                          className="w-6 h-6 text-slate-400 hover:text-rose-600 rounded flex items-center justify-center transition-colors cursor-pointer ml-1"
+                          title="Hapus"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -1217,9 +1566,21 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
               )}
 
               {retailTotal > 0 && (
-                <div className="flex justify-between items-center text-teal-900">
-                  <span>Retail ({retailItems.length} barang)</span>
-                  <span className="font-bold tabular-nums">+{formatRupiah(retailTotal)}</span>
+                <div className="pt-2 border-t border-slate-100 space-y-1">
+                  <div className="flex justify-between items-center text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                    <span>Retail ({retailItems.length} item)</span>
+                    <span className="text-cyan-800 font-black tabular-nums">+{formatRupiah(retailTotal)}</span>
+                  </div>
+                  {retailItems.map((r) => (
+                    <div key={r.itemId} className="flex justify-between items-center text-xs">
+                      <span className="text-slate-700 truncate pr-2">
+                        {r.quantity}x {r.name}
+                      </span>
+                      <span className="font-semibold text-slate-900 tabular-nums">
+                        {formatRupiah(r.totalPrice)}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -1488,9 +1849,21 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
               )}
 
               {retailTotal > 0 && (
-                <div className="flex justify-between items-center text-teal-900">
-                  <span>Retail ({retailItems.length} item)</span>
-                  <span className="font-bold tabular-nums">+{formatRupiah(retailTotal)}</span>
+                <div className="pt-2 border-t border-slate-100 space-y-1">
+                  <div className="flex justify-between items-center text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                    <span>Retail ({retailItems.length} item)</span>
+                    <span className="text-cyan-800 font-black tabular-nums">+{formatRupiah(retailTotal)}</span>
+                  </div>
+                  {retailItems.map((r) => (
+                    <div key={r.itemId} className="flex justify-between items-center text-xs">
+                      <span className="text-slate-700 truncate pr-2">
+                        {r.quantity}x {r.name}
+                      </span>
+                      <span className="font-semibold text-slate-900 tabular-nums">
+                        {formatRupiah(r.totalPrice)}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>

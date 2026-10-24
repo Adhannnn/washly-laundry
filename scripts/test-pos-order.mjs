@@ -181,6 +181,23 @@ async function runTest() {
     await page.locator('text="Cuci (Cuci Basah)"').first().click();
     console.log('✅ Clicked Cuci (Cuci Basah) service card.');
 
+    // Test Retail Section: click tab "Sabun & Deterjen" and add soap product
+    console.log('🧼 Testing Retail Section in Laundry POS...');
+    const soapTab = page.locator('button:has-text("Sabun & Deterjen")').first();
+    if (await soapTab.isVisible()) {
+      await soapTab.click();
+      console.log('✅ Clicked "Sabun & Deterjen" retail category tab.');
+      await page.waitForTimeout(500);
+    }
+
+    // Add a retail product (e.g. Sabun Sachet or first retail button)
+    const retailAddBtn = page.locator('button:has-text("Tambah")').first();
+    if (await retailAddBtn.isVisible()) {
+      await retailAddBtn.click();
+      console.log('✅ Added retail soap item to laundry order!');
+      await page.waitForTimeout(500);
+    }
+
     // Click "Uang Pas" button for quick payment fill
     const uangPasBtn = page.locator('button:has-text("Uang Pas")').first();
     if (await uangPasBtn.isVisible()) {
@@ -188,9 +205,15 @@ async function runTest() {
       console.log('💵 Clicked Uang Pas button.');
     }
 
-    // Capture screenshot of filled POS
+    // Capture screenshot of filled POS with both laundry service and retail items
     await page.screenshot({ path: 'scripts/playwright-pos-filled.png' });
     console.log('📸 Saved filled screen to scripts/playwright-pos-filled.png');
+
+    // Scroll to and capture Retail Section specifically
+    const retailSection = page.locator('text=Produk Retail, Sabun & Minuman').first();
+    await retailSection.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: 'scripts/playwright-retail-section.png' });
+    console.log('📸 Saved retail section screen to scripts/playwright-retail-section.png');
 
     // Click SIMPAN & BUAT NOTA
     console.log('💳 Clicking SIMPAN & BUAT NOTA button...');
