@@ -74,8 +74,9 @@ func (s *WhatsAppService) FormatChatID(phone string) string {
 
 // GetSessionStatus checks the current status of the WhatsApp session in WAHA
 func (s *WhatsAppService) GetSessionStatus(ctx context.Context) (*WhatsAppStatusResponse, error) {
-	url := fmt.Sprintf("%s/api/sessions/%s", s.BaseURL, s.Session)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	// 1. First query /api/sessions?all=true to retrieve all session states safely
+	listURL := fmt.Sprintf("%s/api/sessions?all=true", s.BaseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, listURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -92,8 +93,57 @@ func (s *WhatsAppService) GetSessionStatus(ctx context.Context) (*WhatsAppStatus
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode == http.StatusNotFound {
-		// Session might not be initialized yet in WAHA - auto initialize!
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	// Try unmarshaling list of sessions
+	var sessions []struct {
+		Name   string `json:"name"`
+		Status string `json:"status"` // WORKING, SCAN_QR_CODE, STARTING, STOPPED, FAILED
+		Me     *struct {
+			ID   string `json:"id"`
+			Push string `json:"pushName"`
+		} `json:"me"`
+	}
+
+	found := false
+	var targetSession struct {
+		Name   string `json:"name"`
+		Status string `json:"status"`
+		Me     *struct {
+			ID   string `json:"id"`
+			Push string `json:"pushName"`
+		} `json:"me"`
+	}
+
+	if err := json.Unmarshal(body, &sessions); err == nil && len(sessions) > 0 {
+		for _, sess := range sessions {
+			if sess.Name == s.Session {
+				targetSession = sess
+				found = true
+				break
+			}
+		}
+	} else {
+		// Fallback: try parsing single session object
+		var single struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+			Me     *struct {
+				ID   string `json:"id"`
+				Push string `json:"pushName"`
+			} `json:"me"`
+		}
+		if err := json.Unmarshal(body, &single); err == nil && single.Name != "" {
+			targetSession = single
+			found = true
+		}
+	}
+
+	if !found {
+		// Session does not exist yet in WAHA - auto initialize!
 		_ = s.EnsureSession(ctx)
 		return &WhatsAppStatusResponse{
 			Connected:   false,
@@ -103,38 +153,42 @@ func (s *WhatsAppService) GetSessionStatus(ctx context.Context) (*WhatsAppStatus
 		}, nil
 	}
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	var sessionData struct {
-		Name   string `json:"name"`
-		Status string `json:"status"` // WORKING, SCAN_QR_CODE, STARTING, STOPPED, FAILED
-		Me     struct {
-			ID   string `json:"id"`
-			Push string `json:"pushName"`
-		} `json:"me"`
-	}
-
-	if err := json.Unmarshal(body, &sessionData); err != nil {
-		return nil, fmt.Errorf("failed to parse WAHA session status: %w", err)
-	}
-
 	phone := ""
-	if sessionData.Me.ID != "" {
-		phone = strings.Split(sessionData.Me.ID, "@")[0]
+	if targetSession.Me != nil && targetSession.Me.ID != "" {
+		phone = strings.Split(targetSession.Me.ID, "@")[0]
 		phone = strings.Split(phone, ":")[0]
 	}
 
-	connected := sessionData.Status == "WORKING"
+	// If session status is STOPPED, trigger start in background
+	if targetSession.Status == "STOPPED" {
+		go func() {
+			_ = s.StartSession(context.Background())
+		}()
+	}
+
+	connected := targetSession.Status == "WORKING"
 
 	return &WhatsAppStatusResponse{
 		Connected:   connected,
-		Status:      sessionData.Status,
+		Status:      targetSession.Status,
 		Phone:       phone,
 		SessionName: s.Session,
 	}, nil
+}
+
+// StartSession boots an existing stopped session
+func (s *WhatsAppService) StartSession(ctx context.Context) error {
+	url := fmt.Sprintf("%s/api/sessions/%s/start", s.BaseURL, s.Session)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return nil
 }
 
 // EnsureSession makes sure the session is created and started in WAHA
@@ -158,11 +212,7 @@ func (s *WhatsAppService) EnsureSession(ctx context.Context) error {
 
 	// If session already exists but is stopped, call start
 	if resp.StatusCode >= 400 {
-		startURL := fmt.Sprintf("%s/api/sessions/%s/start", s.BaseURL, s.Session)
-		startReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, startURL, nil)
-		if startResp, startErr := s.httpClient.Do(startReq); startErr == nil {
-			defer startResp.Body.Close()
-		}
+		_ = s.StartSession(ctx)
 	}
 	return nil
 }
@@ -183,15 +233,28 @@ func (s *WhatsAppService) parseQRResponse(resp *http.Response) (string, error) {
 
 	// Try JSON format
 	var jsonResp struct {
-		QR    string `json:"qr"`
-		Image string `json:"image"`
+		Data     string `json:"data"`
+		Mimetype string `json:"mimetype"`
+		QR       string `json:"qr"`
+		Value    string `json:"value"`
+		Image    string `json:"image"`
 	}
 	if err := json.Unmarshal(body, &jsonResp); err == nil {
+		if jsonResp.Data != "" {
+			mime := jsonResp.Mimetype
+			if mime == "" {
+				mime = "image/png"
+			}
+			return fmt.Sprintf("data:%s;base64,%s", mime, jsonResp.Data), nil
+		}
 		if jsonResp.Image != "" {
 			return jsonResp.Image, nil
 		}
 		if jsonResp.QR != "" {
 			return jsonResp.QR, nil
+		}
+		if jsonResp.Value != "" {
+			return jsonResp.Value, nil
 		}
 	}
 
@@ -200,40 +263,55 @@ func (s *WhatsAppService) parseQRResponse(resp *http.Response) (string, error) {
 
 // GetQRCode fetches the QR code for pairing WhatsApp
 func (s *WhatsAppService) GetQRCode(ctx context.Context) (string, error) {
-	url := fmt.Sprintf("%s/api/sessions/%s/auth/qr", s.BaseURL, s.Session)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Accept", "image/png, application/json")
-
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("gagal menghubungi WAHA: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusOK {
-		return s.parseQRResponse(resp)
-	}
-
-	// If not ready or 404, ensure session and retry once
+	// 1. Ensure session is started in WAHA
 	_ = s.EnsureSession(ctx)
-	time.Sleep(1 * time.Second)
 
-	retryReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	retryReq.Header.Set("Accept", "image/png, application/json")
-	retryResp, retryErr := s.httpClient.Do(retryReq)
-	if retryErr == nil && retryResp.StatusCode == http.StatusOK {
-		defer retryResp.Body.Close()
-		return s.parseQRResponse(retryResp)
-	}
-	if retryResp != nil {
-		defer retryResp.Body.Close()
+	// Try both WAHA endpoint formats:
+	// 1. /api/{session}/auth/qr (Standard WAHA endpoint)
+	// 2. /api/sessions/{session}/auth/qr (Legacy / alternative)
+	endpoints := []string{
+		fmt.Sprintf("%s/api/%s/auth/qr?format=image", s.BaseURL, s.Session),
+		fmt.Sprintf("%s/api/%s/auth/qr", s.BaseURL, s.Session),
+		fmt.Sprintf("%s/api/sessions/%s/auth/qr", s.BaseURL, s.Session),
 	}
 
-	body, _ := io.ReadAll(resp.Body)
-	return "", fmt.Errorf("WAHA QR belum siap (%d): %s", resp.StatusCode, string(body))
+	var lastErr error
+	for _, url := range endpoints {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		req.Header.Set("Accept", "image/png, application/json")
+
+		resp, err := s.httpClient.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+
+		if resp.StatusCode == http.StatusOK {
+			defer resp.Body.Close()
+			return s.parseQRResponse(resp)
+		}
+		resp.Body.Close()
+	}
+
+	// If not ready on first try, wait 1.5s for Baileys socket to initialize and retry once
+	time.Sleep(1500 * time.Millisecond)
+	retryURL := fmt.Sprintf("%s/api/%s/auth/qr", s.BaseURL, s.Session)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, retryURL, nil)
+	req.Header.Set("Accept", "image/png, application/json")
+	if resp, err := s.httpClient.Do(req); err == nil {
+		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusOK {
+			return s.parseQRResponse(resp)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		return "", fmt.Errorf("WAHA QR belum siap (HTTP %d): %s", resp.StatusCode, string(body))
+	}
+
+	return "", fmt.Errorf("gagal memuat QR dari WhatsApp Gateway: %v", lastErr)
 }
 
 // RestartSession restarts or boots up the WAHA session

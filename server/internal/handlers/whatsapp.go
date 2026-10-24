@@ -46,7 +46,7 @@ func (h *WhatsAppHandler) GetQR(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	qrCode, err := h.WA.GetQRCode(ctx)
 	if err != nil {
-		utils.RespondError(w, http.StatusBadGateway, "Gagal mengambil QR code dari WhatsApp Gateway: "+err.Error())
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal mengambil QR code dari WhatsApp Gateway: "+err.Error())
 		return
 	}
 
