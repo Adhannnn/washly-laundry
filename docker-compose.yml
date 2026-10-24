@@ -40,6 +40,7 @@ services:
       - ENV=production
       - WAHA_URL=http://waha:3000
       - WAHA_SESSION=default
+      - WAHA_API_KEY=${WAHA_API_KEY:-washly_waha_prod_secret_key_2026}
     networks:
       - washly-net
     depends_on:
@@ -60,6 +61,7 @@ services:
       - WAHA_DASHBOARD_ENABLED=True
       - WAHA_DASHBOARD_USERNAME=admin
       - WAHA_DASHBOARD_PASSWORD=${WAHA_DASHBOARD_PASSWORD:-washlysecure2026}
+      - WAHA_API_KEY=${WAHA_API_KEY:-washly_waha_prod_secret_key_2026}
     ports:
       - "3000:3000"
     volumes:

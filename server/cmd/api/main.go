@@ -47,7 +47,7 @@ func main() {
 	}
 
 	// Initialize Services
-	waService := services.NewWhatsAppService(cfg.WAHAURL, cfg.WAHASession)
+	waService := services.NewWhatsAppService(cfg.WAHAURL, cfg.WAHASession, cfg.WAHAAPIKey)
 
 	// Initialize Handlers
 	authHandler := handlers.NewAuthHandler(db, cfg.JWTSecret)
