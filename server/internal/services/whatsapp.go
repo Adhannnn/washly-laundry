@@ -49,11 +49,10 @@ func NewWhatsAppService(baseURL, session, apiKey string) *WhatsAppService {
 	}
 }
 
-// decorateRequest adds authentication headers (X-Api-Key and Basic Auth)
+// decorateRequest adds authentication headers (X-Api-Key) if configured
 func (s *WhatsAppService) decorateRequest(req *http.Request) {
 	if s.APIKey != "" {
 		req.Header.Set("X-Api-Key", s.APIKey)
-		req.SetBasicAuth("admin", s.APIKey)
 	}
 }
 

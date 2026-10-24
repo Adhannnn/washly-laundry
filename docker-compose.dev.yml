@@ -58,10 +58,10 @@ services:
       - WHATSAPP_START_SESSION=default
       - WHATSAPP_RESTART_ALL_SESSIONS=True
       - WAHA_PRINT_QR=False
+      - WAHA_NO_API_KEY=True
       - WAHA_DASHBOARD_ENABLED=True
       - WAHA_DASHBOARD_USERNAME=admin
       - WAHA_DASHBOARD_PASSWORD=${WAHA_DEV_DASHBOARD_PASSWORD:-washlydev2026}
-      - WAHA_API_KEY=${WAHA_DEV_API_KEY:-washlydev2026}
     ports:
       - "3001:3000"
     volumes:
