@@ -103,9 +103,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <span className="font-bold text-sm text-slate-900 leading-tight">
                     {storeProfile.storeName || 'Washly Laundry'}
                   </span>
-                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600 leading-none">
-                    POS
-                  </span>
                 </div>
                 <p className="text-[11px] text-slate-400 mt-0.5 truncate max-w-xs leading-none">
                   {storeProfile.tagline || 'Sistem Kasir & Operasional Laundry'}
