@@ -544,148 +544,40 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               </div>
             </div>
 
-            {/* OPSI & ADD-ONS */}
-            <div className="pt-4 border-t border-slate-200">
-              <h4 className="font-bold text-slate-900 text-sm mb-3">
-                Tarif Opsi Tambahan & Add-ons
-              </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Biaya Sabun Toko (Per Kg)
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                    <input
-                      type="number"
-                      value={pricing.shop_soap_fee_per_kg}
-                      onChange={(e) =>
-                        setPricing({ ...pricing, shop_soap_fee_per_kg: parseFloat(e.target.value) || 0 })
-                      }
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900"
-                    />
-                    <span className="text-[10px] text-slate-400 mt-1 block">
-                      Jika pelanggan pakai sabun toko (0 jika gratis)
-                    </span>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Biaya Antar-Jemput (Drop-off Flat)
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                    <input
-                      type="number"
-                      value={pricing.pickup_delivery_fee}
-                      onChange={(e) =>
-                        setPricing({ ...pricing, pickup_delivery_fee: parseFloat(e.target.value) || 0 })
-                      }
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900"
-                    />
-                    <span className="text-[10px] text-slate-400 mt-1 block">
-                      Tarif kurir jemput/antar per nota
-                    </span>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Surcharge Kilat / Express (Per Kg)
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                    <input
-                      type="number"
-                      value={pricing.express_surcharge_per_kg}
-                      onChange={(e) =>
-                        setPricing({ ...pricing, express_surcharge_per_kg: parseFloat(e.target.value) || 0 })
-                      }
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900"
-                    />
-                    <span className="text-[10px] text-slate-400 mt-1 block">
-                      Tambahan prioritas selesai 6-8 jam
-                    </span>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Minimal Berat Timbangan (Kg)
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="number"
-                      step="0.5"
-                      value={pricing.min_weight_kg}
-                      onChange={(e) =>
-                        setPricing({ ...pricing, min_weight_kg: parseFloat(e.target.value) || 0 })
-                      }
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900"
-                    />
-                    <span className="text-[10px] text-slate-400 mt-1 block">
-                      Contoh: cucian di bawah 2 kg tetap dihitung 2 kg
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
             {/* SATUAN / BEDCOVER */}
             <div className="pt-4 border-t border-slate-200">
-              <h4 className="font-bold text-slate-900 text-sm mb-3">
-                Tarif Satuan (Bedcover / Selimut)
-              </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="mb-3">
+                <h4 className="font-extrabold text-slate-900 text-sm">
+                  Tarif Satuan (Bedcover)
+                </h4>
+                <p className="text-xs text-slate-500">
+                  Tarif cuci & perlakuan satuan khusus bedcover
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Bedcover Single / Anak
+                    Bedcover
                   </label>
                   <div className="relative">
                     <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
                     <input
                       type="number"
-                      value={pricing.bedcover_small}
-                      onChange={(e) =>
-                        setPricing({ ...pricing, bedcover_small: parseFloat(e.target.value) || 0 })
-                      }
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900"
+                      value={pricing.bedcover ?? pricing.bedcover_large ?? 25000}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value) || 0;
+                        setPricing({
+                          ...pricing,
+                          bedcover: val,
+                          bedcover_small: val,
+                          bedcover_large: val,
+                        });
+                      }}
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20"
                     />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Bedcover King / Queen Besar
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                    <input
-                      type="number"
-                      value={pricing.bedcover_large}
-                      onChange={(e) =>
-                        setPricing({ ...pricing, bedcover_large: parseFloat(e.target.value) || 0 })
-                      }
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Selimut Tebal
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                    <input
-                      type="number"
-                      value={pricing.blanket}
-                      onChange={(e) =>
-                        setPricing({ ...pricing, blanket: parseFloat(e.target.value) || 0 })
-                      }
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900"
-                    />
+                    <span className="text-[10px] text-slate-400 mt-1 block">
+                      per potong (cuci higienis & kemas tas/plastik)
+                    </span>
                   </div>
                 </div>
               </div>

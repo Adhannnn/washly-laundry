@@ -59,6 +59,7 @@ export interface PricingConfig {
   iron_only_per_kg: number;   // Setrika / Gosok Saja
   
   // Per piece rates
+  bedcover?: number;
   bedcover_small: number;
   bedcover_large: number;
   blanket: number;
