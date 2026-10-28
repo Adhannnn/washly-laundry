@@ -3,7 +3,7 @@ name: Jarwo AI Code Reviewer
 on:
   pull_request:
     types: [opened, synchronize]
-    branches: [ main ]
+    branches: [ main, develop ]
 
 permissions:
   contents: read
