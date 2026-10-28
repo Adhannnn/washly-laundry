@@ -113,7 +113,7 @@ class StorageService {
       }
       const parsed = JSON.parse(data);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
+        return parsed.filter((s: LaundryService) => !s.deleted_at);
       }
       this.saveServices(defaultServices);
       return defaultServices;
@@ -138,6 +138,19 @@ class StorageService {
   }
 
   deleteService(id: string): void {
+    try {
+      const data = localStorage.getItem(KEYS.SERVICES);
+      if (data) {
+        const list: LaundryService[] = JSON.parse(data);
+        const target = list.find((s) => s.id === id);
+        if (target) {
+          target.deleted_at = new Date().toISOString();
+          target.is_active = false;
+        }
+        localStorage.setItem(KEYS.SERVICES, JSON.stringify(list));
+        return;
+      }
+    } catch {}
     const services = this.getServices();
     this.saveServices(services.filter((s) => s.id !== id));
   }

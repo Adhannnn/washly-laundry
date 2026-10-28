@@ -15,6 +15,7 @@ export interface LaundryService {
   is_active: boolean;
   sort_order?: number;
   badge?: string;
+  deleted_at?: string | null;
 }
 
 // Dynamic ServiceType (string ID of the service, e.g. 'srv_cuci_komplit' or custom ID)
