@@ -359,21 +359,26 @@ class ApiService {
   async getServices(): Promise<LaundryService[]> {
     const data = await this.request<any[]>('/api/services');
     if (data && Array.isArray(data)) {
-      const mapped: LaundryService[] = data.map((s) => ({
-        id: s.id,
-        code: s.code || `SRV_${s.id}`,
-        name: s.name,
-        category: s.category || 'kiloan',
-        unit: s.unit || 'kg',
-        base_price: parseFloat(s.base_price) || 0,
-        est_duration_hours: parseInt(s.est_duration_hours, 10) || 48,
-        requires_ironing: Boolean(s.requires_ironing),
-        pricing_model: s.pricing_model || 'per_unit',
-        description: s.description || '',
-        is_active: s.is_active !== false,
-        sort_order: parseInt(s.sort_order, 10) || 0,
-        badge: s.badge || undefined,
-      }));
+      const mapped: LaundryService[] = data.map((s) => {
+        const estMin = parseInt(s.est_duration_minutes, 10) || (parseInt(s.est_duration_hours, 10) ? parseInt(s.est_duration_hours, 10) * 60 : 1440);
+        const estHr = parseInt(s.est_duration_hours, 10) || Math.round(estMin / 60);
+        return {
+          id: s.id,
+          code: s.code || `SRV_${s.id}`,
+          name: s.name,
+          category: s.category || 'kiloan',
+          unit: s.unit || 'kg',
+          base_price: parseFloat(s.base_price) || 0,
+          est_duration_minutes: estMin,
+          est_duration_hours: estHr,
+          requires_ironing: Boolean(s.requires_ironing),
+          pricing_model: s.pricing_model || 'per_unit',
+          description: s.description || '',
+          is_active: s.is_active !== false,
+          sort_order: parseInt(s.sort_order, 10) || 0,
+          badge: s.badge || undefined,
+        };
+      });
       // Keep local storage in sync as offline backup
       storage.saveServices(mapped);
       return mapped;
@@ -382,15 +387,34 @@ class ApiService {
   }
 
   async createService(payload: Partial<LaundryService>): Promise<LaundryService> {
+    const autoCode =
+      payload.code ||
+      (payload.name
+        ? payload.name
+            .trim()
+            .toUpperCase()
+            .replace(/[^A-Z0-9\s]/g, '')
+            .split(/\s+/)
+            .filter(Boolean)
+            .join('_')
+            .slice(0, 30)
+        : `SRV_${Date.now().toString(36).toUpperCase()}`);
+
+    const durationMinutes =
+      payload.est_duration_minutes ||
+      (payload.est_duration_hours ? payload.est_duration_hours * 60 : 1440);
+    const durationHours = Math.round(durationMinutes / 60);
+
     const data = await this.request<any>('/api/services', {
       method: 'POST',
       body: JSON.stringify({
-        code: payload.code || `SRV_${Date.now().toString(36).toUpperCase()}`,
+        code: autoCode,
         name: payload.name,
         category: payload.category || 'kiloan',
         unit: payload.unit || 'kg',
         base_price: payload.base_price || 0,
-        est_duration_hours: payload.est_duration_hours || 48,
+        est_duration_minutes: durationMinutes,
+        est_duration_hours: durationHours,
         requires_ironing: Boolean(payload.requires_ironing),
         pricing_model: payload.pricing_model || 'per_unit',
         description: payload.description || '',
@@ -400,12 +424,13 @@ class ApiService {
 
     const newService: LaundryService = {
       id: data?.id || `srv_${Date.now()}`,
-      code: payload.code || `SRV_${Date.now().toString(36).toUpperCase()}`,
+      code: data?.code || autoCode,
       name: payload.name || 'Layanan Baru',
       category: payload.category || 'kiloan',
       unit: payload.unit || 'kg',
       base_price: payload.base_price || 0,
-      est_duration_hours: payload.est_duration_hours || 48,
+      est_duration_minutes: durationMinutes,
+      est_duration_hours: durationHours,
       requires_ironing: Boolean(payload.requires_ironing),
       pricing_model: payload.pricing_model || 'per_unit',
       description: payload.description || '',
@@ -418,16 +443,21 @@ class ApiService {
   }
 
   async updateService(id: string, payload: Partial<LaundryService>): Promise<void> {
+    const updates = { ...payload };
+    if (updates.est_duration_minutes && !updates.est_duration_hours) {
+      updates.est_duration_hours = Math.round(updates.est_duration_minutes / 60);
+    }
+
     await this.request(`/api/services/${id}`, {
       method: 'PUT',
-      body: JSON.stringify(payload),
+      body: JSON.stringify(updates),
     });
 
     // Update in local cache
     const existing = storage.getServices();
     const target = existing.find((s) => s.id === id);
     if (target) {
-      storage.saveService({ ...target, ...payload });
+      storage.saveService({ ...target, ...updates });
     }
   }
 

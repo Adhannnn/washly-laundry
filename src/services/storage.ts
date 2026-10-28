@@ -113,7 +113,17 @@ class StorageService {
       }
       const parsed = JSON.parse(data);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
+        return parsed
+          .filter((s: LaundryService) => !s.deleted_at)
+          .map((s: LaundryService) => ({
+            ...s,
+            est_duration_minutes:
+              s.est_duration_minutes ||
+              (s.est_duration_hours ? s.est_duration_hours * 60 : 1440),
+            est_duration_hours:
+              s.est_duration_hours ||
+              Math.round((s.est_duration_minutes || 1440) / 60),
+          }));
       }
       this.saveServices(defaultServices);
       return defaultServices;
@@ -127,24 +137,47 @@ class StorageService {
   }
 
   saveService(service: LaundryService): void {
-    const services = this.getServices();
-    const idx = services.findIndex((s) => s.id === service.id);
-    if (idx >= 0) {
-      services[idx] = { ...services[idx], ...service };
-    } else {
-      services.push(service);
+    try {
+      const data = localStorage.getItem(KEYS.SERVICES);
+      let list: LaundryService[] = [];
+      if (data) {
+        list = JSON.parse(data);
+      }
+      const idx = list.findIndex((s) => s.id === service.id);
+      if (idx >= 0) {
+        list[idx] = { ...list[idx], ...service };
+      } else {
+        list.push(service);
+      }
+      this.saveServices(list);
+    } catch {
+      const services = this.getServices();
+      const idx = services.findIndex((s) => s.id === service.id);
+      if (idx >= 0) {
+        services[idx] = { ...services[idx], ...service };
+      } else {
+        services.push(service);
+      }
+      this.saveServices(services);
     }
-    this.saveServices(services);
   }
 
   deleteService(id: string): void {
+    try {
+      const data = localStorage.getItem(KEYS.SERVICES);
+      if (data) {
+        const list: LaundryService[] = JSON.parse(data);
+        const target = list.find((s) => s.id === id);
+        if (target) {
+          target.deleted_at = new Date().toISOString();
+          target.is_active = false;
+        }
+        localStorage.setItem(KEYS.SERVICES, JSON.stringify(list));
+        return;
+      }
+    } catch {}
     const services = this.getServices();
-    // Soft delete / disable service
-    const idx = services.findIndex((s) => s.id === id);
-    if (idx >= 0) {
-      services[idx].is_active = false;
-      this.saveServices(services);
-    }
+    this.saveServices(services.filter((s) => s.id !== id));
   }
 
   // INVENTORY

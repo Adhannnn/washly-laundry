@@ -41,9 +41,12 @@ async function run() {
     process.exit(0);
   }
 
-  // Limit diff to ~25,000 characters to keep well within token limits and fast response
-  if (diff.length > 25000) {
-    diff = diff.slice(0, 25000) + '\n\n[... Diff dipotong karena terlalu panjang ...]';
+  // Limit diff to ~100,000 characters to ensure full coverage while staying well within Gemini limits
+  if (diff.length > 100000) {
+    const lastNewline = diff.lastIndexOf('\n', 100000);
+    diff =
+      diff.slice(0, lastNewline > 0 ? lastNewline : 100000) +
+      '\n\n[... Catatan: Diff dipotong oleh reviewer runner karena melampaui batas payload 100k karakter. Jangan anggap potongan akhir ini sebagai file corrupt atau incomplete diff ...]\n';
   }
 
   const prompt = `Anda adalah "Jarwo AI", Senior Staff Software Engineer & Security Auditor untuk proyek Washly Laundry (Tech stack: React 19, TypeScript, Tailwind CSS, Vite, Go 1.24 Chi Router, PostgreSQL).
@@ -58,6 +61,10 @@ Evaluasi seluruh kode dan tentukan TINGKAT KEPARAHAN TERTINGGI (HIGHEST SEVERITY
 - MEDIUM: Masalah performa, memory leak kecil, infinite re-render potensial, atau edge case input kosong yang belum ditangani.
 - LOW: Saran clean code, styling minor, konsistensi penamaan variabel, typo komentar.
 - NONE: Kode bersih, rapi, aman, dan tidak ditemukan bug sama sekali.
+
+PENTING:
+- Jika bagian akhir diff terpotong dengan tanda runner note, itu adalah batas payload review runner dan BUKAN EOF truncation atau incomplete code pada repo. Jangan laporkan pemotongan diff runner sebagai bug!
+- Periksa logika bisnis, keamanan, dan kebenaran tipe data dengan teliti.
 
 PENTING BANGET:
 Wajib cantumkan tag ini di baris PALING PERTAMA dari teks review Anda:

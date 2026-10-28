@@ -8,13 +8,15 @@ export interface LaundryService {
   category: string; // e.g. 'kiloan', 'satuan', 'sepatu', 'karpet', dll
   unit: string;     // e.g. 'kg', 'pcs', 'meter', 'pasang', 'mesin'
   base_price: number;
-  est_duration_hours: number;
+  est_duration_minutes: number; // Primary unit: durasi estimasi selesai dalam Menit
+  est_duration_hours?: number;  // Optional legacy backward compatibility
   requires_ironing?: boolean;
   pricing_model?: 'per_unit' | 'per_mesin' | 'per_kg' | 'per_pcs';
   description?: string;
   is_active: boolean;
   sort_order?: number;
   badge?: string;
+  deleted_at?: string | null;
 }
 
 // Dynamic ServiceType (string ID of the service, e.g. 'srv_cuci_komplit' or custom ID)

@@ -369,6 +369,7 @@ export function App() {
   };
 
   const handleDeleteService = async (id: string) => {
+    setServices((prev) => prev.filter((s) => s.id !== id));
     await api.deleteService(id);
     await refreshAll();
   };

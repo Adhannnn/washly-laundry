@@ -24,7 +24,6 @@ import {
 import {
   PricingConfig,
   StoreProfile,
-  ServiceType,
   InventoryItem,
   OrderItemRetail,
   LaundryOrder,
@@ -48,7 +47,7 @@ interface LaundryPOSTabProps {
 
 export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   services,
-  pricingConfig,
+  pricingConfig: _pricingConfig,
   storeProfile: _storeProfile,
   inventory,
   recentCustomers,
@@ -158,8 +157,15 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
         pricingModel: pModel,
         unitLabel,
         unit: s.unit,
-        defaultIron: !!s.requires_ironing,
-        estDurationHours: s.est_duration_hours || 24,
+        estDurationMinutes:
+          s.est_duration_minutes ||
+          (s.est_duration_hours ? s.est_duration_hours * 60 : 1440),
+        estDurationHours:
+          s.est_duration_hours ||
+          Math.round(
+            (s.est_duration_minutes ||
+              (s.est_duration_hours ? s.est_duration_hours * 60 : 1440)) / 60
+          ),
         badge: s.badge,
       };
     });
@@ -174,14 +180,15 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
   const totalSelectedCount = selectedServices.reduce((acc, s) => acc + s.quantity, 0);
 
-  const hasWashOrDryService = selectedServices.some(
-    (s) => s.category === 'kiloan' || s.pricingModel === 'per_mesin'
-  );
-
-  const hasIronService = selectedServices.some((s) => s.defaultIron);
-
-  const hasDropOffService = selectedServices.some((s) =>
-    s.name.toLowerCase().includes('drop off') || s.name.toLowerCase().includes('drop-off')
+  // Setrika / gosok terdeteksi otomatis dari layanan yang dipilih (setrika adalah bagian dari katalog layanan)
+  const hasIronService = selectedServices.some(
+    (s) =>
+      s.name.toLowerCase().includes('gosok') ||
+      s.name.toLowerCase().includes('setrika') ||
+      s.category.toLowerCase().includes('gosok') ||
+      s.category.toLowerCase().includes('setrika') ||
+      s.description.toLowerCase().includes('gosok') ||
+      s.description.toLowerCase().includes('setrika')
   );
 
   const hasPieceService = selectedServices.some(
@@ -371,12 +378,12 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     }
 
     const now = new Date();
-    // Estimasi jam penyelesaian: ambil durasi terpanjang dari paket yang dipilih (default 24 jam)
-    const maxEstHours = selectedServices.reduce(
-      (max, s) => Math.max(max, s.estDurationHours || 24),
-      24
+    // Estimasi penyelesaian: ambil durasi terpanjang dalam menit dari paket yang dipilih (default 1440 menit = 24 jam)
+    const maxEstMinutes = selectedServices.reduce(
+      (max, s) => Math.max(max, s.estDurationMinutes || 1440),
+      1440
     );
-    const estimatedCompletionAt = new Date(now.getTime() + maxEstHours * 3600000).toISOString();
+    const estimatedCompletionAt = new Date(now.getTime() + maxEstMinutes * 60000).toISOString();
 
     const orderWeight = weightKg;
     const combinedServiceName = selectedServices.map((s) => `${s.quantity}x ${s.name}`).join(' + ');
@@ -386,7 +393,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
       (s) =>
         s.name.toLowerCase().includes('express') ||
         s.name.toLowerCase().includes('kilat') ||
-        (s.estDurationHours && s.estDurationHours <= 24 && s.defaultIron)
+        (s.estDurationMinutes && s.estDurationMinutes <= 720)
     );
 
     // Deteksi apakah pelanggan membeli sabun cuci / deterjen dari retail
