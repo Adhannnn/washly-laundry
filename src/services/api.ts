@@ -13,6 +13,7 @@ import {
   PaymentMethod,
   UserSession,
   WhatsAppStatus,
+  LaundryService,
 } from '../types';
 import { storage } from './storage';
 
@@ -352,6 +353,89 @@ class ApiService {
       }));
     }
     return storage.getStockMovements();
+  }
+
+  // 100% CONFIGURABLE LAUNDRY SERVICES
+  async getServices(): Promise<LaundryService[]> {
+    const data = await this.request<any[]>('/api/services');
+    if (data && Array.isArray(data)) {
+      const mapped: LaundryService[] = data.map((s) => ({
+        id: s.id,
+        code: s.code || `SRV_${s.id}`,
+        name: s.name,
+        category: s.category || 'kiloan',
+        unit: s.unit || 'kg',
+        base_price: parseFloat(s.base_price) || 0,
+        est_duration_hours: parseInt(s.est_duration_hours, 10) || 48,
+        requires_ironing: Boolean(s.requires_ironing),
+        pricing_model: s.pricing_model || 'per_unit',
+        description: s.description || '',
+        is_active: s.is_active !== false,
+        sort_order: parseInt(s.sort_order, 10) || 0,
+        badge: s.badge || undefined,
+      }));
+      // Keep local storage in sync as offline backup
+      storage.saveServices(mapped);
+      return mapped;
+    }
+    return storage.getServices();
+  }
+
+  async createService(payload: Partial<LaundryService>): Promise<LaundryService> {
+    const data = await this.request<any>('/api/services', {
+      method: 'POST',
+      body: JSON.stringify({
+        code: payload.code || `SRV_${Date.now().toString(36).toUpperCase()}`,
+        name: payload.name,
+        category: payload.category || 'kiloan',
+        unit: payload.unit || 'kg',
+        base_price: payload.base_price || 0,
+        est_duration_hours: payload.est_duration_hours || 48,
+        requires_ironing: Boolean(payload.requires_ironing),
+        pricing_model: payload.pricing_model || 'per_unit',
+        description: payload.description || '',
+        sort_order: payload.sort_order || 0,
+      }),
+    });
+
+    const newService: LaundryService = {
+      id: data?.id || `srv_${Date.now()}`,
+      code: payload.code || `SRV_${Date.now().toString(36).toUpperCase()}`,
+      name: payload.name || 'Layanan Baru',
+      category: payload.category || 'kiloan',
+      unit: payload.unit || 'kg',
+      base_price: payload.base_price || 0,
+      est_duration_hours: payload.est_duration_hours || 48,
+      requires_ironing: Boolean(payload.requires_ironing),
+      pricing_model: payload.pricing_model || 'per_unit',
+      description: payload.description || '',
+      is_active: true,
+      sort_order: payload.sort_order || 0,
+    };
+
+    storage.saveService(newService);
+    return newService;
+  }
+
+  async updateService(id: string, payload: Partial<LaundryService>): Promise<void> {
+    await this.request(`/api/services/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+
+    // Update in local cache
+    const existing = storage.getServices();
+    const target = existing.find((s) => s.id === id);
+    if (target) {
+      storage.saveService({ ...target, ...payload });
+    }
+  }
+
+  async deleteService(id: string): Promise<void> {
+    await this.request(`/api/services/${id}`, {
+      method: 'DELETE',
+    });
+    storage.deleteService(id);
   }
 
   // PRICING CONFIG

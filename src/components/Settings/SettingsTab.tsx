@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Sliders,
   Store,
@@ -24,13 +24,24 @@ import {
   CheckCircle2,
   AlertTriangle,
   X,
+  Plus,
+  Edit2,
+  Clock,
+  Search,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
-import { PricingConfig, StoreProfile, UserSession, WhatsAppStatus } from '../../types';
+import { LaundryService, PricingConfig, StoreProfile, UserSession, WhatsAppStatus } from '../../types';
 import { api } from '../../services/api';
+import { formatRupiah } from '../../utils/formatters';
 
 interface SettingsTabProps {
   pricingConfig: PricingConfig;
   storeProfile: StoreProfile;
+  services?: LaundryService[];
+  onSaveService?: (service: LaundryService) => Promise<void>;
+  onDeleteService?: (id: string) => Promise<void>;
+  onToggleServiceActive?: (id: string, active: boolean) => Promise<void>;
   onSavePricing: (config: PricingConfig) => void;
   onSaveStoreProfile: (profile: StoreProfile) => void;
   onExportBackup: () => void;
@@ -42,6 +53,10 @@ interface SettingsTabProps {
 export const SettingsTab: React.FC<SettingsTabProps> = ({
   pricingConfig,
   storeProfile,
+  services = [],
+  onSaveService,
+  onDeleteService,
+  onToggleServiceActive,
   onSavePricing,
   onSaveStoreProfile,
   onExportBackup,
@@ -50,6 +65,161 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   currentUser,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'pricing' | 'profile' | 'whatsapp' | 'backup' | 'account'>('pricing');
+
+  // Service Catalog State (100% Configurable)
+  const [serviceCategoryFilter, setServiceCategoryFilter] = useState<string>('all');
+  const [serviceSearchQuery, setServiceSearchQuery] = useState<string>('');
+  const [isServiceModalOpen, setIsServiceModalOpen] = useState<boolean>(false);
+  const [editingService, setEditingService] = useState<LaundryService | null>(null);
+  const [serviceSaving, setServiceSaving] = useState<boolean>(false);
+  const [serviceToast, setServiceToast] = useState<string | null>(null);
+  const [showLegacyPricing, setShowLegacyPricing] = useState<boolean>(false);
+
+  // Initial Service Form Data
+  const defaultServiceFormData = {
+    name: '',
+    code: '',
+    category: 'kiloan',
+    unit: 'kg',
+    pricing_model: 'per_kg' as 'per_unit' | 'per_mesin' | 'per_kg' | 'per_pcs',
+    base_price: 10000,
+    est_duration_hours: 24,
+    requires_ironing: false,
+    description: '',
+    badge: '',
+    is_active: true,
+  };
+
+  const [serviceForm, setServiceForm] = useState(defaultServiceFormData);
+
+  // Dynamic Categories from Services
+  const serviceCategories = useMemo(() => {
+    const cats = Array.from(new Set(services.map((s) => s.category))).filter(Boolean);
+    return cats.length > 0 ? cats : ['kiloan', 'satuan'];
+  }, [services]);
+
+  // Filtered Services List
+  const filteredServices = useMemo(() => {
+    return services.filter((s) => {
+      if (serviceCategoryFilter !== 'all' && s.category !== serviceCategoryFilter) {
+        return false;
+      }
+      if (serviceSearchQuery.trim()) {
+        const q = serviceSearchQuery.toLowerCase();
+        return (
+          s.name.toLowerCase().includes(q) ||
+          s.code.toLowerCase().includes(q) ||
+          s.category.toLowerCase().includes(q) ||
+          (s.description && s.description.toLowerCase().includes(q))
+        );
+      }
+      return true;
+    });
+  }, [services, serviceCategoryFilter, serviceSearchQuery]);
+
+  const handleOpenAddService = () => {
+    setEditingService(null);
+    setServiceForm(defaultServiceFormData);
+    setIsServiceModalOpen(true);
+  };
+
+  const handleOpenEditService = (service: LaundryService) => {
+    setEditingService(service);
+    setServiceForm({
+      name: service.name,
+      code: service.code,
+      category: service.category,
+      unit: service.unit,
+      pricing_model: service.pricing_model || (service.unit === 'kg' ? 'per_kg' : service.unit === 'mesin' ? 'per_mesin' : 'per_unit'),
+      base_price: service.base_price,
+      est_duration_hours: service.est_duration_hours || 24,
+      requires_ironing: !!service.requires_ironing,
+      description: service.description || '',
+      badge: service.badge || '',
+      is_active: service.is_active,
+    });
+    setIsServiceModalOpen(true);
+  };
+
+  const handleSaveServiceSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!serviceForm.name.trim()) {
+      alert('Nama layanan wajib diisi.');
+      return;
+    }
+
+    const priceNum = Number(serviceForm.base_price);
+    if (isNaN(priceNum) || priceNum < 0) {
+      alert('Tarif dasar harus berupa angka yang valid.');
+      return;
+    }
+
+    setServiceSaving(true);
+    try {
+      const codeVal = serviceForm.code.trim()
+        ? serviceForm.code.trim().toUpperCase()
+        : serviceForm.name
+            .split(' ')
+            .map((w) => w[0])
+            .join('')
+            .toUpperCase()
+            .slice(0, 6);
+
+      const idVal = editingService?.id || `srv_${codeVal.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${Date.now().toString().slice(-4)}`;
+
+      const payload: LaundryService = {
+        id: idVal,
+        code: codeVal,
+        name: serviceForm.name.trim(),
+        category: serviceForm.category.trim().toLowerCase() || 'kiloan',
+        unit: serviceForm.unit.trim().toLowerCase() || 'kg',
+        pricing_model: serviceForm.pricing_model,
+        base_price: priceNum,
+        est_duration_hours: Number(serviceForm.est_duration_hours) || 24,
+        requires_ironing: serviceForm.requires_ironing,
+        description: serviceForm.description.trim(),
+        badge: serviceForm.badge.trim() || undefined,
+        is_active: serviceForm.is_active,
+      };
+
+      if (onSaveService) {
+        await onSaveService(payload);
+      }
+      setServiceToast(`Layanan "${payload.name}" berhasil disimpan!`);
+      setTimeout(() => setServiceToast(null), 3000);
+      setIsServiceModalOpen(false);
+      setEditingService(null);
+    } catch (err: any) {
+      alert('Gagal menyimpan layanan: ' + (err?.message || 'Terjadi kesalahan'));
+    } finally {
+      setServiceSaving(false);
+    }
+  };
+
+  const handleDeleteServiceClick = async (service: LaundryService) => {
+    if (!confirm(`Hapus layanan "${service.name}" (${service.code})? Layanan ini tidak akan lagi muncul di kasir.`)) {
+      return;
+    }
+    try {
+      if (onDeleteService) {
+        await onDeleteService(service.id);
+      }
+      setServiceToast(`Layanan "${service.name}" berhasil dihapus.`);
+      setTimeout(() => setServiceToast(null), 3000);
+    } catch (err: any) {
+      alert('Gagal menghapus layanan: ' + (err?.message || 'Terjadi kesalahan'));
+    }
+  };
+
+  const handleToggleServiceClick = async (service: LaundryService) => {
+    try {
+      if (onToggleServiceActive) {
+        await onToggleServiceActive(service.id, !service.is_active);
+      }
+    } catch (err: any) {
+      alert('Gagal memperbarui status layanan: ' + (err?.message || 'Terjadi kesalahan'));
+    }
+  };
 
   // Pricing Form State
   const [pricing, setPricing] = useState<PricingConfig>(pricingConfig);
@@ -325,7 +495,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       {/* Settings Navigation Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 overflow-x-auto pb-1">
         {[
-          { id: 'pricing', label: '💵 Tarif Layanan (Configurable)', icon: DollarSign },
+          { id: 'pricing', label: '🧺 Layanan & Tarif (Configurable)', icon: Sliders },
           { id: 'profile', label: '🏪 Profil Outlet Washly', icon: Store },
           { id: 'whatsapp', label: '💬 Otomasi WhatsApp (WAHA)', icon: MessageSquare },
           { id: 'backup', label: '💾 Cadangan & Restore Data', icon: Download },
@@ -350,249 +520,701 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         })}
       </div>
 
-      {/* 1. CONFIGURABLE PRICING TAB */}
+      {/* 1. CONFIGURABLE SERVICES & PRICING TAB */}
       {activeSubTab === 'pricing' && (
-        <form onSubmit={handleSavePricingForm} className="space-y-6">
-          <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-2xs space-y-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-extrabold text-slate-900 text-base">
-                  Tarif Layanan Per Mesin (Flat Maks. 10 Kg)
+        <div className="space-y-6">
+          {/* Toast Notification */}
+          {serviceToast && (
+            <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 animate-in fade-in">
+              <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+              <span>{serviceToast}</span>
+            </div>
+          )}
+
+          {/* Catalog Header Card */}
+          <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-cyan-500" />
+                <h3 className="font-black text-slate-900 text-base sm:text-lg">
+                  Katalog Layanan & Tarif Laundry
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Hitungan per mesin: cucian berapapun (&le; 10 kg) tetap dikenakan tarif flat per mesin
-                </p>
-              </div>
-              {pricingSavedToast && (
-                <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold flex items-center gap-1 animate-in fade-in">
-                  <Check size={14} /> Tersimpan!
+                <span className="px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800 text-[10px] font-bold">
+                  {services.length} Layanan Terdaftar
                 </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-1 max-w-xl">
+                Tambah, ubah, nonaktifkan, atau hapus layanan secara mandiri. Semua perubahan akan langsung terhubung ke kasir POS dan nota pelanggan tanpa ada yang di-hardcode.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleOpenAddService}
+              className="bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2.5 px-4 rounded-xl text-xs sm:text-sm shadow-sm active:scale-95 transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+            >
+              <Plus size={16} strokeWidth={2.5} />
+              <span>Tambah Layanan Baru</span>
+            </button>
+          </div>
+
+          {/* Category Filter & Search Bar */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            {/* Category Filter Pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+              <button
+                type="button"
+                onClick={() => setServiceCategoryFilter('all')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all cursor-pointer flex items-center gap-1.5 ${
+                  serviceCategoryFilter === 'all'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'bg-white hover:bg-slate-100 text-slate-600 border border-slate-200'
+                }`}
+              >
+                <span>Semua</span>
+                <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
+                  serviceCategoryFilter === 'all' ? 'bg-slate-700 text-white' : 'bg-slate-100 text-slate-600'
+                }`}>
+                  {services.length}
+                </span>
+              </button>
+
+              {serviceCategories.map((cat) => {
+                const count = services.filter((s) => s.category === cat).length;
+                const isActive = serviceCategoryFilter === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setServiceCategoryFilter(cat)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all capitalize cursor-pointer flex items-center gap-1.5 ${
+                      isActive
+                        ? 'bg-cyan-700 text-white shadow-xs'
+                        : 'bg-white hover:bg-slate-100 text-slate-600 border border-slate-200'
+                    }`}
+                  >
+                    <span>{cat}</span>
+                    <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
+                      isActive ? 'bg-cyan-900 text-white' : 'bg-slate-100 text-slate-600'
+                    }`}>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Search Box */}
+            <div className="relative min-w-[220px]">
+              <Search size={14} className="absolute left-3 top-3 text-slate-400 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Cari layanan..."
+                value={serviceSearchQuery}
+                onChange={(e) => setServiceSearchQuery(e.target.value)}
+                className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600 transition-all"
+              />
+              {serviceSearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setServiceSearchQuery('')}
+                  className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 p-0.5"
+                >
+                  <X size={14} />
+                </button>
               )}
             </div>
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Cuci (Cuci Basah)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                  <input
-                    type="number"
-                    value={pricing.wash_wet_flat ?? 10000}
-                    onChange={(e) =>
-                      setPricing({ ...pricing, wash_wet_flat: parseFloat(e.target.value) || 0 })
-                    }
-                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20"
-                  />
-                  <span className="text-[10px] text-slate-400 mt-1 block">flat per mesin (&le; 10 kg)</span>
-                </div>
+          {/* Service Cards Grid */}
+          {filteredServices.length === 0 ? (
+            <div className="bg-white rounded-2xl p-12 border border-slate-200 text-center space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                <Sliders size={24} />
               </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Kering (Hanya Mengeringkan)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-slate-400 font-bold">Rp</span>
-                  <input
-                    type="number"
-                    value={pricing.dry_only_flat ?? 10000}
-                    onChange={(e) =>
-                      setPricing({ ...pricing, dry_only_flat: parseFloat(e.target.value) || 0 })
-                    }
-                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20"
-                  />
-                  <span className="text-[10px] text-slate-400 mt-1 block">flat per mesin (&le; 10 kg)</span>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Cuci + Kering
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                  <input
-                    type="number"
-                    value={pricing.wash_dry_flat ?? 20000}
-                    onChange={(e) =>
-                      setPricing({ ...pricing, wash_dry_flat: parseFloat(e.target.value) || 0 })
-                    }
-                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20"
-                  />
-                  <span className="text-[10px] text-slate-400 mt-1 block">flat per mesin (&le; 10 kg)</span>
-                </div>
-              </div>
-            </div>
-
-            {/* TARIF GOSOK / SETRIKA (MURNI PER KG) */}
-            <div className="pt-4 border-t border-slate-200">
-              <div className="mb-3">
-                <h4 className="font-extrabold text-slate-900 text-sm">
-                  Tarif Gosok / Setrika (Murni Per Kg)
-                </h4>
-                <p className="text-xs text-slate-500">
-                  Hitungan murni berdasarkan timbangan fisik cucian pakaian
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Gosok Reguler (2 Hari)
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                    <input
-                      type="number"
-                      value={pricing.iron_regular_per_kg ?? 5000}
-                      onChange={(e) =>
-                        setPricing({ ...pricing, iron_regular_per_kg: parseFloat(e.target.value) || 0 })
-                      }
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20"
-                    />
-                    <span className="text-[10px] text-slate-400 mt-1 block">per kilogram (selesai 2 hari)</span>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Gosok Express (1 Hari)
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                    <input
-                      type="number"
-                      value={pricing.iron_express_per_kg ?? 6000}
-                      onChange={(e) =>
-                        setPricing({ ...pricing, iron_express_per_kg: parseFloat(e.target.value) || 0 })
-                      }
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20"
-                    />
-                    <span className="text-[10px] text-slate-400 mt-1 block">per kilogram (prioritas kilat 1 hari)</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* TARIF DROP OFF */}
-            <div className="pt-4 border-t border-slate-200">
-              <div className="mb-3">
-                <h4 className="font-extrabold text-slate-900 text-sm">
-                  Tarif Layanan Drop Off
-                </h4>
-                <p className="text-xs text-slate-500">
-                  Biaya jasa penanganan cucian oleh petugas kasir / staf laundry
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Drop Off Cuci
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                    <input
-                      type="number"
-                      value={pricing.drop_off_wash_fee ?? 3000}
-                      onChange={(e) =>
-                        setPricing({ ...pricing, drop_off_wash_fee: parseFloat(e.target.value) || 0 })
-                      }
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20"
-                    />
-                    <span className="text-[10px] text-slate-400 mt-1 block">per mesin / paket</span>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Drop Off Kering
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                    <input
-                      type="number"
-                      value={pricing.drop_off_dry_fee ?? 3000}
-                      onChange={(e) =>
-                        setPricing({ ...pricing, drop_off_dry_fee: parseFloat(e.target.value) || 0 })
-                      }
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20"
-                    />
-                    <span className="text-[10px] text-slate-400 mt-1 block">per mesin / paket</span>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Drop Off Cuci Kering
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                    <input
-                      type="number"
-                      value={pricing.drop_off_wash_dry_fee ?? 5000}
-                      onChange={(e) =>
-                        setPricing({ ...pricing, drop_off_wash_dry_fee: parseFloat(e.target.value) || 0 })
-                      }
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20"
-                    />
-                    <span className="text-[10px] text-slate-400 mt-1 block">per mesin / paket komplit</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* SATUAN / BEDCOVER */}
-            <div className="pt-4 border-t border-slate-200">
-              <div className="mb-3">
-                <h4 className="font-extrabold text-slate-900 text-sm">
-                  Tarif Satuan (Bedcover)
-                </h4>
-                <p className="text-xs text-slate-500">
-                  Tarif cuci & perlakuan satuan khusus bedcover
-                </p>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Bedcover
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                    <input
-                      type="number"
-                      value={pricing.bedcover ?? pricing.bedcover_large ?? 25000}
-                      onChange={(e) => {
-                        const val = parseFloat(e.target.value) || 0;
-                        setPricing({
-                          ...pricing,
-                          bedcover: val,
-                          bedcover_small: val,
-                          bedcover_large: val,
-                        });
-                      }}
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20"
-                    />
-                    <span className="text-[10px] text-slate-400 mt-1 block">
-                      per potong (cuci higienis & kemas tas/plastik)
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-4 border-t border-slate-200 flex justify-end">
+              <h4 className="font-bold text-slate-800 text-sm">Tidak ada layanan yang sesuai</h4>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                {serviceSearchQuery || serviceCategoryFilter !== 'all'
+                  ? 'Coba ubah kata kunci pencarian atau ganti filter kategori.'
+                  : 'Belum ada layanan yang ditambahkan. Buat layanan pertamamu sekarang!'}
+              </p>
               <button
-                type="submit"
-                className="bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2.5 px-6 rounded-xl text-xs sm:text-sm shadow-md active:scale-95 transition-all"
+                type="button"
+                onClick={handleOpenAddService}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-cyan-600 hover:text-cyan-700 bg-cyan-50 px-3 py-1.5 rounded-xl border border-cyan-200 cursor-pointer"
               >
-                Simpan Konfigurasi Tarif
+                <Plus size={14} />
+                <span>Tambah Layanan Baru</span>
               </button>
             </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {filteredServices.map((svc) => (
+                <div
+                  key={svc.id}
+                  className={`bg-white rounded-2xl p-4 sm:p-5 border transition-all flex flex-col justify-between shadow-2xs ${
+                    svc.is_active
+                      ? 'border-slate-200 hover:border-slate-300'
+                      : 'border-slate-200/60 bg-slate-50/50 opacity-75'
+                  }`}
+                >
+                  <div className="space-y-3">
+                    {/* Top Row: Code & Category Tag */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-[11px] font-black px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 uppercase tracking-wider">
+                          {svc.code}
+                        </span>
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-md capitalize bg-cyan-50 text-cyan-800 border border-cyan-200/50">
+                          {svc.category}
+                        </span>
+                      </div>
+
+                      {/* Status indicator */}
+                      <button
+                        type="button"
+                        onClick={() => handleToggleServiceClick(svc)}
+                        title={svc.is_active ? 'Klik untuk nonaktifkan' : 'Klik untuk aktifkan'}
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 cursor-pointer transition-colors ${
+                          svc.is_active
+                            ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                            : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            svc.is_active ? 'bg-emerald-600' : 'bg-slate-400'
+                          }`}
+                        />
+                        <span>{svc.is_active ? 'Aktif' : 'Nonaktif'}</span>
+                      </button>
+                    </div>
+
+                    {/* Name & Badge */}
+                    <div>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <h4 className="font-extrabold text-slate-900 text-sm sm:text-base leading-snug">
+                          {svc.name}
+                        </h4>
+                        {svc.badge && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800">
+                            {svc.badge}
+                          </span>
+                        )}
+                      </div>
+                      {svc.description && (
+                        <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
+                          {svc.description}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Metadata & Attributes */}
+                    <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-2 text-xs">
+                      {/* Price */}
+                      <div className="bg-slate-50 p-2 rounded-xl">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                          Tarif Dasar
+                        </span>
+                        <span className="font-black text-cyan-900 text-sm tabular-nums">
+                          {formatRupiah(svc.base_price)}
+                        </span>
+                        <span className="text-[10px] font-bold text-slate-500 ml-1">
+                          / {svc.unit}
+                        </span>
+                      </div>
+
+                      {/* Pricing Model & Unit */}
+                      <div className="bg-slate-50 p-2 rounded-xl">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                          Model Tarif
+                        </span>
+                        <span className="font-bold text-slate-800 text-xs">
+                          {svc.pricing_model === 'per_kg'
+                            ? 'Timbangan Kg'
+                            : svc.pricing_model === 'per_mesin'
+                            ? 'Flat Per Mesin'
+                            : `Satuan (${svc.unit})`}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Duration & Ironing Info */}
+                    <div className="flex items-center justify-between text-[11px] text-slate-600 pt-1">
+                      <span className="flex items-center gap-1 font-semibold">
+                        <Clock size={12} className="text-slate-400" />
+                        <span>Estimasi: {svc.est_duration_hours} Jam</span>
+                      </span>
+
+                      <span
+                        className={`font-bold flex items-center gap-1 ${
+                          svc.requires_ironing ? 'text-indigo-700' : 'text-slate-400'
+                        }`}
+                      >
+                        <span>{svc.requires_ironing ? '👔 Perlu Setrika' : '🧺 Tanpa Setrika'}</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Actions Footer */}
+                  <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditService(svc)}
+                      className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-cyan-50 hover:text-cyan-800 hover:border-cyan-200 text-slate-700 text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
+                    >
+                      <Edit2 size={13} />
+                      <span>Edit</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteServiceClick(svc)}
+                      className="p-1.5 rounded-xl border border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-slate-400 transition-all cursor-pointer"
+                      title="Hapus Layanan"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Modal Add / Edit Service */}
+          {isServiceModalOpen && (
+            <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+              <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-150">
+                <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/50">
+                  <div className="flex items-center gap-2">
+                    <Sliders size={18} className="text-cyan-600" />
+                    <h3 className="font-extrabold text-slate-900 text-base">
+                      {editingService ? `Edit Layanan: ${editingService.name}` : 'Tambah Layanan Baru'}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsServiceModalOpen(false)}
+                    className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+
+                <form onSubmit={handleSaveServiceSubmit} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+                  {/* Nama Layanan */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Nama Layanan <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Contoh: Cuci Komplit Wangi, Cuci Karpet Masjid, Cuci Sepatu Kanvas"
+                      value={serviceForm.name}
+                      onChange={(e) => setServiceForm({ ...serviceForm, name: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
+                    />
+                  </div>
+
+                  {/* Kode Layanan & Badge Promo */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Kode Layanan (Opsional)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Contoh: CK-REG, SET-EXP"
+                        value={serviceForm.code}
+                        onChange={(e) => setServiceForm({ ...serviceForm, code: e.target.value.toUpperCase() })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold text-sm text-slate-900 uppercase focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
+                      />
+                      <span className="text-[10px] text-slate-400 mt-0.5 block">
+                        Dibuat otomatis dari inisial jika dikosongkan
+                      </span>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Label Promosi / Badge (Opsional)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Contoh: Terlaris, 1 Hari Kilat, Hemat"
+                        value={serviceForm.badge}
+                        onChange={(e) => setServiceForm({ ...serviceForm, badge: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Kategori & Satuan Unit */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Kategori Layanan <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="kiloan, satuan, sepatu, karpet, dll"
+                        value={serviceForm.category}
+                        onChange={(e) => setServiceForm({ ...serviceForm, category: e.target.value.toLowerCase() })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
+                      />
+                      {/* Suggestion Chips */}
+                      <div className="flex items-center gap-1 mt-1.5 flex-wrap">
+                        {['kiloan', 'satuan', 'sepatu', 'karpet', 'helm', 'gorden'].map((c) => (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => setServiceForm({ ...serviceForm, category: c })}
+                            className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium"
+                          >
+                            +{c}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Satuan Unit <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="kg, pcs, mesin, pasang, meter"
+                        value={serviceForm.unit}
+                        onChange={(e) => setServiceForm({ ...serviceForm, unit: e.target.value.toLowerCase() })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
+                      />
+                      {/* Suggestion Chips */}
+                      <div className="flex items-center gap-1 mt-1.5 flex-wrap">
+                        {['kg', 'pcs', 'mesin', 'pasang', 'meter', 'lembar'].map((u) => (
+                          <button
+                            key={u}
+                            type="button"
+                            onClick={() => setServiceForm({ ...serviceForm, unit: u })}
+                            className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium"
+                          >
+                            +{u}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Model Perhitungan Tarif */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      Model Perhitungan Tarif <span className="text-rose-600">*</span>
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {[
+                        {
+                          id: 'per_kg',
+                          label: 'Per Kilogram',
+                          desc: 'Dikalikan timbangan fisik pakaian (kg)',
+                        },
+                        {
+                          id: 'per_mesin',
+                          label: 'Flat Per Mesin',
+                          desc: 'Dikalikan per mesin cuci / pengering',
+                        },
+                        {
+                          id: 'per_unit',
+                          label: 'Per Satuan / Unit',
+                          desc: 'Dikalikan jumlah potong/pasang/pcs',
+                        },
+                      ].map((m) => {
+                        const isSelected = serviceForm.pricing_model === m.id;
+                        return (
+                          <div
+                            key={m.id}
+                            onClick={() =>
+                              setServiceForm({
+                                ...serviceForm,
+                                pricing_model: m.id as typeof serviceForm.pricing_model,
+                              })
+                            }
+                            className={`p-2.5 rounded-xl border cursor-pointer transition-all select-none ${
+                              isSelected
+                                ? 'border-cyan-600 bg-cyan-50/60 ring-1 ring-cyan-600/30'
+                                : 'border-slate-200 hover:border-slate-300 bg-white'
+                            }`}
+                          >
+                            <span className="font-extrabold text-xs text-slate-900 block">
+                              {m.label}
+                            </span>
+                            <span className="text-[10px] text-slate-500 block mt-0.5 leading-snug">
+                              {m.desc}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Tarif Dasar & Estimasi Durasi */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Tarif Dasar (Rp) <span className="text-rose-600">*</span>
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
+                        <input
+                          type="number"
+                          required
+                          min={0}
+                          step={500}
+                          value={serviceForm.base_price}
+                          onChange={(e) =>
+                            setServiceForm({
+                              ...serviceForm,
+                              base_price: parseFloat(e.target.value) || 0,
+                            })
+                          }
+                          className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
+                        />
+                      </div>
+                      <span className="text-[10px] text-slate-400 mt-1 block">
+                        Harga per {serviceForm.unit || 'satuan'}
+                      </span>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Estimasi Waktu Selesai (Jam)
+                      </label>
+                      <div className="relative">
+                        <input
+                          type="number"
+                          min={1}
+                          max={720}
+                          value={serviceForm.est_duration_hours}
+                          onChange={(e) =>
+                            setServiceForm({
+                              ...serviceForm,
+                              est_duration_hours: parseInt(e.target.value, 10) || 24,
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
+                        />
+                        <span className="absolute right-3 top-2.5 text-xs text-slate-400 font-medium">Jam</span>
+                      </div>
+                      <span className="text-[10px] text-slate-400 mt-1 block">
+                        Contoh: 6 = Express (6 jam), 24 = 1 Hari, 48 = 2 Hari
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Perlu Gosok / Setrika Checkbox */}
+                  <div className="pt-2">
+                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={serviceForm.requires_ironing}
+                        onChange={(e) =>
+                          setServiceForm({ ...serviceForm, requires_ironing: e.target.checked })
+                        }
+                        className="w-4 h-4 rounded text-cyan-600 focus:ring-cyan-500 border-slate-300"
+                      />
+                      <span className="text-xs font-bold text-slate-800">
+                        Memerlukan proses setrika / gosok pakaian
+                      </span>
+                    </label>
+                    <span className="text-[10px] text-slate-500 block ml-6 mt-0.5">
+                      Centang jika layanan ini termasuk pekerjaan setrika (akan memicu alur kerja stasiun gosok)
+                    </span>
+                  </div>
+
+                  {/* Status Aktif */}
+                  <div>
+                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={serviceForm.is_active}
+                        onChange={(e) =>
+                          setServiceForm({ ...serviceForm, is_active: e.target.checked })
+                        }
+                        className="w-4 h-4 rounded text-cyan-600 focus:ring-cyan-500 border-slate-300"
+                      />
+                      <span className="text-xs font-bold text-slate-800">
+                        Layanan Aktif (Tampil di Kasir POS)
+                      </span>
+                    </label>
+                  </div>
+
+                  {/* Deskripsi */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Deskripsi Layanan (Opsional)
+                    </label>
+                    <textarea
+                      rows={2}
+                      placeholder="Jelaskan detail layanan atau perlakuan khusus untuk pelanggan..."
+                      value={serviceForm.description}
+                      onChange={(e) =>
+                        setServiceForm({ ...serviceForm, description: e.target.value })
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
+                    />
+                  </div>
+
+                  {/* Modal Buttons */}
+                  <div className="pt-4 border-t border-slate-200 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={serviceSaving}
+                      onClick={() => setIsServiceModalOpen(false)}
+                      className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={serviceSaving}
+                      className="px-5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold shadow-md active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {serviceSaving && <Loader2 size={14} className="animate-spin" />}
+                      <span>{serviceSaving ? 'Menyimpan...' : 'Simpan Layanan'}</span>
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* Collapsible: Pengaturan Biaya Tambahan & Surcharge */}
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
+            <button
+              type="button"
+              onClick={() => setShowLegacyPricing(!showLegacyPricing)}
+              className="w-full p-4 sm:p-5 flex items-center justify-between text-left hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-2">
+                <DollarSign size={18} className="text-cyan-600" />
+                <div>
+                  <h4 className="font-bold text-slate-900 text-sm">
+                    Biaya Tambahan & Surcharge Toko
+                  </h4>
+                  <p className="text-xs text-slate-500">
+                    Surcharge kilat/express per kg, biaya sabun toko, ekstra parfum, dan ongkir antar jemput
+                  </p>
+                </div>
+              </div>
+              <div className="p-1 rounded-lg text-slate-400">
+                {showLegacyPricing ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+              </div>
+            </button>
+
+            {showLegacyPricing && (
+              <form onSubmit={handleSavePricingForm} className="p-5 border-t border-slate-200 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Surcharge Kilat / Express (Per Kg)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
+                      <input
+                        type="number"
+                        value={pricing.express_surcharge_per_kg ?? 2000}
+                        onChange={(e) =>
+                          setPricing({ ...pricing, express_surcharge_per_kg: parseFloat(e.target.value) || 0 })
+                        }
+                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Biaya Sabun Toko (Per Kg)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
+                      <input
+                        type="number"
+                        value={pricing.shop_soap_fee_per_kg ?? 1000}
+                        onChange={(e) =>
+                          setPricing({ ...pricing, shop_soap_fee_per_kg: parseFloat(e.target.value) || 0 })
+                        }
+                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Biaya Parfum Ekstra (Per Kg)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
+                      <input
+                        type="number"
+                        value={pricing.perfume_extra_fee_per_kg ?? 1000}
+                        onChange={(e) =>
+                          setPricing({ ...pricing, perfume_extra_fee_per_kg: parseFloat(e.target.value) || 0 })
+                        }
+                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Biaya Antar Jemput Flat
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
+                      <input
+                        type="number"
+                        value={pricing.pickup_delivery_fee ?? 5000}
+                        onChange={(e) =>
+                          setPricing({ ...pricing, pickup_delivery_fee: parseFloat(e.target.value) || 0 })
+                        }
+                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Minimal Timbangan (Kg)
+                    </label>
+                    <input
+                      type="number"
+                      step={0.5}
+                      value={pricing.min_weight_kg ?? 3}
+                      onChange={(e) =>
+                        setPricing({ ...pricing, min_weight_kg: parseFloat(e.target.value) || 1 })
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900"
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-slate-200 flex items-center justify-between">
+                  {pricingSavedToast ? (
+                    <span className="text-emerald-700 text-xs font-bold flex items-center gap-1">
+                      <Check size={14} /> Berhasil disimpan!
+                    </span>
+                  ) : <span />}
+                  <button
+                    type="submit"
+                    className="bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2 px-5 rounded-xl text-xs shadow-sm cursor-pointer"
+                  >
+                    Simpan Biaya Tambahan
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
-        </form>
+        </div>
       )}
 
       {/* 2. STORE PROFILE TAB */}

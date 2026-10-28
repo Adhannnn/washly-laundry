@@ -11,6 +11,7 @@ import {
   PaymentMethod,
   DashboardSummary,
   UserSession,
+  LaundryService,
 } from '../types';
 import {
   defaultStoreProfile,
@@ -18,11 +19,13 @@ import {
   defaultInventory,
   defaultStockMovements,
   defaultOrders,
+  defaultServices,
 } from './sampleData';
 
 const KEYS = {
   STORE_PROFILE: 'washly_store_profile',
   PRICING_CONFIG: 'washly_pricing_config',
+  SERVICES: 'washly_services',
   INVENTORY: 'washly_inventory',
   STOCK_MOVEMENTS: 'washly_stock_movements',
   ORDERS: 'washly_orders',
@@ -98,6 +101,50 @@ class StorageService {
 
   savePricingConfig(config: PricingConfig): void {
     localStorage.setItem(KEYS.PRICING_CONFIG, JSON.stringify(config));
+  }
+
+  // 100% CONFIGURABLE LAUNDRY SERVICES
+  getServices(): LaundryService[] {
+    try {
+      const data = localStorage.getItem(KEYS.SERVICES);
+      if (!data) {
+        this.saveServices(defaultServices);
+        return defaultServices;
+      }
+      const parsed = JSON.parse(data);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+      this.saveServices(defaultServices);
+      return defaultServices;
+    } catch {
+      return defaultServices;
+    }
+  }
+
+  saveServices(services: LaundryService[]): void {
+    localStorage.setItem(KEYS.SERVICES, JSON.stringify(services));
+  }
+
+  saveService(service: LaundryService): void {
+    const services = this.getServices();
+    const idx = services.findIndex((s) => s.id === service.id);
+    if (idx >= 0) {
+      services[idx] = { ...services[idx], ...service };
+    } else {
+      services.push(service);
+    }
+    this.saveServices(services);
+  }
+
+  deleteService(id: string): void {
+    const services = this.getServices();
+    // Soft delete / disable service
+    const idx = services.findIndex((s) => s.id === id);
+    if (idx >= 0) {
+      services[idx].is_active = false;
+      this.saveServices(services);
+    }
   }
 
   // INVENTORY

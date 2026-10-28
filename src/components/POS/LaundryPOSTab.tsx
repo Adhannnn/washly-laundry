@@ -30,10 +30,13 @@ import {
   LaundryOrder,
   PaymentMethod,
   PaymentStatus,
+  LaundryService,
 } from '../../types';
+import { storage } from '../../services/storage';
 import { formatRupiah } from '../../utils/formatters';
 
 interface LaundryPOSTabProps {
+  services?: LaundryService[];
   pricingConfig: PricingConfig;
   storeProfile: StoreProfile;
   inventory: InventoryItem[];
@@ -44,6 +47,7 @@ interface LaundryPOSTabProps {
 }
 
 export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
+  services,
   pricingConfig,
   storeProfile: _storeProfile,
   inventory,
@@ -73,25 +77,10 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     }
   }, [initialCustomer]);
 
-  // Service Category Filter: 'kiloan' vs 'satuan'
-  const [serviceCategory, setServiceCategory] = useState<'kiloan' | 'satuan'>('kiloan');
-  // Stepper Quantity Counter per service (default 0)
-  const [serviceQuantities, setServiceQuantities] = useState<Record<ServiceType, number>>({
-    wash_wet: 0,
-    dry_only: 0,
-    wash_dry: 0,
-    iron_regular: 0,
-    iron_express: 0,
-    drop_off_wash: 0,
-    drop_off_dry: 0,
-    drop_off_wash_dry: 0,
-    bedcover_small: 0,
-    bedcover_large: 0,
-    wash_iron: 0,
-    iron_only: 0,
-    blanket: 0,
-    custom: 0,
-  });
+  // Service Category Filter: 'all' or any specific dynamic category
+  const [serviceCategory, setServiceCategory] = useState<string>('all');
+  // Stepper Quantity Counter per service (keyed by service id, default 0)
+  const [serviceQuantities, setServiceQuantities] = useState<Record<string, number>>({});
   const [weightKg, setWeightKg] = useState<number>(3.0);
   const [weightInput, setWeightInput] = useState<string>('3.0');
   const [pieceCount, setPieceCount] = useState<number>(1);
@@ -131,112 +120,50 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     return () => clearInterval(interval);
   }, []);
 
-  const serviceOptions: {
-    id: ServiceType;
-    category: 'kiloan' | 'satuan';
-    name: string;
-    description: string;
-    price: number;
-    pricingModel: 'per_mesin' | 'per_kg' | 'per_pcs';
-    unitLabel: string;
-    defaultIron: boolean;
-    badge?: string;
-  }[] = [
-    {
-      id: 'wash_wet',
-      category: 'kiloan',
-      name: 'Cuci (Cuci Basah)',
-      description: 'Dicuci mesin bersih & diperas, dijemur mandiri (maks. 10 kg)',
-      price: pricingConfig.wash_wet_flat ?? 10000,
-      pricingModel: 'per_mesin',
-      unitLabel: '/ 10 kg (mesin)',
-      defaultIron: false,
-    },
-    {
-      id: 'dry_only',
-      category: 'kiloan',
-      name: 'Kering (Hanya Mengeringkan)',
-      description: 'Pengeringan mesin 100% kering higienis & siap lipat (maks. 10 kg)',
-      price: pricingConfig.dry_only_flat ?? 10000,
-      pricingModel: 'per_mesin',
-      unitLabel: '/ 10 kg (mesin)',
-      defaultIron: false,
-    },
-    {
-      id: 'wash_dry',
-      category: 'kiloan',
-      name: 'Cuci + Kering',
-      description: 'Dicuci bersih & dikeringkan 100%, siap lipat rapi (maks. 10 kg)',
-      price: pricingConfig.wash_dry_flat ?? 20000,
-      pricingModel: 'per_mesin',
-      unitLabel: '/ 10 kg (mesin)',
-      defaultIron: false,
-      badge: 'Paling Laris',
-    },
-    {
-      id: 'iron_regular',
-      category: 'kiloan',
-      name: 'Gosok Reguler (2 Hari)',
-      description: 'Pakaian bersih dari rumah disetrika rapi & wangi parfum',
-      price: pricingConfig.iron_regular_per_kg ?? 5000,
-      pricingModel: 'per_kg',
-      unitLabel: '/ kg',
-      defaultIron: true,
-      badge: '2 Hari',
-    },
-    {
-      id: 'iron_express',
-      category: 'kiloan',
-      name: 'Gosok Express (1 Hari)',
-      description: 'Disetrika rapi wangi prioritas kilat selesai dalam 1 hari',
-      price: pricingConfig.iron_express_per_kg ?? 6000,
-      pricingModel: 'per_kg',
-      unitLabel: '/ kg',
-      defaultIron: true,
-      badge: '1 Hari Kilat',
-    },
-    {
-      id: 'drop_off_wash',
-      category: 'kiloan',
-      name: 'Drop Off Cuci',
-      description: 'Layanan drop off pencucian langsung ditangani staf laundry',
-      price: pricingConfig.drop_off_wash_fee ?? 3000,
-      pricingModel: 'per_mesin',
-      unitLabel: '/ mesin',
-      defaultIron: false,
-    },
-    {
-      id: 'drop_off_dry',
-      category: 'kiloan',
-      name: 'Drop Off Kering',
-      description: 'Layanan drop off pengeringan langsung ditangani staf laundry',
-      price: pricingConfig.drop_off_dry_fee ?? 3000,
-      pricingModel: 'per_mesin',
-      unitLabel: '/ mesin',
-      defaultIron: false,
-    },
-    {
-      id: 'drop_off_wash_dry',
-      category: 'kiloan',
-      name: 'Drop Off Cuci Kering',
-      description: 'Layanan drop off komplit cuci & kering sampai selesai rapi',
-      price: pricingConfig.drop_off_wash_dry_fee ?? 5000,
-      pricingModel: 'per_mesin',
-      unitLabel: '/ mesin',
-      defaultIron: false,
-      badge: 'Hemat',
-    },
-    {
-      id: 'bedcover_large',
-      category: 'satuan',
-      name: 'Bedcover',
-      description: 'Cuci higienis, wangi mendalam & packing khusus bedcover',
-      price: pricingConfig.bedcover ?? pricingConfig.bedcover_large ?? 25000,
-      pricingModel: 'per_pcs',
-      unitLabel: '/ potong',
-      defaultIron: true,
-    },
-  ];
+  // Dynamic active services from prop or fallback storage
+  const activeServices = React.useMemo(() => {
+    const list = services && services.length > 0 ? services : storage.getServices();
+    return list.filter((s) => s.is_active);
+  }, [services]);
+
+  // Dynamic service categories
+  const serviceCategories = React.useMemo(() => {
+    const cats = Array.from(new Set(activeServices.map((s) => s.category))).filter(Boolean);
+    return cats.length > 0 ? cats : ['kiloan', 'satuan'];
+  }, [activeServices]);
+
+  const serviceOptions = React.useMemo(() => {
+    return activeServices.map((s) => {
+      const pModel: 'per_mesin' | 'per_kg' | 'per_pcs' =
+        s.pricing_model === 'per_mesin' || s.unit === 'mesin'
+          ? 'per_mesin'
+          : s.pricing_model === 'per_kg' || s.unit === 'kg'
+          ? 'per_kg'
+          : 'per_pcs';
+
+      const unitLabel =
+        pModel === 'per_kg'
+          ? '/ kg'
+          : pModel === 'per_mesin'
+          ? '/ 10 kg (mesin)'
+          : `/ ${s.unit || 'potong'}`;
+
+      return {
+        id: s.id,
+        code: s.code,
+        category: s.category,
+        name: s.name,
+        description: s.description || '',
+        price: s.base_price,
+        pricingModel: pModel,
+        unitLabel,
+        unit: s.unit,
+        defaultIron: !!s.requires_ironing,
+        estDurationHours: s.est_duration_hours || 24,
+        badge: s.badge,
+      };
+    });
+  }, [activeServices]);
 
   const selectedServices = serviceOptions
     .filter((s) => (serviceQuantities[s.id] || 0) > 0)
@@ -247,31 +174,34 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
   const totalSelectedCount = selectedServices.reduce((acc, s) => acc + s.quantity, 0);
 
-  const hasWashOrDryService =
-    (serviceQuantities['wash_wet'] || 0) > 0 ||
-    (serviceQuantities['dry_only'] || 0) > 0 ||
-    (serviceQuantities['wash_dry'] || 0) > 0;
+  const hasWashOrDryService = selectedServices.some(
+    (s) => s.category === 'kiloan' || s.pricingModel === 'per_mesin'
+  );
 
-  const hasIronService =
-    (serviceQuantities['iron_regular'] || 0) > 0 ||
-    (serviceQuantities['iron_express'] || 0) > 0;
+  const hasIronService = selectedServices.some((s) => s.defaultIron);
 
-  const hasDropOffService =
-    (serviceQuantities['drop_off_wash'] || 0) > 0 ||
-    (serviceQuantities['drop_off_dry'] || 0) > 0 ||
-    (serviceQuantities['drop_off_wash_dry'] || 0) > 0;
+  const hasDropOffService = selectedServices.some((s) =>
+    s.name.toLowerCase().includes('drop off') || s.name.toLowerCase().includes('drop-off')
+  );
 
-  const hasPieceService =
-    (serviceQuantities['bedcover_small'] || 0) > 0 ||
-    (serviceQuantities['bedcover_large'] || 0) > 0;
+  const hasPieceService = selectedServices.some(
+    (s) => s.pricingModel === 'per_pcs' || s.category === 'satuan'
+  );
 
-  // Section 'Berat Timbangan Cucian' tampil otomatis saat memilih cuci, kering, cuci+kering, gosok, atau drop off!
-  const showWeightSection = hasWashOrDryService || hasIronService || hasDropOffService;
+  // Section 'Berat Timbangan Cucian' tampil otomatis saat memilih cuci, kiloan, mesin, gosok, atau drop off
+  const showWeightSection = selectedServices.some(
+    (s) => s.pricingModel === 'per_kg' || s.pricingModel === 'per_mesin' || s.category === 'kiloan'
+  );
 
-  const handleUpdateServiceQty = (id: ServiceType, delta: number) => {
+  const handleUpdateServiceQty = (id: string, delta: number) => {
     setServiceQuantities((prev) => {
       const current = prev[id] || 0;
       const next = Math.max(0, current + delta);
+      if (next === 0) {
+        const copy = { ...prev };
+        delete copy[id];
+        return copy;
+      }
       return { ...prev, [id]: next };
     });
   };
@@ -379,23 +309,8 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     setCustomerName('');
     setCustomerPhone('');
     setCustomerAddress('');
-    setServiceQuantities({
-      wash_wet: 0,
-      dry_only: 0,
-      wash_dry: 0,
-      iron_regular: 0,
-      iron_express: 0,
-      drop_off_wash: 0,
-      drop_off_dry: 0,
-      drop_off_wash_dry: 0,
-      bedcover_small: 0,
-      bedcover_large: 0,
-      wash_iron: 0,
-      iron_only: 0,
-      blanket: 0,
-      custom: 0,
-    });
-    setServiceCategory('kiloan');
+    setServiceQuantities({});
+    setServiceCategory('all');
     setWeightKg(3.0);
     setWeightInput('3.0');
     setPieceCount(1);
@@ -456,20 +371,23 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     }
 
     const now = new Date();
-    // Estimasi jam penyelesaian:
-    let estHours = 24;
-    if ((serviceQuantities['iron_express'] || 0) > 0) {
-      estHours = 24;
-    } else if ((serviceQuantities['iron_regular'] || 0) > 0) {
-      estHours = 48;
-    } else {
-      estHours = 12;
-    }
-    const estimatedCompletionAt = new Date(now.getTime() + estHours * 3600000).toISOString();
+    // Estimasi jam penyelesaian: ambil durasi terpanjang dari paket yang dipilih (default 24 jam)
+    const maxEstHours = selectedServices.reduce(
+      (max, s) => Math.max(max, s.estDurationHours || 24),
+      24
+    );
+    const estimatedCompletionAt = new Date(now.getTime() + maxEstHours * 3600000).toISOString();
 
     const orderWeight = weightKg;
     const combinedServiceName = selectedServices.map((s) => `${s.quantity}x ${s.name}`).join(' + ');
-    const primaryServiceType = selectedServices[0]?.id || 'wash_dry';
+    const primaryServiceType = selectedServices[0]?.id || 'custom';
+
+    const isExpressOrder = selectedServices.some(
+      (s) =>
+        s.name.toLowerCase().includes('express') ||
+        s.name.toLowerCase().includes('kilat') ||
+        (s.estDurationHours && s.estDurationHours <= 24 && s.defaultIron)
+    );
 
     // Deteksi apakah pelanggan membeli sabun cuci / deterjen dari retail
     const hasSoapFromRetail = retailItems.some((r) => {
@@ -504,7 +422,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
         weightKg: orderWeight,
         unitPrice: primaryUnitPrice,
         baseAmount,
-        isExpress: (serviceQuantities['iron_express'] || 0) > 0,
+        isExpress: isExpressOrder,
         expressFee: 0,
         dropOffType: 'customer_drop',
         dropOffFee: 0,
@@ -535,7 +453,10 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     }
   };
 
-  const filteredServices = serviceOptions.filter((s) => s.category === serviceCategory);
+  const filteredServices =
+    serviceCategory === 'all'
+      ? serviceOptions
+      : serviceOptions.filter((s) => s.category === serviceCategory);
 
   // Available Retail Products (sellingPrice > 0)
   const retailProducts = inventory.filter((item) => item.sellingPrice > 0);
@@ -772,39 +693,60 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
               </div>
 
               {/* Segmented Category Filter */}
-              <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200 self-start sm:self-auto">
+              <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200 self-start sm:self-auto overflow-x-auto max-w-full no-scrollbar">
                 <button
                   type="button"
-                  onClick={() => setServiceCategory('kiloan')}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    serviceCategory === 'kiloan'
+                  onClick={() => setServiceCategory('all')}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                    serviceCategory === 'all'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <span>🧺 Layanan Laundry</span>
-                  {selectedServices.filter((s) => s.category === 'kiloan').length > 0 && (
+                  <span>Semua</span>
+                  {totalSelectedCount > 0 && (
                     <span className="w-4 h-4 rounded-full bg-cyan-700 text-white text-[9px] font-black flex items-center justify-center">
-                      {selectedServices.filter((s) => s.category === 'kiloan').length}
+                      {totalSelectedCount}
                     </span>
                   )}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setServiceCategory('satuan')}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    serviceCategory === 'satuan'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <span>🛏️ Satuan / Bedcover</span>
-                  {selectedServices.filter((s) => s.category === 'satuan').length > 0 && (
-                    <span className="w-4 h-4 rounded-full bg-cyan-700 text-white text-[9px] font-black flex items-center justify-center">
-                      {selectedServices.filter((s) => s.category === 'satuan').length}
-                    </span>
-                  )}
-                </button>
+
+                {serviceCategories.map((cat) => {
+                  const selCount = selectedServices.filter((s) => s.category === cat).length;
+                  const isCatActive = serviceCategory === cat;
+                  const emoji =
+                    cat === 'kiloan'
+                      ? '🧺'
+                      : cat === 'satuan'
+                      ? '🛏️'
+                      : cat === 'sepatu'
+                      ? '👟'
+                      : cat === 'karpet'
+                      ? '🏠'
+                      : cat === 'helm'
+                      ? '🪖'
+                      : '✨';
+
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setServiceCategory(cat)}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 capitalize ${
+                        isCatActive
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <span>{emoji} {cat}</span>
+                      {selCount > 0 && (
+                        <span className="w-4 h-4 rounded-full bg-cyan-700 text-white text-[9px] font-black flex items-center justify-center">
+                          {selCount}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

@@ -38,6 +38,9 @@ type Service struct {
 	Unit             string    `json:"unit"`
 	BasePrice        float64   `json:"base_price"`
 	EstDurationHours int       `json:"est_duration_hours"`
+	RequiresIroning  bool      `json:"requires_ironing"`
+	PricingModel     string    `json:"pricing_model"`
+	Description      string    `json:"description"`
 	IsActive         bool      `json:"is_active"`
 	SortOrder        int       `json:"sort_order"`
 	CreatedAt        time.Time `json:"created_at"`
