@@ -126,13 +126,12 @@ func (h *ServiceHandler) UpdateService(w http.ResponseWriter, r *http.Request) {
 
 func (h *ServiceHandler) DeleteService(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	// Soft delete / disable service to preserve foreign keys
-	_, err := h.DB.Pool.Exec(r.Context(), `UPDATE services SET is_active = FALSE WHERE id = $1`, id)
+	_, err := h.DB.Pool.Exec(r.Context(), `DELETE FROM services WHERE id = $1`, id)
 	if err != nil {
-		utils.RespondError(w, http.StatusInternalServerError, "Gagal menonaktifkan layanan.")
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal menghapus layanan.")
 		return
 	}
-	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{"message": "Layanan dinonaktifkan."})
+	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{"message": "Layanan berhasil dihapus."})
 }
 
 // Service Add-ons (Perfumes, Soaps, Express)

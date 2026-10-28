@@ -139,12 +139,7 @@ class StorageService {
 
   deleteService(id: string): void {
     const services = this.getServices();
-    // Soft delete / disable service
-    const idx = services.findIndex((s) => s.id === id);
-    if (idx >= 0) {
-      services[idx].is_active = false;
-      this.saveServices(services);
-    }
+    this.saveServices(services.filter((s) => s.id !== id));
   }
 
   // INVENTORY

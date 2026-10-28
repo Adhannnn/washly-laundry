@@ -197,7 +197,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   };
 
   const handleDeleteServiceClick = async (service: LaundryService) => {
-    if (!confirm(`Hapus layanan "${service.name}" (${service.code})? Layanan ini tidak akan lagi muncul di kasir.`)) {
+    if (!confirm(`Hapus layanan "${service.name}"? Layanan ini akan dihapus secara permanen.`)) {
       return;
     }
     try {
@@ -659,15 +659,24 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   }`}
                 >
                   <div className="space-y-3">
-                    {/* Top Row: Code & Category Tag */}
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-[11px] font-black px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 uppercase tracking-wider">
-                          {svc.code}
-                        </span>
-                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-md capitalize bg-cyan-50 text-cyan-800 border border-cyan-200/50">
-                          {svc.category}
-                        </span>
+                    {/* Top Row: Service Name, Badge & Status indicator */}
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <h4 className="font-extrabold text-slate-900 text-sm sm:text-base leading-snug">
+                            {svc.name}
+                          </h4>
+                          {svc.badge && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800">
+                              {svc.badge}
+                            </span>
+                          )}
+                        </div>
+                        {svc.description && (
+                          <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
+                            {svc.description}
+                          </p>
+                        )}
                       </div>
 
                       {/* Status indicator */}
@@ -675,7 +684,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                         type="button"
                         onClick={() => handleToggleServiceClick(svc)}
                         title={svc.is_active ? 'Klik untuk nonaktifkan' : 'Klik untuk aktifkan'}
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 cursor-pointer transition-colors ${
+                        className={`text-[10px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
                           svc.is_active
                             ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
                             : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
@@ -688,25 +697,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                         />
                         <span>{svc.is_active ? 'Aktif' : 'Nonaktif'}</span>
                       </button>
-                    </div>
-
-                    {/* Name & Badge */}
-                    <div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <h4 className="font-extrabold text-slate-900 text-sm sm:text-base leading-snug">
-                          {svc.name}
-                        </h4>
-                        {svc.badge && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800">
-                            {svc.badge}
-                          </span>
-                        )}
-                      </div>
-                      {svc.description && (
-                        <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
-                          {svc.description}
-                        </p>
-                      )}
                     </div>
 
                     {/* Metadata & Attributes */}
@@ -746,13 +736,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                         <span>Estimasi: {svc.est_duration_hours} Jam</span>
                       </span>
 
-                      <span
-                        className={`font-bold flex items-center gap-1 ${
-                          svc.requires_ironing ? 'text-indigo-700' : 'text-slate-400'
-                        }`}
-                      >
-                        <span>{svc.requires_ironing ? '👔 Perlu Setrika' : '🧺 Tanpa Setrika'}</span>
-                      </span>
+                      {svc.requires_ironing ? (
+                        <span className="font-bold text-indigo-700 flex items-center gap-1">
+                          👔 Perlu Setrika
+                        </span>
+                      ) : null}
                     </div>
                   </div>
 
@@ -817,36 +805,18 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     />
                   </div>
 
-                  {/* Kode Layanan & Badge Promo */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Kode Layanan (Opsional)
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Contoh: CK-REG, SET-EXP"
-                        value={serviceForm.code}
-                        onChange={(e) => setServiceForm({ ...serviceForm, code: e.target.value.toUpperCase() })}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold text-sm text-slate-900 uppercase focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
-                      />
-                      <span className="text-[10px] text-slate-400 mt-0.5 block">
-                        Dibuat otomatis dari inisial jika dikosongkan
-                      </span>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Label Promosi / Badge (Opsional)
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Contoh: Terlaris, 1 Hari Kilat, Hemat"
-                        value={serviceForm.badge}
-                        onChange={(e) => setServiceForm({ ...serviceForm, badge: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
-                      />
-                    </div>
+                  {/* Label Promosi / Badge */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Label Promosi / Badge (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Contoh: Terlaris, 1 Hari Kilat, Hemat"
+                      value={serviceForm.badge}
+                      onChange={(e) => setServiceForm({ ...serviceForm, badge: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
+                    />
                   </div>
 
                   {/* Kategori & Satuan Unit */}

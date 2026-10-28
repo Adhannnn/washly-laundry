@@ -24,7 +24,6 @@ import {
 import {
   PricingConfig,
   StoreProfile,
-  ServiceType,
   InventoryItem,
   OrderItemRetail,
   LaundryOrder,
@@ -48,7 +47,7 @@ interface LaundryPOSTabProps {
 
 export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   services,
-  pricingConfig,
+  pricingConfig: _pricingConfig,
   storeProfile: _storeProfile,
   inventory,
   recentCustomers,
@@ -174,15 +173,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
   const totalSelectedCount = selectedServices.reduce((acc, s) => acc + s.quantity, 0);
 
-  const hasWashOrDryService = selectedServices.some(
-    (s) => s.category === 'kiloan' || s.pricingModel === 'per_mesin'
-  );
-
   const hasIronService = selectedServices.some((s) => s.defaultIron);
-
-  const hasDropOffService = selectedServices.some((s) =>
-    s.name.toLowerCase().includes('drop off') || s.name.toLowerCase().includes('drop-off')
-  );
 
   const hasPieceService = selectedServices.some(
     (s) => s.pricingModel === 'per_pcs' || s.category === 'satuan'
