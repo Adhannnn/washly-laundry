@@ -31,6 +31,7 @@ import {
   PaymentMethod,
   OrderItemRetail,
   UserSession,
+  LaundryService,
 } from './types';
 
 export function App() {
@@ -69,6 +70,7 @@ export function App() {
   const [inventory, setInventory] = useState<InventoryItem[]>(storage.getInventory());
   const [movements, setMovements] = useState<StockMovement[]>(storage.getStockMovements());
   const [summary, setSummary] = useState<DashboardSummary>(storage.getDashboardSummary());
+  const [services, setServices] = useState<LaundryService[]>(() => storage.getServices());
 
   // Receipt / Laundry Tag Modal State
   const [receiptOrder, setReceiptOrder] = useState<LaundryOrder | null>(null);
@@ -131,13 +133,14 @@ export function App() {
   // Sync state whenever underlying data updates
   const refreshAll = async () => {
     try {
-      const [p, pr, o, inv, mov, sum] = await Promise.all([
+      const [p, pr, o, inv, mov, sum, srv] = await Promise.all([
         api.getStoreProfile(),
         api.getPricingConfig(),
         api.getOrders(),
         api.getInventory(),
         api.getStockMovements(),
         api.getDashboardSummary(),
+        api.getServices(),
       ]);
       setStoreProfile(p);
       setPricingConfig(pr);
@@ -145,6 +148,7 @@ export function App() {
       setInventory(inv);
       setMovements(mov);
       setSummary(sum);
+      if (srv && srv.length > 0) setServices(srv);
     } catch {
       // Fallback to local
       setStoreProfile(storage.getStoreProfile());
@@ -153,6 +157,7 @@ export function App() {
       setInventory(storage.getInventory());
       setMovements(storage.getStockMovements());
       setSummary(storage.getDashboardSummary());
+      setServices(storage.getServices());
     }
   };
 
@@ -353,6 +358,26 @@ export function App() {
     refreshAll();
   };
 
+  // 8. Service catalog actions
+  const handleSaveService = async (service: LaundryService) => {
+    if (service.id && services.some((s) => s.id === service.id)) {
+      await api.updateService(service.id, service);
+    } else {
+      await api.createService(service);
+    }
+    await refreshAll();
+  };
+
+  const handleDeleteService = async (id: string) => {
+    await api.deleteService(id);
+    await refreshAll();
+  };
+
+  const handleToggleServiceActive = async (id: string, active: boolean) => {
+    await api.updateService(id, { is_active: active });
+    await refreshAll();
+  };
+
   // Dedicated Public Tracking Page View (No login required - strictly public)
   if (isTrackingView) {
     return (
@@ -435,6 +460,7 @@ export function App() {
             {activeTab === 'laundry_pos' && (
               <LaundryPOSTab
                 onSwitchTab={setActiveTab}
+                services={services}
                 pricingConfig={pricingConfig}
                 storeProfile={storeProfile}
                 inventory={inventory}
@@ -501,6 +527,10 @@ export function App() {
 
             {activeTab === 'settings' && currentUser.role !== 'cashier' && (
               <SettingsTab
+                services={services}
+                onSaveService={handleSaveService}
+                onDeleteService={handleDeleteService}
+                onToggleServiceActive={handleToggleServiceActive}
                 pricingConfig={pricingConfig}
                 storeProfile={storeProfile}
                 onSavePricing={handleSavePricing}

@@ -1,20 +1,24 @@
 // Type definitions for Washly Laundry Dashboard
 
-export type ServiceType = 
-  | 'wash_iron' 
-  | 'wash_dry' 
-  | 'wash_wet' 
-  | 'dry_only'
-  | 'iron_only' 
-  | 'iron_regular'
-  | 'iron_express'
-  | 'drop_off_wash'
-  | 'drop_off_dry'
-  | 'drop_off_wash_dry'
-  | 'bedcover_small' 
-  | 'bedcover_large' 
-  | 'blanket' 
-  | 'custom';
+// 100% Configurable Laundry Service Model
+export interface LaundryService {
+  id: string;
+  code: string;
+  name: string;
+  category: string; // e.g. 'kiloan', 'satuan', 'sepatu', 'karpet', dll
+  unit: string;     // e.g. 'kg', 'pcs', 'meter', 'pasang', 'mesin'
+  base_price: number;
+  est_duration_hours: number;
+  requires_ironing?: boolean;
+  pricing_model?: 'per_unit' | 'per_mesin' | 'per_kg' | 'per_pcs';
+  description?: string;
+  is_active: boolean;
+  sort_order?: number;
+  badge?: string;
+}
+
+// Dynamic ServiceType (string ID of the service, e.g. 'srv_cuci_komplit' or custom ID)
+export type ServiceType = string;
 
 export type DropOffType = 'customer_drop' | 'courier_pickup' | 'delivery_home';
 

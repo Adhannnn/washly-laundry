@@ -21,7 +21,7 @@ func NewServiceHandler(db *database.DB) *ServiceHandler {
 
 func (h *ServiceHandler) GetServices(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.DB.Pool.Query(r.Context(), `
-		SELECT id, code, name, category, unit, base_price, est_duration_hours, is_active, sort_order, created_at, updated_at
+		SELECT id, code, name, category, unit, base_price, est_duration_hours, COALESCE(requires_ironing, FALSE), COALESCE(pricing_model, 'per_unit'), COALESCE(description, ''), is_active, sort_order, created_at, updated_at
 		FROM services
 		ORDER BY sort_order ASC, name ASC
 	`)
@@ -34,7 +34,7 @@ func (h *ServiceHandler) GetServices(w http.ResponseWriter, r *http.Request) {
 	services := make([]models.Service, 0)
 	for rows.Next() {
 		var s models.Service
-		if err := rows.Scan(&s.ID, &s.Code, &s.Name, &s.Category, &s.Unit, &s.BasePrice, &s.EstDurationHours, &s.IsActive, &s.SortOrder, &s.CreatedAt, &s.UpdatedAt); err == nil {
+		if err := rows.Scan(&s.ID, &s.Code, &s.Name, &s.Category, &s.Unit, &s.BasePrice, &s.EstDurationHours, &s.RequiresIroning, &s.PricingModel, &s.Description, &s.IsActive, &s.SortOrder, &s.CreatedAt, &s.UpdatedAt); err == nil {
 			services = append(services, s)
 		}
 	}
@@ -49,6 +49,9 @@ type CreateServiceRequest struct {
 	Unit             string  `json:"unit"`
 	BasePrice        float64 `json:"base_price"`
 	EstDurationHours int     `json:"est_duration_hours"`
+	RequiresIroning  bool    `json:"requires_ironing"`
+	PricingModel     string  `json:"pricing_model"`
+	Description      string  `json:"description"`
 	SortOrder        int     `json:"sort_order"`
 }
 
@@ -65,6 +68,9 @@ func (h *ServiceHandler) CreateService(w http.ResponseWriter, r *http.Request) {
 	if req.Category == "" {
 		req.Category = "kiloan"
 	}
+	if req.PricingModel == "" {
+		req.PricingModel = "per_unit"
+	}
 	if req.Code == "" {
 		req.Code = "SRV_" + uuid.New().String()[:8]
 	}
@@ -74,9 +80,9 @@ func (h *ServiceHandler) CreateService(w http.ResponseWriter, r *http.Request) {
 
 	id := "srv_" + uuid.New().String()
 	_, err := h.DB.Pool.Exec(r.Context(), `
-		INSERT INTO services (id, code, name, category, unit, base_price, est_duration_hours, sort_order)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-	`, id, req.Code, req.Name, req.Category, req.Unit, req.BasePrice, req.EstDurationHours, req.SortOrder)
+		INSERT INTO services (id, code, name, category, unit, base_price, est_duration_hours, requires_ironing, pricing_model, description, sort_order)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+	`, id, req.Code, req.Name, req.Category, req.Unit, req.BasePrice, req.EstDurationHours, req.RequiresIroning, req.PricingModel, req.Description, req.SortOrder)
 
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal membuat layanan baru.")
@@ -101,11 +107,14 @@ func (h *ServiceHandler) UpdateService(w http.ResponseWriter, r *http.Request) {
 		    category = COALESCE(NULLIF($3, ''), category),
 		    unit = COALESCE(NULLIF($4, ''), unit),
 		    est_duration_hours = CASE WHEN $5 > 0 THEN $5 ELSE est_duration_hours END,
-		    is_active = $6,
-		    sort_order = $7,
+		    requires_ironing = $6,
+		    pricing_model = COALESCE(NULLIF($7, ''), pricing_model),
+		    description = COALESCE($8, description),
+		    is_active = $9,
+		    sort_order = $10,
 		    updated_at = NOW()
-		WHERE id = $8
-	`, req.Name, req.BasePrice, req.Category, req.Unit, req.EstDurationHours, req.IsActive, req.SortOrder, id)
+		WHERE id = $11
+	`, req.Name, req.BasePrice, req.Category, req.Unit, req.EstDurationHours, req.RequiresIroning, req.PricingModel, req.Description, req.IsActive, req.SortOrder, id)
 
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui layanan.")
