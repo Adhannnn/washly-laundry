@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   Sliders,
   Store,
-  DollarSign,
   Download,
   Upload,
   RefreshCw,
@@ -28,21 +27,39 @@ import {
   Edit2,
   Clock,
   Search,
-  ChevronDown,
-  ChevronUp,
 } from 'lucide-react';
 import { LaundryService, PricingConfig, StoreProfile, UserSession, WhatsAppStatus } from '../../types';
 import { api } from '../../services/api';
 import { formatRupiah } from '../../utils/formatters';
 
+const CATEGORY_OPTIONS = [
+  { value: 'kiloan', label: 'Kiloan (Pakaian, Seragam, dll)' },
+  { value: 'satuan', label: 'Satuan (Kemeja, Jas, Baju Pesta, dll)' },
+  { value: 'bedcover', label: 'Bedcover & Selimut' },
+  { value: 'sepatu', label: 'Sepatu & Sandal' },
+  { value: 'karpet', label: 'Karpet & Permadani' },
+  { value: 'helm', label: 'Helm' },
+  { value: 'gorden', label: 'Gorden & Perlengkapan Rumah' },
+];
+
+const UNIT_OPTIONS = [
+  { value: 'kg', label: 'Kilogram (kg)' },
+  { value: 'pcs', label: 'Potong / Pcs (pcs)' },
+  { value: 'mesin', label: 'Per Mesin (mesin)' },
+  { value: 'pasang', label: 'Pasang (pasang)' },
+  { value: 'meter', label: 'Meter Persegi (meter)' },
+  { value: 'lembar', label: 'Lembar (lembar)' },
+  { value: 'paket', label: 'Paket (paket)' },
+];
+
 interface SettingsTabProps {
-  pricingConfig: PricingConfig;
+  pricingConfig?: PricingConfig;
   storeProfile: StoreProfile;
   services?: LaundryService[];
   onSaveService?: (service: LaundryService) => Promise<void>;
   onDeleteService?: (id: string) => Promise<void>;
   onToggleServiceActive?: (id: string, active: boolean) => Promise<void>;
-  onSavePricing: (config: PricingConfig) => void;
+  onSavePricing?: (config: PricingConfig) => void;
   onSaveStoreProfile: (profile: StoreProfile) => void;
   onExportBackup: () => void;
   onImportBackup: (jsonString: string) => boolean;
@@ -51,13 +68,13 @@ interface SettingsTabProps {
 }
 
 export const SettingsTab: React.FC<SettingsTabProps> = ({
-  pricingConfig,
+  pricingConfig: _pricingConfig,
   storeProfile,
   services = [],
   onSaveService,
   onDeleteService,
   onToggleServiceActive,
-  onSavePricing,
+  onSavePricing: _onSavePricing,
   onSaveStoreProfile,
   onExportBackup,
   onImportBackup,
@@ -73,7 +90,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [editingService, setEditingService] = useState<LaundryService | null>(null);
   const [serviceSaving, setServiceSaving] = useState<boolean>(false);
   const [serviceToast, setServiceToast] = useState<string | null>(null);
-  const [showLegacyPricing, setShowLegacyPricing] = useState<boolean>(false);
 
   // Helper format durasi menit ke label ramah pengguna
   const formatDurationMinutes = (minutes: number): string => {
@@ -127,6 +143,15 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     const cats = Array.from(new Set(services.map((s) => s.category))).filter(Boolean);
     return cats.length > 0 ? cats : ['kiloan', 'satuan'];
   }, [services]);
+
+  // Opsi dropdown kategori (menggabungkan opsi default dan kategori kustom yang ada)
+  const categoryDropdownOptions = useMemo(() => {
+    const known = new Set(CATEGORY_OPTIONS.map((c) => c.value));
+    const extra = serviceCategories
+      .filter((c) => !known.has(c))
+      .map((c) => ({ value: c, label: c.charAt(0).toUpperCase() + c.slice(1) }));
+    return [...CATEGORY_OPTIONS, ...extra];
+  }, [serviceCategories]);
 
   // Filtered Services List (Memastikan layanan terhapus / deleted_at tidak pernah tampil di UI)
   const filteredServices = useMemo(() => {
@@ -245,10 +270,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       alert('Gagal memperbarui status layanan: ' + (err?.message || 'Terjadi kesalahan'));
     }
   };
-
-  // Pricing Form State
-  const [pricing, setPricing] = useState<PricingConfig>(pricingConfig);
-  const [pricingSavedToast, setPricingSavedToast] = useState(false);
 
   // Profile Form State
   const [profile, setProfile] = useState<StoreProfile>(storeProfile);
@@ -467,13 +488,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     } catch (err: any) {
       setUserActionMsg({ type: 'error', text: err.message || 'Gagal menghapus akun.' });
     }
-  };
-
-  const handleSavePricingForm = (e: React.FormEvent) => {
-    e.preventDefault();
-    onSavePricing(pricing);
-    setPricingSavedToast(true);
-    setTimeout(() => setPricingSavedToast(false), 3000);
   };
 
   const handleSaveProfileForm = (e: React.FormEvent) => {
@@ -838,60 +852,56 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     />
                   </div>
 
-                  {/* Kategori & Satuan Unit */}
+                  {/* Kategori & Satuan Unit (Dropdown) */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
                         Kategori Layanan <span className="text-rose-600">*</span>
                       </label>
-                      <input
-                        type="text"
+                      <select
                         required
-                        placeholder="kiloan, satuan, sepatu, karpet, dll"
                         value={serviceForm.category}
-                        onChange={(e) => setServiceForm({ ...serviceForm, category: e.target.value.toLowerCase() })}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
-                      />
-                      {/* Suggestion Chips */}
-                      <div className="flex items-center gap-1 mt-1.5 flex-wrap">
-                        {['kiloan', 'satuan', 'sepatu', 'karpet', 'helm', 'gorden'].map((c) => (
-                          <button
-                            key={c}
-                            type="button"
-                            onClick={() => setServiceForm({ ...serviceForm, category: c })}
-                            className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium"
-                          >
-                            +{c}
-                          </button>
+                        onChange={(e) =>
+                          setServiceForm({ ...serviceForm, category: e.target.value.toLowerCase() })
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-sm text-slate-900 bg-white focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600 cursor-pointer"
+                      >
+                        {categoryDropdownOptions.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
                         ))}
-                      </div>
+                      </select>
                     </div>
 
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
                         Satuan Unit <span className="text-rose-600">*</span>
                       </label>
-                      <input
-                        type="text"
+                      <select
                         required
-                        placeholder="kg, pcs, mesin, pasang, meter"
                         value={serviceForm.unit}
-                        onChange={(e) => setServiceForm({ ...serviceForm, unit: e.target.value.toLowerCase() })}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
-                      />
-                      {/* Suggestion Chips */}
-                      <div className="flex items-center gap-1 mt-1.5 flex-wrap">
-                        {['kg', 'pcs', 'mesin', 'pasang', 'meter', 'lembar'].map((u) => (
-                          <button
-                            key={u}
-                            type="button"
-                            onClick={() => setServiceForm({ ...serviceForm, unit: u })}
-                            className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium"
-                          >
-                            +{u}
-                          </button>
+                        onChange={(e) => {
+                          const newUnit = e.target.value.toLowerCase();
+                          let autoPricing = serviceForm.pricing_model;
+                          if (newUnit === 'kg') autoPricing = 'per_kg';
+                          else if (newUnit === 'mesin') autoPricing = 'per_mesin';
+                          else autoPricing = 'per_unit';
+
+                          setServiceForm({
+                            ...serviceForm,
+                            unit: newUnit,
+                            pricing_model: autoPricing,
+                          });
+                        }}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-sm text-slate-900 bg-white focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600 cursor-pointer"
+                      >
+                        {UNIT_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
                         ))}
-                      </div>
+                      </select>
                     </div>
                   </div>
 
@@ -1079,133 +1089,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               </div>
             </div>
           )}
-
-          {/* Collapsible: Pengaturan Biaya Tambahan & Surcharge */}
-          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
-            <button
-              type="button"
-              onClick={() => setShowLegacyPricing(!showLegacyPricing)}
-              className="w-full p-4 sm:p-5 flex items-center justify-between text-left hover:bg-slate-50 transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2">
-                <DollarSign size={18} className="text-cyan-600" />
-                <div>
-                  <h4 className="font-bold text-slate-900 text-sm">
-                    Biaya Tambahan & Surcharge Toko
-                  </h4>
-                  <p className="text-xs text-slate-500">
-                    Surcharge kilat/express per kg, biaya sabun toko, ekstra parfum, dan ongkir antar jemput
-                  </p>
-                </div>
-              </div>
-              <div className="p-1 rounded-lg text-slate-400">
-                {showLegacyPricing ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-              </div>
-            </button>
-
-            {showLegacyPricing && (
-              <form onSubmit={handleSavePricingForm} className="p-5 border-t border-slate-200 space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Surcharge Kilat / Express (Per Kg)
-                    </label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                      <input
-                        type="number"
-                        value={pricing.express_surcharge_per_kg ?? 2000}
-                        onChange={(e) =>
-                          setPricing({ ...pricing, express_surcharge_per_kg: parseFloat(e.target.value) || 0 })
-                        }
-                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Biaya Sabun Toko (Per Kg)
-                    </label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                      <input
-                        type="number"
-                        value={pricing.shop_soap_fee_per_kg ?? 1000}
-                        onChange={(e) =>
-                          setPricing({ ...pricing, shop_soap_fee_per_kg: parseFloat(e.target.value) || 0 })
-                        }
-                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Biaya Parfum Ekstra (Per Kg)
-                    </label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                      <input
-                        type="number"
-                        value={pricing.perfume_extra_fee_per_kg ?? 1000}
-                        onChange={(e) =>
-                          setPricing({ ...pricing, perfume_extra_fee_per_kg: parseFloat(e.target.value) || 0 })
-                        }
-                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Biaya Antar Jemput Flat
-                    </label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                      <input
-                        type="number"
-                        value={pricing.pickup_delivery_fee ?? 5000}
-                        onChange={(e) =>
-                          setPricing({ ...pricing, pickup_delivery_fee: parseFloat(e.target.value) || 0 })
-                        }
-                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Minimal Timbangan (Kg)
-                    </label>
-                    <input
-                      type="number"
-                      step={0.5}
-                      value={pricing.min_weight_kg ?? 3}
-                      onChange={(e) =>
-                        setPricing({ ...pricing, min_weight_kg: parseFloat(e.target.value) || 1 })
-                      }
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900"
-                    />
-                  </div>
-                </div>
-
-                <div className="pt-3 border-t border-slate-200 flex items-center justify-between">
-                  {pricingSavedToast ? (
-                    <span className="text-emerald-700 text-xs font-bold flex items-center gap-1">
-                      <Check size={14} /> Berhasil disimpan!
-                    </span>
-                  ) : <span />}
-                  <button
-                    type="submit"
-                    className="bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2 px-5 rounded-xl text-xs shadow-sm cursor-pointer"
-                  >
-                    Simpan Biaya Tambahan
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
         </div>
       )}
 
