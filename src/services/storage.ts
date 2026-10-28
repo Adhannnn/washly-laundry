@@ -113,7 +113,17 @@ class StorageService {
       }
       const parsed = JSON.parse(data);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.filter((s: LaundryService) => !s.deleted_at);
+        return parsed
+          .filter((s: LaundryService) => !s.deleted_at)
+          .map((s: LaundryService) => ({
+            ...s,
+            est_duration_minutes:
+              s.est_duration_minutes ||
+              (s.est_duration_hours ? s.est_duration_hours * 60 : 1440),
+            est_duration_hours:
+              s.est_duration_hours ||
+              Math.round((s.est_duration_minutes || 1440) / 60),
+          }));
       }
       this.saveServices(defaultServices);
       return defaultServices;
@@ -127,14 +137,29 @@ class StorageService {
   }
 
   saveService(service: LaundryService): void {
-    const services = this.getServices();
-    const idx = services.findIndex((s) => s.id === service.id);
-    if (idx >= 0) {
-      services[idx] = { ...services[idx], ...service };
-    } else {
-      services.push(service);
+    try {
+      const data = localStorage.getItem(KEYS.SERVICES);
+      let list: LaundryService[] = [];
+      if (data) {
+        list = JSON.parse(data);
+      }
+      const idx = list.findIndex((s) => s.id === service.id);
+      if (idx >= 0) {
+        list[idx] = { ...list[idx], ...service };
+      } else {
+        list.push(service);
+      }
+      this.saveServices(list);
+    } catch {
+      const services = this.getServices();
+      const idx = services.findIndex((s) => s.id === service.id);
+      if (idx >= 0) {
+        services[idx] = { ...services[idx], ...service };
+      } else {
+        services.push(service);
+      }
+      this.saveServices(services);
     }
-    this.saveServices(services);
   }
 
   deleteService(id: string): void {

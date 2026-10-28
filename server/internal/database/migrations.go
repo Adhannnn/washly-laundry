@@ -56,7 +56,8 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		category VARCHAR(50) NOT NULL,
 		unit VARCHAR(20) NOT NULL,
 		base_price NUMERIC(12, 2) NOT NULL,
-		est_duration_hours INT NOT NULL DEFAULT 48,
+		est_duration_hours INT NOT NULL DEFAULT 24,
+		est_duration_minutes INT NOT NULL DEFAULT 1440,
 		requires_ironing BOOLEAN DEFAULT FALSE,
 		pricing_model VARCHAR(20) DEFAULT 'per_unit',
 		description TEXT DEFAULT '',
@@ -236,6 +237,8 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		ALTER TABLE services ADD COLUMN IF NOT EXISTS pricing_model VARCHAR(20) DEFAULT 'per_unit';
 		ALTER TABLE services ADD COLUMN IF NOT EXISTS description TEXT DEFAULT '';
 		ALTER TABLE services ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+		ALTER TABLE services ADD COLUMN IF NOT EXISTS est_duration_minutes INT DEFAULT 1440;
+		UPDATE services SET est_duration_minutes = COALESCE(NULLIF(est_duration_hours * 60, 0), 1440) WHERE est_duration_minutes IS NULL OR est_duration_minutes = 0;
 	`)
 
 	// Seed default users if empty
@@ -269,17 +272,17 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 	var serviceCount int
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM services").Scan(&serviceCount); err == nil && serviceCount == 0 {
 		_, _ = pool.Exec(ctx, `
-			INSERT INTO services (id, code, name, category, unit, base_price, est_duration_hours, requires_ironing, pricing_model, description, sort_order)
+			INSERT INTO services (id, code, name, category, unit, base_price, est_duration_hours, est_duration_minutes, requires_ironing, pricing_model, description, sort_order)
 			VALUES 
-			  ('srv_cuci_setrika', 'KILO_WASH_IRON', 'Cuci Komplit (Cuci + Setrika)', 'kiloan', 'kg', 7000, 48, TRUE, 'per_kg', 'Pakaian dicuci bersih, dikeringkan, dan disetrika rapi wangi', 1),
-			  ('srv_cuci_kering', 'KILO_WASH_DRY', 'Cuci Kering Lipat', 'kiloan', 'kg', 5000, 48, FALSE, 'per_kg', 'Dicuci bersih dan dikeringkan 100%, siap lipat rapi', 2),
-			  ('srv_cuci_basah', 'KILO_WASH_WET', 'Cuci Basah', 'kiloan', 'kg', 4000, 24, FALSE, 'per_kg', 'Dicuci mesin bersih & diperas, dijemur mandiri', 3),
-			  ('srv_setrika_aja', 'KILO_IRON_ONLY', 'Setrika Saja (Gosok)', 'kiloan', 'kg', 4000, 24, TRUE, 'per_kg', 'Pakaian bersih dari rumah disetrika rapi & wangi parfum', 4),
-			  ('srv_bedcover_sm', 'SATUAN_BC_SM', 'Bedcover Kecil / Single', 'satuan', 'pcs', 15000, 48, FALSE, 'per_pcs', 'Pencucian bedcover ukuran single/anak bersih & wangi', 5),
-			  ('srv_bedcover_lg', 'SATUAN_BC_LG', 'Bedcover Besar / King', 'satuan', 'pcs', 25000, 48, FALSE, 'per_pcs', 'Pencucian bedcover ukuran double/king besar bersih higienis', 6),
-			  ('srv_selimut', 'SATUAN_BLANKET', 'Selimut Tebal', 'satuan', 'pcs', 12000, 48, FALSE, 'per_pcs', 'Pencucian selimut tebal/fleece lembut & wangi', 7),
-			  ('srv_sepatu', 'SATUAN_SHOES', 'Cuci Sepatu Deep Clean', 'sepatu', 'pasang', 30000, 72, FALSE, 'per_pcs', 'Treatment deep cleaning sepatu segala jenis bahan', 8),
-			  ('srv_karpet', 'SATUAN_CARPET', 'Cuci Karpet', 'karpet', 'meter', 15000, 72, FALSE, 'per_unit', 'Pembersihan karpet rumah / masjid per meter persegi', 9)
+			  ('srv_cuci_setrika', 'KILO_WASH_IRON', 'Cuci Komplit (Cuci + Setrika)', 'kiloan', 'kg', 7000, 48, 2880, TRUE, 'per_kg', 'Pakaian dicuci bersih, dikeringkan, dan disetrika rapi wangi', 1),
+			  ('srv_cuci_kering', 'KILO_WASH_DRY', 'Cuci Kering Lipat', 'kiloan', 'kg', 5000, 48, 2880, FALSE, 'per_kg', 'Dicuci bersih dan dikeringkan 100%, siap lipat rapi', 2),
+			  ('srv_cuci_basah', 'KILO_WASH_WET', 'Cuci Basah', 'kiloan', 'kg', 4000, 24, 1440, FALSE, 'per_kg', 'Dicuci mesin bersih & diperas, dijemur mandiri', 3),
+			  ('srv_setrika_aja', 'KILO_IRON_ONLY', 'Setrika Saja (Gosok)', 'kiloan', 'kg', 4000, 24, 1440, TRUE, 'per_kg', 'Pakaian bersih dari rumah disetrika rapi & wangi parfum', 4),
+			  ('srv_bedcover_sm', 'SATUAN_BC_SM', 'Bedcover Kecil / Single', 'satuan', 'pcs', 15000, 48, 2880, FALSE, 'per_pcs', 'Pencucian bedcover ukuran single/anak bersih & wangi', 5),
+			  ('srv_bedcover_lg', 'SATUAN_BC_LG', 'Bedcover Besar / King', 'satuan', 'pcs', 25000, 48, 2880, FALSE, 'per_pcs', 'Pencucian bedcover ukuran double/king besar bersih higienis', 6),
+			  ('srv_selimut', 'SATUAN_BLANKET', 'Selimut Tebal', 'satuan', 'pcs', 12000, 48, 2880, FALSE, 'per_pcs', 'Pencucian selimut tebal/fleece lembut & wangi', 7),
+			  ('srv_sepatu', 'SATUAN_SHOES', 'Cuci Sepatu Deep Clean', 'sepatu', 'pasang', 30000, 72, 4320, FALSE, 'per_pcs', 'Treatment deep cleaning sepatu segala jenis bahan', 8),
+			  ('srv_karpet', 'SATUAN_CARPET', 'Cuci Karpet', 'karpet', 'meter', 15000, 72, 4320, FALSE, 'per_unit', 'Pembersihan karpet rumah / masjid per meter persegi', 9)
 		`)
 		log.Println("🌱 Seeded configurable laundry services")
 	}

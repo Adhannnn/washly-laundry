@@ -31,20 +31,22 @@ type Customer struct {
 
 // Service representation (100% Configurable laundry service)
 type Service struct {
-	ID               string    `json:"id"`
-	Code             string    `json:"code"`
-	Name             string    `json:"name"`
-	Category         string    `json:"category"`
-	Unit             string    `json:"unit"`
-	BasePrice        float64   `json:"base_price"`
-	EstDurationHours int       `json:"est_duration_hours"`
-	RequiresIroning  bool      `json:"requires_ironing"`
-	PricingModel     string    `json:"pricing_model"`
-	Description      string    `json:"description"`
-	IsActive         bool      `json:"is_active"`
-	SortOrder        int       `json:"sort_order"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ID                 string     `json:"id"`
+	Code               string     `json:"code"`
+	Name               string     `json:"name"`
+	Category           string     `json:"category"`
+	Unit               string     `json:"unit"`
+	BasePrice          float64    `json:"base_price"`
+	EstDurationHours   int        `json:"est_duration_hours"`
+	EstDurationMinutes int        `json:"est_duration_minutes"`
+	RequiresIroning    bool       `json:"requires_ironing"`
+	PricingModel       string     `json:"pricing_model"`
+	Description        string     `json:"description"`
+	IsActive           bool       `json:"is_active"`
+	SortOrder          int        `json:"sort_order"`
+	DeletedAt          *time.Time `json:"deleted_at,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
 }
 
 // ServiceAddon representation (Parfum, Sabun, Express)
