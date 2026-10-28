@@ -23,6 +23,7 @@ func (h *ServiceHandler) GetServices(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.DB.Pool.Query(r.Context(), `
 		SELECT id, code, name, category, unit, base_price, est_duration_hours, COALESCE(requires_ironing, FALSE), COALESCE(pricing_model, 'per_unit'), COALESCE(description, ''), is_active, sort_order, created_at, updated_at
 		FROM services
+		WHERE deleted_at IS NULL
 		ORDER BY sort_order ASC, name ASC
 	`)
 	if err != nil {
@@ -126,7 +127,8 @@ func (h *ServiceHandler) UpdateService(w http.ResponseWriter, r *http.Request) {
 
 func (h *ServiceHandler) DeleteService(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	_, err := h.DB.Pool.Exec(r.Context(), `DELETE FROM services WHERE id = $1`, id)
+	// Soft delete menggunakan deleted_at agar menjaga integritas referensial foreign key pada riwayat transaksi
+	_, err := h.DB.Pool.Exec(r.Context(), `UPDATE services SET deleted_at = NOW(), is_active = FALSE WHERE id = $1`, id)
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal menghapus layanan.")
 		return

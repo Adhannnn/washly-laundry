@@ -62,6 +62,7 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		description TEXT DEFAULT '',
 		is_active BOOLEAN DEFAULT TRUE,
 		sort_order INT DEFAULT 0,
+		deleted_at TIMESTAMPTZ,
 		created_at TIMESTAMPTZ DEFAULT NOW(),
 		updated_at TIMESTAMPTZ DEFAULT NOW()
 	);
@@ -234,6 +235,7 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		ALTER TABLE services ADD COLUMN IF NOT EXISTS requires_ironing BOOLEAN DEFAULT FALSE;
 		ALTER TABLE services ADD COLUMN IF NOT EXISTS pricing_model VARCHAR(20) DEFAULT 'per_unit';
 		ALTER TABLE services ADD COLUMN IF NOT EXISTS description TEXT DEFAULT '';
+		ALTER TABLE services ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 	`)
 
 	// Seed default users if empty
