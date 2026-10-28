@@ -3,7 +3,7 @@ name: Jarwo AI Code Reviewer
 on:
   pull_request:
     types: [opened, synchronize]
-    branches: [ main ]
+    branches: [ main, develop ]
 
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Run AI Code Review
         env:

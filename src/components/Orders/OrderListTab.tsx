@@ -8,7 +8,11 @@ import {
   Tag,
   Banknote,
   QrCode,
+  MessageSquare,
+  CheckCircle2,
+  Loader2,
 } from 'lucide-react';
+import { api } from '../../services/api';
 import {
   LaundryOrder,
   OrderStatus,
@@ -22,18 +26,19 @@ import {
   generateWhatsAppReceiptUrl,
   generateReadyWhatsAppUrl,
 } from '../../utils/formatters';
+import { getNextOrderStatus, needsIroning } from '../../utils/orderWorkflow';
 
 interface OrderListTabProps {
   orders: LaundryOrder[];
   storeProfile: StoreProfile;
-  onUpdateStatus: (orderId: string, status: OrderStatus) => void;
+  onUpdateStatus: (orderId: string, status: OrderStatus) => Promise<void> | void;
   onUpdatePayment: (
     orderId: string,
     status: PaymentStatus,
     amount: number,
     method: PaymentMethod
-  ) => void;
-  onDeleteOrder: (orderId: string) => void;
+  ) => Promise<void> | void;
+  onDeleteOrder: (orderId: string) => Promise<void> | void;
   onSelectOrder: (order: LaundryOrder, mode?: 'receipt' | 'tag') => void;
 }
 
@@ -53,6 +58,42 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
   const [settleOrder, setSettleOrder] = useState<LaundryOrder | null>(null);
   const [settleMethod, setSettleMethod] = useState<PaymentMethod>('cash');
   const [settleAmount, setSettleAmount] = useState<number>(0);
+  const [isSettling, setIsSettling] = useState<boolean>(false);
+
+  // Status & action loading states to prevent double requests
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  // WhatsApp resend state
+  const [resendingId, setResendingId] = useState<string | null>(null);
+
+  const handleUpdateStatus = async (orderId: string, status: OrderStatus) => {
+    if (updatingStatusId) return;
+    setUpdatingStatusId(orderId);
+    try {
+      await onUpdateStatus(orderId, status);
+    } catch (err: any) {
+      alert('Gagal memperbarui status pesanan: ' + (err?.message || 'Terjadi kesalahan'));
+    } finally {
+      setUpdatingStatusId(null);
+    }
+  };
+
+  const handleResendWA = async (orderId: string) => {
+    setResendingId(orderId);
+    try {
+      const res = await api.resendOrderWhatsApp(orderId);
+      if (res.success) {
+        alert('Notifikasi WhatsApp berhasil dikirim ulang ke pelanggan!');
+      } else {
+        alert('Gagal mengirim WhatsApp: ' + res.message);
+      }
+    } catch (err: any) {
+      alert('Gagal mengirim WhatsApp: ' + (err.message || ''));
+    } finally {
+      setResendingId(null);
+    }
+  };
 
   const filteredOrders = orders.filter((order) => {
     const matchStatus = statusFilter === 'all' || order.status === statusFilter;
@@ -113,39 +154,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
     }
   };
 
-  const getNextStatus = (current: OrderStatus): OrderStatus | null => {
-    switch (current) {
-      case 'received':
-        return 'washing';
-      case 'washing':
-        return 'drying';
-      case 'drying':
-        return 'ironing';
-      case 'ironing':
-        return 'ready';
-      case 'ready':
-        return 'completed';
-      default:
-        return null;
-    }
-  };
 
-  const getNextStatusLabel = (current: OrderStatus): string => {
-    switch (current) {
-      case 'received':
-        return 'Mulai Cuci';
-      case 'washing':
-        return 'Ke Pengering';
-      case 'drying':
-        return 'Mulai Setrika';
-      case 'ironing':
-        return 'Siap Diambil';
-      case 'ready':
-        return 'Selesai';
-      default:
-        return 'Lanjut';
-    }
-  };
 
   const handleOpenSettleModal = (order: LaundryOrder) => {
     setSettleOrder(order);
@@ -153,10 +162,31 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
     setSettleMethod('cash');
   };
 
-  const handleConfirmSettle = () => {
-    if (!settleOrder) return;
-    onUpdatePayment(settleOrder.id, 'paid', settleAmount, settleMethod);
-    setSettleOrder(null);
+  const handleConfirmSettle = async () => {
+    if (!settleOrder || isSettling) return;
+    setIsSettling(true);
+    try {
+      await onUpdatePayment(settleOrder.id, 'paid', settleAmount, settleMethod);
+      setSettleOrder(null);
+    } catch (err: any) {
+      alert('Gagal memperbarui pembayaran: ' + (err?.message || 'Terjadi kesalahan'));
+    } finally {
+      setIsSettling(false);
+    }
+  };
+
+  const handleDeleteOrder = async (order: LaundryOrder) => {
+    if (deletingId) return;
+    if (confirm(`Hapus pesanan ${order.invoiceNo}?`)) {
+      setDeletingId(order.id);
+      try {
+        await onDeleteOrder(order.id);
+      } catch (err: any) {
+        alert('Gagal menghapus pesanan: ' + (err?.message || 'Terjadi kesalahan'));
+      } finally {
+        setDeletingId(null);
+      }
+    }
   };
 
   return (
@@ -257,8 +287,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredOrders.map((order) => {
-                const nextStatus = getNextStatus(order.status);
-                const nextLabel = getNextStatusLabel(order.status);
+                const { nextStatus, actionLabel: nextLabel } = getNextOrderStatus(order);
                 const waUrl =
                   order.status === 'ready'
                     ? generateReadyWhatsAppUrl(order, storeProfile)
@@ -294,7 +323,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                       <div className="font-medium text-slate-800">{order.serviceName}</div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
                         <strong className="text-slate-700">{order.weightKg} kg</strong> &bull;{' '}
-                        {order.ironOption ? 'Setrika' : 'Lipat'} &bull;{' '}
+                        {needsIroning(order) ? 'Setrika' : 'Lipat'} &bull;{' '}
                         {order.soapOption === 'shop_soap' ? 'Sabun Toko' : 'Sabun Sendiri'}
                       </div>
                       <div className="flex flex-wrap gap-1 mt-1">
@@ -341,17 +370,55 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                     </td>
 
                     {/* Status badge */}
-                    <td className="py-3 px-3.5">{getStatusBadge(order.status)}</td>
+                    <td className="py-3 px-3.5">
+                      {getStatusBadge(order.status)}
+                      {order.status === 'ready' && (
+                        <div className="mt-1">
+                          {order.waNotificationSent ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded font-medium border border-emerald-200" title={`WA terkirim otomatis pada ${order.waNotificationSentAt || ''}`}>
+                              <CheckCircle2 size={10} />
+                              <span>WA Terkirim</span>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleResendWA(order.id)}
+                              disabled={resendingId === order.id}
+                              className="inline-flex items-center gap-1 text-[10px] text-amber-800 bg-amber-50 hover:bg-amber-100 px-1.5 py-0.5 rounded font-medium border border-amber-200 transition-colors cursor-pointer"
+                              title="Kirim notifikasi WhatsApp via bot WAHA"
+                            >
+                              {resendingId === order.id ? (
+                                <Loader2 size={10} className="animate-spin" />
+                              ) : (
+                                <MessageSquare size={10} />
+                              )}
+                              <span>Kirim Notif WA</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </td>
 
                     {/* Quick Step Button */}
                     <td className="py-3 px-3.5 text-center">
                       {nextStatus ? (
                         <button
-                          onClick={() => onUpdateStatus(order.id, nextStatus)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors"
+                          type="button"
+                          disabled={updatingStatusId !== null}
+                          onClick={() => handleUpdateStatus(order.id, nextStatus)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-teal-700 hover:bg-teal-800 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors shadow-2xs"
                         >
-                          <span>{nextLabel}</span>
-                          <ArrowRight size={12} />
+                          {updatingStatusId === order.id ? (
+                            <>
+                              <Loader2 size={12} className="animate-spin" />
+                              <span>Memproses...</span>
+                            </>
+                          ) : (
+                            <>
+                              <span>{nextLabel}</span>
+                              <ArrowRight size={12} />
+                            </>
+                          )}
                         </button>
                       ) : (
                         <span className="text-[11px] text-slate-400">Selesai</span>
@@ -399,15 +466,17 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
 
                         {/* Delete button */}
                         <button
-                          onClick={() => {
-                            if (confirm(`Hapus pesanan ${order.invoiceNo}?`)) {
-                              onDeleteOrder(order.id);
-                            }
-                          }}
-                          className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                          type="button"
+                          disabled={deletingId === order.id}
+                          onClick={() => handleDeleteOrder(order)}
+                          className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                           title="Hapus pesanan"
                         >
-                          <Trash2 size={14} />
+                          {deletingId === order.id ? (
+                            <Loader2 size={14} className="animate-spin text-rose-600" />
+                          ) : (
+                            <Trash2 size={14} />
+                          )}
                         </button>
                       </div>
                     </td>
@@ -474,17 +543,26 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
             <div className="flex items-center gap-2 pt-2">
               <button
                 type="button"
+                disabled={isSettling}
                 onClick={() => setSettleOrder(null)}
-                className="flex-1 py-2 rounded-lg border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors"
+                className="flex-1 py-2 rounded-lg border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 Batal
               </button>
               <button
                 type="button"
+                disabled={isSettling}
                 onClick={handleConfirmSettle}
-                className="flex-1 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition-colors"
+                className="flex-1 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-xs transition-colors flex items-center justify-center gap-1.5"
               >
-                Tandai Lunas
+                {isSettling ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    <span>Menyimpan...</span>
+                  </>
+                ) : (
+                  <span>Tandai Lunas</span>
+                )}
               </button>
             </div>
           </div>

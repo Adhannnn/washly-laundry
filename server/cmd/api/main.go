@@ -14,6 +14,7 @@ import (
 	"github.com/Adhannnn/washly-laundry/server/internal/database"
 	"github.com/Adhannnn/washly-laundry/server/internal/handlers"
 	appMiddleware "github.com/Adhannnn/washly-laundry/server/internal/middleware"
+	"github.com/Adhannnn/washly-laundry/server/internal/services"
 	"github.com/Adhannnn/washly-laundry/server/internal/utils"
 
 	"github.com/go-chi/chi/v5"
@@ -45,9 +46,13 @@ func main() {
 		log.Fatalf("❌ Fatal: Failed running database migrations: %v", err)
 	}
 
+	// Initialize Services
+	waService := services.NewWhatsAppService(cfg.WAHAURL, cfg.WAHASession, cfg.WAHAAPIKey)
+
 	// Initialize Handlers
 	authHandler := handlers.NewAuthHandler(db, cfg.JWTSecret)
-	orderHandler := handlers.NewOrderHandler(db)
+	orderHandler := handlers.NewOrderHandler(db, waService)
+	waHandler := handlers.NewWhatsAppHandler(db, waService)
 	customerHandler := handlers.NewCustomerHandler(db)
 	serviceHandler := handlers.NewServiceHandler(db)
 	inventoryHandler := handlers.NewInventoryHandler(db)
@@ -83,6 +88,9 @@ func main() {
 		})
 	})
 
+	// Public Customer Order Tracking Endpoint (Protected by rate limiter)
+	r.With(appMiddleware.RateLimit(30, time.Minute)).Get("/api/track/{invoiceNo}", orderHandler.TrackOrder)
+
 	// Public Auth Endpoints (Protected by sliding window rate limiter)
 	r.With(appMiddleware.RateLimit(10, time.Minute)).Post("/api/auth/login", authHandler.Login)
 
@@ -105,7 +113,14 @@ func main() {
 		protected.Post("/api/orders", orderHandler.CreateOrder)
 		protected.Patch("/api/orders/{id}/status", orderHandler.UpdateOrderStatus)
 		protected.Patch("/api/orders/{id}/payment", orderHandler.UpdateOrderPayment)
+		protected.Post("/api/orders/{id}/resend-wa", orderHandler.ResendWANotification)
 		protected.With(appMiddleware.RequireRole("owner")).Delete("/api/orders/{id}", orderHandler.DeleteOrder)
+
+		// WhatsApp Automation & Gateway (WAHA)
+		protected.Get("/api/whatsapp/status", waHandler.GetStatus)
+		protected.Get("/api/whatsapp/qr", waHandler.GetQR)
+		protected.Post("/api/whatsapp/restart", waHandler.RestartSession)
+		protected.Post("/api/whatsapp/test", waHandler.SendTestMessage)
 
 		// Inventory & Retail Products
 		protected.Get("/api/inventory", inventoryHandler.GetProducts)

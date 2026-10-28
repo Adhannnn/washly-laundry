@@ -21,7 +21,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
 
       - name: Install Dependencies
@@ -41,7 +41,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
 
       - name: Install Dependencies
@@ -55,6 +55,7 @@ jobs:
     needs: [ fe-build ]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
@@ -63,24 +64,30 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
+      - name: Override Commit Author for Vercel Hobby Compatibility
+        run: |
+          git config --local user.name "Wahyu Ramadhan"
+          git config --local user.email "wahyu.ramadhan@student.president.ac.id"
+          git commit --amend --author="Wahyu Ramadhan <wahyu.ramadhan@student.president.ac.id>" --no-edit || true
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
 
       - name: Install Dependencies
         run: npm ci
 
       - name: Pull Vercel Environment Info
-        run: npx vercel pull --yes --environment=production
+        run: npx vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
 
       - name: Build Project Artifacts for Production
-        run: npx vercel build --prod
+        run: npx vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}
 
       - name: Deploy Production to Vercel
         run: |
-          DEPLOY_URL=$(npx vercel deploy --prebuilt --prod --yes)
+          DEPLOY_URL=$(npx vercel deploy --prebuilt --prod --yes --token=${{ secrets.VERCEL_TOKEN }})
           echo "🚀 Production Live at: $DEPLOY_URL"
 
   fe-deploy-dev:
@@ -88,6 +95,7 @@ jobs:
     needs: [ fe-build ]
     if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
@@ -96,25 +104,31 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
+      - name: Override Commit Author for Vercel Hobby Compatibility
+        run: |
+          git config --local user.name "Wahyu Ramadhan"
+          git config --local user.email "wahyu.ramadhan@student.president.ac.id"
+          git commit --amend --author="Wahyu Ramadhan <wahyu.ramadhan@student.president.ac.id>" --no-edit || true
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
 
       - name: Install Dependencies
         run: npm ci
 
       - name: Pull Vercel Environment Info
-        run: npx vercel pull --yes --environment=preview
+        run: npx vercel pull --yes --environment=preview --token=${{ secrets.VERCEL_TOKEN }}
 
       - name: Build Project Artifacts for Preview
-        run: npx vercel build
+        run: npx vercel build --token=${{ secrets.VERCEL_TOKEN }}
 
       - name: Deploy Preview to Vercel
         id: deploy
         run: |
-          DEPLOY_URL=$(npx vercel deploy --prebuilt --yes)
+          DEPLOY_URL=$(npx vercel deploy --prebuilt --yes --token=${{ secrets.VERCEL_TOKEN }})
           DEPLOY_HOST=$(echo "$DEPLOY_URL" | sed 's~https://~~' | tr -d '[:space:]')
           echo "🚀 Preview Deployed: $DEPLOY_URL"
           echo "host=$DEPLOY_HOST" >> $GITHUB_OUTPUT

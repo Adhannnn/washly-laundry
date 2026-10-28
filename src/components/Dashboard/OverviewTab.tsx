@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   DollarSign,
   Scale,
@@ -13,6 +13,7 @@ import {
   Boxes,
   ChevronRight,
   TrendingUp,
+  Loader2,
 } from 'lucide-react';
 import {
   LaundryOrder,
@@ -22,17 +23,17 @@ import {
 } from '../../types';
 import {
   formatRupiah,
-  formatDateTime,
   generateReadyWhatsAppUrl,
   generateWhatsAppReceiptUrl,
 } from '../../utils/formatters';
+import { getNextOrderStatus, needsIroning } from '../../utils/orderWorkflow';
 
 interface OverviewTabProps {
   summary: DashboardSummary;
   orders: LaundryOrder[];
   storeProfile: StoreProfile;
   onNavigateTab: (tab: string) => void;
-  onUpdateOrderStatus: (orderId: string, newStatus: OrderStatus) => void;
+  onUpdateOrderStatus: (orderId: string, newStatus: OrderStatus) => Promise<void> | void;
   onSelectOrder: (order: LaundryOrder) => void;
 }
 
@@ -44,6 +45,20 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   onUpdateOrderStatus,
   onSelectOrder,
 }) => {
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
+
+  const handleUpdateStatus = async (orderId: string, newStatus: OrderStatus) => {
+    if (updatingStatusId) return;
+    setUpdatingStatusId(orderId);
+    try {
+      await onUpdateOrderStatus(orderId, newStatus);
+    } catch (err: any) {
+      alert('Gagal memperbarui status pesanan: ' + (err?.message || 'Terjadi kesalahan'));
+    } finally {
+      setUpdatingStatusId(null);
+    }
+  };
+
   // Filter active and ready orders for pipeline
   const activeOrders = orders.filter(o =>
     ['received', 'washing', 'drying', 'ironing'].includes(o.status)
@@ -72,27 +87,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     }
   };
 
-  const getNextStatus = (current: OrderStatus): OrderStatus | null => {
-    switch (current) {
-      case 'received': return 'washing';
-      case 'washing': return 'drying';
-      case 'drying': return 'ironing';
-      case 'ironing': return 'ready';
-      case 'ready': return 'completed';
-      default: return null;
-    }
-  };
 
-  const getNextStatusLabel = (current: OrderStatus): string => {
-    switch (current) {
-      case 'received': return 'Mulai Cuci';
-      case 'washing': return 'Ke Pengering';
-      case 'drying': return 'Mulai Setrika';
-      case 'ironing': return 'Siap Diambil';
-      case 'ready': return 'Selesai / Diambil';
-      default: return 'Lanjut';
-    }
-  };
 
   return (
     <div className="space-y-6">
@@ -339,11 +334,20 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                       <span>Kirim WA</span>
                     </a>
                     <button
-                      onClick={() => onUpdateOrderStatus(order.id, 'completed')}
-                      className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold py-2 px-3 rounded-lg transition-colors"
+                      type="button"
+                      disabled={updatingStatusId !== null}
+                      onClick={() => handleUpdateStatus(order.id, 'completed')}
+                      className="bg-slate-100 hover:bg-slate-200 disabled:opacity-60 disabled:cursor-not-allowed text-slate-700 text-xs font-semibold py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1"
                       title="Tandai sudah diambil oleh pelanggan"
                     >
-                      Diambil
+                      {updatingStatusId === order.id ? (
+                        <>
+                          <Loader2 size={12} className="animate-spin" />
+                          <span>Menyimpan...</span>
+                        </>
+                      ) : (
+                        <span>Diambil</span>
+                      )}
                     </button>
                   </div>
                 </div>
@@ -387,8 +391,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {activeOrders.map((order) => {
-              const nextStatus = getNextStatus(order.status);
-              const nextLabel = getNextStatusLabel(order.status);
+              const { nextStatus, actionLabel: nextLabel } = getNextOrderStatus(order);
               return (
                 <div
                   key={order.id}
@@ -412,7 +415,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                         </span>
                       )}
                       <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-700">
-                        {order.ironOption ? 'Gosok: Ya' : 'Gosok: Tidak'}
+                        {needsIroning(order) ? 'Gosok: Ya' : 'Gosok: Tidak'}
                       </span>
                       <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-700">
                         {order.soapOption === 'shop_soap' ? 'Sabun Toko' : 'Sabun Sendiri'}
@@ -436,11 +439,22 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
                     {nextStatus && (
                       <button
-                        onClick={() => onUpdateOrderStatus(order.id, nextStatus)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold shadow-xs active:scale-95 transition-all"
+                        type="button"
+                        disabled={updatingStatusId !== null}
+                        onClick={() => handleUpdateStatus(order.id, nextStatus)}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-700 disabled:bg-cyan-800/60 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs active:scale-95 transition-all"
                       >
-                        <span>{nextLabel}</span>
-                        <ArrowRight size={13} />
+                        {updatingStatusId === order.id ? (
+                          <>
+                            <Loader2 size={13} className="animate-spin" />
+                            <span>Memproses...</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>{nextLabel}</span>
+                            <ArrowRight size={13} />
+                          </>
+                        )}
                       </button>
                     )}
                   </div>

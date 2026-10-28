@@ -1,15 +1,19 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Adhannnn/washly-laundry/server/internal/database"
 	"github.com/Adhannnn/washly-laundry/server/internal/middleware"
 	"github.com/Adhannnn/washly-laundry/server/internal/models"
+	"github.com/Adhannnn/washly-laundry/server/internal/services"
 	"github.com/Adhannnn/washly-laundry/server/internal/utils"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -18,10 +22,14 @@ import (
 
 type OrderHandler struct {
 	DB *database.DB
+	WA *services.WhatsAppService
 }
 
-func NewOrderHandler(db *database.DB) *OrderHandler {
-	return &OrderHandler{DB: db}
+func NewOrderHandler(db *database.DB, wa *services.WhatsAppService) *OrderHandler {
+	return &OrderHandler{
+		DB: db,
+		WA: wa,
+	}
 }
 
 func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
@@ -32,7 +40,10 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 			o.order_type, o.production_status, o.payment_status, o.subtotal, 
 			o.discount_amount, o.total_amount, o.amount_paid, o.change_amount,
 			COALESCE(o.notes, ''), COALESCE(o.rack_location, ''), o.wa_notification_sent,
-			o.created_at, o.estimated_completion_at, o.completed_at
+			o.created_at, o.estimated_completion_at, o.completed_at,
+			COALESCE(o.payment_method, 'cash'), COALESCE(o.iron_option, false),
+			COALESCE(o.soap_option, 'shop_soap'), COALESCE(o.perfume_option, 'standard'),
+			COALESCE(o.drop_off_type, 'customer_drop'), COALESCE(o.is_express, false)
 		FROM orders o
 		ORDER BY o.created_at DESC
 		LIMIT 200
@@ -55,17 +66,13 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 			&o.DiscountAmount, &o.TotalAmount, &o.AmountPaid, &o.ChangeAmount,
 			&o.Notes, &o.RackLocation, &o.WANotificationSent,
 			&o.CreatedAt, &o.EstimatedCompletionAt, &o.CompletedAt,
+			&o.PaymentMethod, &o.IronOption,
+			&o.SoapOption, &o.PerfumeOption,
+			&o.DropOffType, &o.IsExpress,
 		); err == nil {
 			o.CustomerID = custID
 			o.CashierID = cashierID
-
-			// Defaults for compatibility with frontend LaundryOrder
 			o.RetailItems = make([]models.OrderItem, 0)
-			o.PaymentMethod = "cash"
-			o.SoapOption = "shop_soap"
-			o.PerfumeOption = "standard"
-			o.DropOffType = "customer_drop"
-			o.IronOption = true
 
 			orders = append(orders, o)
 		}
@@ -89,13 +96,28 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 					if it.ItemType == "product" {
 						orders[i].RetailItems = append(orders[i].RetailItems, it)
 						orders[i].RetailTotal += it.Subtotal
-					} else if orders[i].ServiceName == "" {
-						// Set primary service details for frontend compatibility
-						orders[i].ServiceName = it.ItemName
-						orders[i].ServiceType = it.ItemName
-						orders[i].WeightKg = it.Qty
-						orders[i].UnitPrice = it.UnitPrice
-						orders[i].BaseAmount = it.Subtotal
+					} else {
+						if orders[i].ServiceName == "" {
+							// Set primary service details for frontend compatibility
+							orders[i].ServiceName = it.ItemName
+							orders[i].ServiceType = it.ItemName
+							orders[i].WeightKg = it.Qty
+							orders[i].UnitPrice = it.UnitPrice
+							orders[i].BaseAmount = it.Subtotal
+						}
+
+						// Auto-correct corrupt legacy item subtotal if single item subtotal exceeds total_amount
+						if orders[i].TotalAmount > 0 && it.Subtotal > orders[i].TotalAmount {
+							it.Subtotal = orders[i].Subtotal
+							if it.Subtotal == 0 {
+								it.Subtotal = orders[i].TotalAmount
+							}
+						}
+
+						// Detect ironing option if not already flagged in database
+						if !orders[i].IronOption && ShouldRequireIroning(false, it.ItemName) {
+							orders[i].IronOption = true
+						}
 					}
 				}
 			}
@@ -141,17 +163,22 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 
 	// 1. Link or Auto-Create Customer
 	var customerID string
-	err = tx.QueryRow(r.Context(), `SELECT id FROM customers WHERE phone = $1`, customerPhone).Scan(&customerID)
-	if err == pgx.ErrNoRows {
+	err = tx.QueryRow(r.Context(), `SELECT id FROM customers WHERE phone = $1 LIMIT 1`, customerPhone).Scan(&customerID)
+	if err == pgx.ErrNoRows || customerID == "" {
 		customerID = "cst_" + uuid.New().String()
 		_, err = tx.Exec(r.Context(), `
 			INSERT INTO customers (id, name, phone, address)
 			VALUES ($1, $2, $3, $4)
+			ON CONFLICT (phone) DO UPDATE SET name = EXCLUDED.name, address = EXCLUDED.address
 		`, customerID, customerName, customerPhone, customerAddress)
 		if err != nil {
-			utils.RespondError(w, http.StatusInternalServerError, "Gagal membuat profil pelanggan.")
-			return
+			_ = tx.QueryRow(r.Context(), `SELECT id FROM customers WHERE phone = $1 LIMIT 1`, customerPhone).Scan(&customerID)
 		}
+	}
+
+	var customerIDPtr *string
+	if customerID != "" {
+		customerIDPtr = &customerID
 	}
 
 	// 2. Determine Cashier Info
@@ -228,28 +255,64 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	estCompletion := time.Now().Add(time.Duration(estHours) * time.Hour)
 
+	// Options
+	ironOption, _ := body["iron_option"].(bool)
+	if !ironOption {
+		ironOption, _ = body["ironOption"].(bool)
+	}
+	nameLower := strings.ToLower(serviceName)
+	if strings.Contains(nameLower, "setrika") || strings.Contains(nameLower, "gosok") || strings.Contains(nameLower, "iron") {
+		ironOption = true
+	}
+
+	soapOption, _ := body["soap_option"].(string)
+	if soapOption == "" {
+		soapOption, _ = body["soapOption"].(string)
+		if soapOption == "" {
+			soapOption = "bring_own"
+		}
+	}
+	perfumeOption, _ := body["perfume_option"].(string)
+	if perfumeOption == "" {
+		perfumeOption, _ = body["perfumeOption"].(string)
+		if perfumeOption == "" {
+			perfumeOption = "standard"
+		}
+	}
+	dropOffType, _ := body["drop_off_type"].(string)
+	if dropOffType == "" {
+		dropOffType, _ = body["dropOffType"].(string)
+		if dropOffType == "" {
+			dropOffType = "customer_drop"
+		}
+	}
+
 	// Insert order header
 	_, err = tx.Exec(r.Context(), `
 		INSERT INTO orders (
 			id, invoice_no, customer_id, customer_name, customer_phone, customer_address,
 			cashier_id, cashier_name, order_type, production_status, payment_status,
 			subtotal, discount_amount, total_amount, amount_paid, change_amount,
-			notes, created_at, estimated_completion_at
+			notes, created_at, estimated_completion_at,
+			payment_method, iron_option, soap_option, perfume_option, drop_off_type, is_express
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8, $9, 'received', $10,
-			$11, $12, $13, $14, $15, $16, NOW(), $17
+			$11, $12, $13, $14, $15, $16, NOW(), $17,
+			$18, $19, $20, $21, $22, $23
 		)
-	`, orderID, invoiceNo, customerID, customerName, customerPhone, customerAddress,
+	`, orderID, invoiceNo, customerIDPtr, customerName, customerPhone, customerAddress,
 		cashierID, cashierName, orderType, paymentStatus,
 		subtotal, discount, totalAmount, amountPaid, change,
 		notes, estCompletion,
+		paymentMethod, ironOption, soapOption, perfumeOption, dropOffType, isExpress,
 	)
 	if err != nil {
-		utils.RespondError(w, http.StatusInternalServerError, "Gagal membuat nota pesanan.")
+		log.Printf("❌ ERROR inserting order header %s: %v", orderID, err)
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal membuat nota pesanan: "+err.Error())
 		return
 	}
 
-	// 4. Save Main Laundry Item if present
+	// 4. Save Laundry Services (Breakdown if selected_services exists, otherwise single primary service)
 	weightKg, _ := getFloat(body["weight_kg"])
 	if weightKg == 0 {
 		weightKg, _ = getFloat(body["weightKg"])
@@ -259,18 +322,87 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		unitPrice, _ = getFloat(body["unitPrice"])
 	}
 
-	if serviceName != "" {
-		itemID := "itm_" + uuid.New().String()
-		itemSubtotal := weightKg * unitPrice
-		if itemSubtotal == 0 {
-			itemSubtotal = subtotal
+	selectedServicesRaw, ok := body["selected_services"].([]interface{})
+	if !ok {
+		selectedServicesRaw, _ = body["selectedServices"].([]interface{})
+	}
+
+	if len(selectedServicesRaw) > 0 {
+		for _, sRaw := range selectedServicesRaw {
+			sMap, ok := sRaw.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			sID, _ := sMap["id"].(string)
+			sName, _ := sMap["name"].(string)
+			sQty, _ := getFloat(sMap["quantity"])
+			if sQty == 0 {
+				sQty = 1
+			}
+			sPrice, _ := getFloat(sMap["price"])
+			sAmount, _ := getFloat(sMap["amount"])
+			if sAmount == 0 {
+				sAmount = sQty * sPrice
+			}
+			pricingModel, _ := sMap["pricingModel"].(string)
+			unit := "paket"
+			if pricingModel == "per_kg" {
+				unit = "kg"
+				if weightKg > 0 {
+					sQty = weightKg
+				}
+			} else if pricingModel == "per_mesin" {
+				unit = "mesin"
+			} else if pricingModel == "per_pcs" {
+				unit = "pcs"
+			}
+
+			itemID := "itm_" + uuid.New().String()
+			var validServiceID *string
+			if sID != "" {
+				var dbServiceID string
+				if err := tx.QueryRow(r.Context(), `SELECT id FROM services WHERE id = $1 OR code = $1 LIMIT 1`, sID).Scan(&dbServiceID); err == nil && dbServiceID != "" {
+					validServiceID = &dbServiceID
+				}
+			}
+
+			_, err = tx.Exec(r.Context(), `
+				INSERT INTO order_items (id, order_id, item_type, service_id, item_name, qty, unit, unit_price, subtotal)
+				VALUES ($1, $2, 'service', $3, $4, $5, $6, $7, $8)
+			`, itemID, orderID, validServiceID, sName, sQty, unit, sPrice, sAmount)
+			if err != nil {
+				log.Printf("❌ ERROR inserting order item in CreateOrder for order %s: %v", orderID, err)
+				utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat rincian paket layanan cucian: "+err.Error())
+				return
+			}
 		}
+	} else if serviceName != "" {
+		baseAmount, _ := getFloat(body["base_amount"])
+		if baseAmount == 0 {
+			baseAmount, _ = getFloat(body["baseAmount"])
+			if baseAmount == 0 {
+				baseAmount = subtotal
+			}
+		}
+		itemSubtotal := baseAmount
+		itemQty := weightKg
+		unit := "kg"
+		if itemQty == 0 {
+			itemQty = 1
+			unit = "paket"
+		}
+		if unitPrice == 0 && itemQty > 0 {
+			unitPrice = itemSubtotal / itemQty
+		}
+
+		itemID := "itm_" + uuid.New().String()
 		_, err = tx.Exec(r.Context(), `
 			INSERT INTO order_items (id, order_id, item_type, item_name, qty, unit, unit_price, subtotal)
-			VALUES ($1, $2, 'service', $3, $4, 'kg', $5, $6)
-		`, itemID, orderID, serviceName, weightKg, unitPrice, itemSubtotal)
+			VALUES ($1, $2, 'service', $3, $4, $5, $6, $7)
+		`, itemID, orderID, serviceName, itemQty, unit, unitPrice, itemSubtotal)
 		if err != nil {
-			utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat rincian layanan cucian.")
+			log.Printf("❌ ERROR inserting single service item for order %s: %v", orderID, err)
+			utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat rincian layanan cucian: "+err.Error())
 			return
 		}
 	}
@@ -306,41 +438,58 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 
 		if qty > 0 {
 			rItemID := "itm_" + uuid.New().String()
+			var validProdID *string
+			if prodID != "" {
+				var dbProdID string
+				if err := tx.QueryRow(r.Context(), `SELECT id FROM products WHERE id = $1 OR sku = $1 OR barcode = $1 LIMIT 1`, prodID).Scan(&dbProdID); err == nil && dbProdID != "" {
+					validProdID = &dbProdID
+				}
+			}
+
 			_, err = tx.Exec(r.Context(), `
 				INSERT INTO order_items (id, order_id, item_type, product_id, item_name, qty, unit, unit_price, subtotal)
 				VALUES ($1, $2, 'product', $3, $4, $5, 'pcs', $6, $7)
-			`, rItemID, orderID, prodID, prodName, qty, price, itemSubtotal)
+			`, rItemID, orderID, validProdID, prodName, qty, price, itemSubtotal)
 			if err != nil {
-				utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat item retail pesanan.")
+				log.Printf("❌ ERROR inserting retail item in CreateOrder for order %s: %v", orderID, err)
+				utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat item retail pesanan: "+err.Error())
 				return
 			}
 
-			// Deduct inventory stock & record mutation
-			if prodID != "" {
+			// Deduct inventory stock & record mutation if product exists in database
+			if validProdID != nil {
 				var remaining float64
 				err = tx.QueryRow(r.Context(), `
 					UPDATE products 
 					SET current_stock = GREATEST(0, current_stock - $1), updated_at = NOW() 
 					WHERE id = $2 
 					RETURNING current_stock
-				`, qty, prodID).Scan(&remaining)
+				`, qty, *validProdID).Scan(&remaining)
 
 				if err == nil {
 					_, _ = tx.Exec(r.Context(), `
 						INSERT INTO stock_mutations (id, product_id, mutation_type, qty_change, remaining_stock, reference_id, notes, created_by_user_id)
 						VALUES ($1, $2, 'sale', $3, $4, $5, 'Penjualan kasir retail', $6)
-					`, uuid.New().String(), prodID, -qty, remaining, invoiceNo, cashierID)
+					`, uuid.New().String(), *validProdID, -qty, remaining, invoiceNo, cashierID)
 				}
 			}
 		}
 	}
 
-	// 6. Deduct raw detergent if shop soap is used
-	soapOption, _ := body["soap_option"].(string)
-	if soapOption == "" {
-		soapOption, _ = body["soapOption"].(string)
+	// 6. Deduct raw detergent only if explicitly requested as bulk shop soap and not already bought via retail items
+	hasRetailSoap := false
+	for _, itRaw := range retailItemsRaw {
+		if itMap, ok := itRaw.(map[string]interface{}); ok {
+			name, _ := itMap["name"].(string)
+			nameLower := strings.ToLower(name)
+			if strings.Contains(nameLower, "sabun") || strings.Contains(nameLower, "deterjen") || strings.Contains(nameLower, "soap") {
+				hasRetailSoap = true
+				break
+			}
+		}
 	}
-	if soapOption == "shop_soap" && weightKg > 0 {
+
+	if soapOption == "shop_soap" && !hasRetailSoap && weightKg > 0 {
 		var soapID, soapName string
 		var currentStock float64
 		err = tx.QueryRow(r.Context(), `
@@ -416,8 +565,6 @@ func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request)
 	switch req.Status {
 	case "completed":
 		query = `UPDATE orders SET production_status = $1, completed_at = NOW() WHERE id = $2`
-	case "ready":
-		query = `UPDATE orders SET production_status = $1, wa_notification_sent = TRUE, wa_notification_sent_at = NOW() WHERE id = $2`
 	default:
 		query = `UPDATE orders SET production_status = $1 WHERE id = $2`
 	}
@@ -435,10 +582,143 @@ func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// Trigger automated WhatsApp notification worker safely with panic recovery
+	if req.Status == "ready" && h.WA != nil {
+		orderID := id
+		utils.SafeGo("whatsapp-ready-notification", func() {
+			if notifyErr := h.DispatchReadyNotification(orderID); notifyErr != nil {
+				log.Printf("⚠️ Background WhatsApp notification failed for order %s: %v", orderID, notifyErr)
+			}
+		})
+	}
+
 	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{
 		"message": "Status pesanan berhasil diperbarui.",
 		"status":  req.Status,
 	})
+}
+
+// ResendWANotification manually resends the ready WhatsApp notification for an order
+func (h *OrderHandler) ResendWANotification(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if id == "" {
+		utils.RespondError(w, http.StatusBadRequest, "ID pesanan tidak valid.")
+		return
+	}
+
+	if h.WA == nil {
+		utils.RespondError(w, http.StatusServiceUnavailable, "Layanan WhatsApp Gateway tidak aktif.")
+		return
+	}
+
+	if err := h.DispatchReadyNotification(id); err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal mengirim notifikasi WhatsApp: "+err.Error())
+		return
+	}
+
+	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{
+		"message":  "Notifikasi WhatsApp berhasil dikirim ulang ke pelanggan.",
+		"order_id": id,
+	})
+}
+
+// DispatchReadyNotification formats and sends a ready notification via WAHA worker
+func (h *OrderHandler) DispatchReadyNotification(orderID string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	var customerName, customerPhone, invoiceNo, paymentStatus, notes, rackLocation string
+	var totalAmount float64
+	orderQuery := `
+		SELECT 
+			customer_name, customer_phone, invoice_no, payment_status,
+			total_amount, COALESCE(notes, ''), COALESCE(rack_location, '')
+		FROM orders
+		WHERE id = $1
+	`
+	err := h.DB.Pool.QueryRow(ctx, orderQuery, orderID).Scan(
+		&customerName, &customerPhone, &invoiceNo, &paymentStatus,
+		&totalAmount, &notes, &rackLocation,
+	)
+	if err != nil {
+		log.Printf("⚠️ DispatchReadyNotification: Order not found id=%s: %v", orderID, err)
+		return err
+	}
+
+	if customerPhone == "" {
+		log.Printf("⚠️ DispatchReadyNotification: Order id=%s has no phone number", orderID)
+		return fmt.Errorf("nomor telepon customer tidak tersedia")
+	}
+
+	// Fetch store profile with graceful fallback
+	var storeName, storePhone, storeAddress string
+	storeQuery := `SELECT store_name, COALESCE(phone, ''), COALESCE(address, '') FROM store_profile LIMIT 1`
+	if storeErr := h.DB.Pool.QueryRow(ctx, storeQuery).Scan(&storeName, &storePhone, &storeAddress); storeErr != nil {
+		if !errors.Is(storeErr, pgx.ErrNoRows) {
+			log.Printf("⚠️ Query store_profile warning for order %s: %v", orderID, storeErr)
+		}
+		storeName = "Washly Laundry"
+	}
+	if storeName == "" {
+		storeName = "Washly Laundry"
+	}
+
+	// Fetch items
+	var itemsLines []string
+	rows, err := h.DB.Pool.Query(ctx, "SELECT item_name, qty, unit FROM order_items WHERE order_id = $1", orderID)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var name, unit string
+			var qty float64
+			if err := rows.Scan(&name, &qty, &unit); err == nil {
+				itemsLines = append(itemsLines, fmt.Sprintf("• %s (%.1f %s)", name, qty, unit))
+			}
+		}
+	}
+
+	itemsText := ""
+	if len(itemsLines) > 0 {
+		itemsText = "\n" + strings.Join(itemsLines, "\n")
+	} else {
+		itemsText = "\n• Layanan Laundry"
+	}
+
+	paymentLabel := "⏳ Belum Lunas"
+	if paymentStatus == "paid" {
+		paymentLabel = "✅ Lunas"
+	}
+
+	rackText := ""
+	if rackLocation != "" {
+		rackText = fmt.Sprintf("\n📍 *Nomor Rak/Lemari:* %s", rackLocation)
+	}
+
+	message := fmt.Sprintf(
+		"🧺 *%s* - Cucian Selesai & Siap Diambil! ✨\n\n"+
+			"Halo Kak *%s*,\n"+
+			"Kabar gembira! Pesanan laundry Anda dengan No. Nota *#%s* sudah selesai diproses, rapi, dan siap diambil.\n\n"+
+			"📋 *Rincian Cucian:*%s\n"+
+			"• Total Tagihan: Rp %s\n"+
+			"• Status Pembayaran: %s%s\n\n"+
+			"📍 *Lokasi Pengambilan:*\n"+
+			"%s\n"+
+			"WhatsApp Toko: %s\n\n"+
+			"Silakan tunjukkan nomor nota #%s kepada kasir saat pengambilan. Terima kasih telah mempercayakan pakaian Anda di %s! 🙏",
+		storeName, customerName, invoiceNo, itemsText,
+		utils.FormatRupiah(totalAmount), paymentLabel, rackText,
+		storeAddress, storePhone, invoiceNo, storeName,
+	)
+
+	if err := h.WA.SendTextMessage(ctx, customerPhone, message); err != nil {
+		log.Printf("⚠️ DispatchReadyNotification failed for order %s (%s): %v", orderID, customerPhone, err)
+		return err
+	}
+
+	updateQuery := `UPDATE orders SET wa_notification_sent = TRUE, wa_notification_sent_at = NOW() WHERE id = $1`
+	_, _ = h.DB.Pool.Exec(ctx, updateQuery, orderID)
+	log.Printf("✅ DispatchReadyNotification sent successfully for order %s to %s", orderID, customerPhone)
+	return nil
 }
 
 // UpdateOrderPayment records payments and updates order payment status
@@ -608,6 +888,154 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 	}
 
 	utils.RespondJSON(w, http.StatusOK, s)
+}
+
+// TrackOrder is a public endpoint allowing customers to look up their order status by invoice number without authentication
+func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
+	invoiceNo := strings.TrimSpace(chi.URLParam(r, "invoiceNo"))
+	if invoiceNo == "" {
+		utils.RespondError(w, http.StatusBadRequest, "Nomor nota wajib diisi.")
+		return
+	}
+
+	ctx := r.Context()
+	query := `
+		SELECT 
+			o.id, o.invoice_no, o.customer_name, o.customer_phone, 
+			COALESCE(o.customer_address, ''), o.cashier_name,
+			o.order_type, o.production_status, o.payment_status, o.subtotal, 
+			o.discount_amount, o.total_amount, o.amount_paid, o.change_amount,
+			COALESCE(o.notes, ''), COALESCE(o.rack_location, ''), o.wa_notification_sent,
+			o.created_at, o.estimated_completion_at, o.completed_at,
+			COALESCE(o.payment_method, 'cash'), COALESCE(o.iron_option, false),
+			COALESCE(o.soap_option, 'shop_soap'), COALESCE(o.perfume_option, 'standard'),
+			COALESCE(o.drop_off_type, 'customer_drop'), COALESCE(o.is_express, false)
+		FROM orders o
+		WHERE LOWER(o.invoice_no) = LOWER($1)
+		LIMIT 1
+	`
+
+	var o models.Order
+	var custPhone string
+	err := h.DB.Pool.QueryRow(ctx, query, invoiceNo).Scan(
+		&o.ID, &o.InvoiceNo, &o.CustomerName, &custPhone,
+		&o.CustomerAddress, &o.CashierName,
+		&o.OrderType, &o.ProductionStatus, &o.PaymentStatus, &o.Subtotal,
+		&o.DiscountAmount, &o.TotalAmount, &o.AmountPaid, &o.ChangeAmount,
+		&o.Notes, &o.RackLocation, &o.WANotificationSent,
+		&o.CreatedAt, &o.EstimatedCompletionAt, &o.CompletedAt,
+		&o.PaymentMethod, &o.IronOption,
+		&o.SoapOption, &o.PerfumeOption,
+		&o.DropOffType, &o.IsExpress,
+	)
+
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			utils.RespondError(w, http.StatusNotFound, "Pesanan dengan nomor nota tersebut tidak ditemukan.")
+			return
+		}
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal memuat status pesanan.")
+		return
+	}
+
+	// Fetch items for this order
+	itemRows, err := h.DB.Pool.Query(ctx, `
+		SELECT id, order_id, item_type, service_id, product_id, item_name, qty, unit, unit_cost_price, unit_price, subtotal, COALESCE(notes, '')
+		FROM order_items WHERE order_id = $1
+	`, o.ID)
+	if err == nil {
+		for itemRows.Next() {
+			var it models.OrderItem
+			var sID, pID *string
+			if err := itemRows.Scan(&it.ID, &it.OrderID, &it.ItemType, &sID, &pID, &it.ItemName, &it.Qty, &it.Unit, &it.UnitCostPrice, &it.UnitPrice, &it.Subtotal, &it.Notes); err == nil {
+				it.ServiceID = sID
+				it.ProductID = pID
+				o.Items = append(o.Items, it)
+
+				if it.ItemType == "product" {
+					o.RetailItems = append(o.RetailItems, it)
+					o.RetailTotal += it.Subtotal
+				} else {
+					if o.ServiceName == "" {
+						o.ServiceName = it.ItemName
+						o.ServiceType = it.ItemName
+						o.WeightKg = it.Qty
+						o.UnitPrice = it.UnitPrice
+						o.BaseAmount = it.Subtotal
+					}
+
+					// Auto-correct corrupt legacy item subtotal if single item subtotal exceeds total_amount
+					if o.TotalAmount > 0 && it.Subtotal > o.TotalAmount {
+						it.Subtotal = o.Subtotal
+						if it.Subtotal == 0 {
+							it.Subtotal = o.TotalAmount
+						}
+					}
+
+					// Detect ironing option if not already flagged in database
+					if !o.IronOption && ShouldRequireIroning(false, it.ItemName) {
+						o.IronOption = true
+					}
+				}
+			}
+		}
+		itemRows.Close()
+	}
+
+	// Fetch store profile
+	var storeName, storePhone, storeAddress, tagline string
+	_ = h.DB.Pool.QueryRow(ctx, `SELECT store_name, COALESCE(phone, ''), COALESCE(address, ''), COALESCE(tagline, '') FROM store_profile LIMIT 1`).
+		Scan(&storeName, &storePhone, &storeAddress, &tagline)
+	if storeName == "" {
+		storeName = "Washly Laundry"
+	}
+
+	// Mask phone for customer privacy
+	maskedPhone := utils.MaskPhone(custPhone)
+
+	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{
+		"order": map[string]interface{}{
+			"id":                      o.ID,
+			"invoice_no":              o.InvoiceNo,
+			"customer_name":           o.CustomerName,
+			"customer_phone_masked":   maskedPhone,
+			"service_type":            o.ServiceType,
+			"service_name":            o.ServiceName,
+			"weight_kg":               o.WeightKg,
+			"production_status":       o.ProductionStatus,
+			"status":                  o.ProductionStatus,
+			"payment_status":          o.PaymentStatus,
+			"payment_method":          o.PaymentMethod,
+			"iron_option":             o.IronOption,
+			"is_express":              o.IsExpress,
+			"soap_option":             o.SoapOption,
+			"perfume_option":          o.PerfumeOption,
+			"drop_off_type":           o.DropOffType,
+			"total_amount":            o.TotalAmount,
+			"amount_paid":             o.AmountPaid,
+			"notes":                   o.Notes,
+			"rack_location":           o.RackLocation,
+			"created_at":              o.CreatedAt,
+			"estimated_completion_at": o.EstimatedCompletionAt,
+			"completed_at":            o.CompletedAt,
+			"items":                   o.Items,
+		},
+		"store": map[string]interface{}{
+			"store_name": storeName,
+			"phone":      storePhone,
+			"address":    storeAddress,
+			"tagline":    tagline,
+		},
+	})
+}
+
+// ShouldRequireIroning determines if an order requires the ironing/gosok workflow step
+func ShouldRequireIroning(ironOption bool, itemName string) bool {
+	if ironOption {
+		return true
+	}
+	nameLower := strings.ToLower(itemName)
+	return strings.Contains(nameLower, "setrika") || strings.Contains(nameLower, "gosok") || strings.Contains(nameLower, "iron")
 }
 
 func getFloat(val interface{}) (float64, bool) {

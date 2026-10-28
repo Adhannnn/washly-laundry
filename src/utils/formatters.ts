@@ -87,7 +87,7 @@ ${store.tagline ? `_${store.tagline}_\n` : ''}📍 ${store.address}
 *DETAIL CUCIAN:*
 ${serviceDetails}
 • Gosok/Setrika: ${order.ironOption ? 'Ya' : 'Tidak (Hanya Cuci/Lipat)'}
-• Sabun: ${order.soapOption === 'shop_soap' ? 'Sabun Toko' : 'Bawa Sendiri'}
+• Sabun: ${order.soapOption === 'shop_soap' ? 'Sabun Toko (Beli Retail)' : 'Bawa Sendiri / Tanpa Sabun'}
 • Drop-off / Kirim: ${
     order.dropOffType === 'customer_drop'
       ? 'Antar Sendiri'

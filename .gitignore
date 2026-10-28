@@ -29,3 +29,6 @@ server/api
 *.sln
 *.sw?
 desktop.ini
+
+# Test artifacts
+scripts/*.png

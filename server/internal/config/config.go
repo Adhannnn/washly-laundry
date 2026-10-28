@@ -13,6 +13,9 @@ type Config struct {
 	DefaultOwnerPass   string
 	DefaultCashierPass string
 	Environment        string
+	WAHAURL            string
+	WAHASession        string
+	WAHAAPIKey         string
 }
 
 func Load() (*Config, error) {
@@ -53,6 +56,9 @@ func Load() (*Config, error) {
 		DefaultOwnerPass:   getEnvOrDefault("DEFAULT_OWNER_PASSWORD", "washly123"),
 		DefaultCashierPass: getEnvOrDefault("DEFAULT_CASHIER_PASSWORD", "kasir123"),
 		Environment:        getEnvOrDefault("ENV", getEnvOrDefault("NODE_ENV", "development")),
+		WAHAURL:            getEnvOrDefault("WAHA_URL", "http://localhost:3000"),
+		WAHASession:        getEnvOrDefault("WAHA_SESSION", "default"),
+		WAHAAPIKey:         getEnvOrDefault("WAHA_API_KEY", getEnvOrDefault("WAHA_DASHBOARD_PASSWORD", "washlydev2026")),
 	}, nil
 }
 

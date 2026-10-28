@@ -15,6 +15,7 @@ import {
   X,
   ArrowRight,
   User,
+  Loader2,
 } from 'lucide-react';
 import { InventoryItem, OrderItemRetail, PaymentMethod, ProductCategory } from '../../types';
 import { formatRupiah } from '../../utils/formatters';
@@ -28,7 +29,7 @@ interface RetailPOSTabProps {
     paymentMethod: PaymentMethod,
     amountPaid: number,
     customerName?: string
-  ) => void;
+  ) => Promise<void> | void;
   onAddItem?: (item: Omit<InventoryItem, 'id' | 'updatedAt'>) => void;
 }
 
@@ -49,6 +50,7 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [amountPaid, setAmountPaid] = useState<number>(0);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   // Modal State Tambah Barang Baru
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
@@ -221,25 +223,33 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
     }
   };
 
-  const handleCheckout = (e?: React.FormEvent) => {
+  const handleCheckout = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (isSubmitting) return;
     if (cart.length === 0) {
       alert('Keranjang belanja masih kosong! Pilih produk terlebih dahulu.');
       return;
     }
 
-    onCompleteRetailSale(
-      cart,
-      cartTotal,
-      paymentMethod,
-      finalAmountPaid,
-      customerName.trim() || undefined
-    );
+    setIsSubmitting(true);
+    try {
+      await onCompleteRetailSale(
+        cart,
+        cartTotal,
+        paymentMethod,
+        finalAmountPaid,
+        customerName.trim() || undefined
+      );
 
-    setCart([]);
-    setCustomerName('');
-    setAmountPaid(0);
-    setIsMobileDrawerOpen(false);
+      setCart([]);
+      setCustomerName('');
+      setAmountPaid(0);
+      setIsMobileDrawerOpen(false);
+    } catch (err: any) {
+      alert('Gagal menyelesaikan transaksi: ' + (err?.message || 'Terjadi kesalahan'));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const categories = [
@@ -644,15 +654,24 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
             <button
               type="button"
               onClick={() => handleCheckout()}
-              disabled={cart.length === 0}
+              disabled={cart.length === 0 || isSubmitting}
               className={`w-full py-4 px-4 rounded-xl font-black text-sm tracking-wide shadow-md transition-all flex items-center justify-center gap-2 ${
-                cart.length > 0
+                cart.length > 0 && !isSubmitting
                   ? 'bg-cyan-700 hover:bg-cyan-800 active:scale-[0.99] text-white cursor-pointer'
-                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                  : 'bg-slate-200 text-slate-400 cursor-not-allowed opacity-75'
               }`}
             >
-              <Check size={18} strokeWidth={3} />
-              <span>SELESAIKAN PENJUALAN RETAIL</span>
+              {isSubmitting ? (
+                <>
+                  <Loader2 size={18} className="animate-spin" />
+                  <span>MEMPROSES...</span>
+                </>
+              ) : (
+                <>
+                  <Check size={18} strokeWidth={3} />
+                  <span>SELESAIKAN PENJUALAN RETAIL</span>
+                </>
+              )}
             </button>
           </div>
         </div>
@@ -854,11 +873,25 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
             {/* Confirm Submit */}
             <button
               type="button"
+              disabled={cart.length === 0 || isSubmitting}
               onClick={() => handleCheckout()}
-              className="w-full py-4 px-4 rounded-xl bg-cyan-700 active:bg-cyan-800 text-white font-black text-sm tracking-wide shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+              className={`w-full py-4 px-4 rounded-xl text-white font-black text-sm tracking-wide shadow-md transition-all flex items-center justify-center gap-2 ${
+                cart.length > 0 && !isSubmitting
+                  ? 'bg-cyan-700 active:bg-cyan-800 cursor-pointer'
+                  : 'bg-slate-200 text-slate-400 cursor-not-allowed opacity-75'
+              }`}
             >
-              <Check size={18} strokeWidth={3} />
-              <span>SELESAIKAN PEMBAYARAN</span>
+              {isSubmitting ? (
+                <>
+                  <Loader2 size={18} className="animate-spin" />
+                  <span>MEMPROSES...</span>
+                </>
+              ) : (
+                <>
+                  <Check size={18} strokeWidth={3} />
+                  <span>SELESAIKAN PEMBAYARAN</span>
+                </>
+              )}
             </button>
           </div>
         </div>
