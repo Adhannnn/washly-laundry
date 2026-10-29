@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Plus,
   Menu,
   X,
   CheckCircle2,
@@ -17,7 +16,7 @@ interface NavbarProps {
   summary: DashboardSummary;
   activeTab: string;
   setActiveTab: (tab: string) => void;
-  onOpenQuickPOS: () => void;
+  onOpenQuickPOS?: () => void;
   onOpenTracking?: () => void;
   isMobileMenuOpen: boolean;
   setIsMobileMenuOpen: (open: boolean) => void;
@@ -31,7 +30,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   storeProfile,
   summary,
   setActiveTab,
-  onOpenQuickPOS,
   onOpenTracking,
   isMobileMenuOpen,
   setIsMobileMenuOpen,
@@ -156,14 +154,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
-            {/* Primary Action Button: + Transaksi Baru */}
-            <button
-              onClick={onOpenQuickPOS}
-              className="inline-flex items-center gap-1.5 bg-teal-700 hover:bg-teal-800 active:bg-teal-900 text-white font-semibold px-3 py-1.5 rounded-lg text-xs sm:text-sm shadow-xs transition-colors focus:outline-none focus:ring-2 focus:ring-teal-600 focus:ring-offset-1"
-            >
-              <Plus size={16} strokeWidth={2.5} />
-              <span>Transaksi Baru</span>
-            </button>
 
             {/* User Session & Logout */}
             {currentUser && (

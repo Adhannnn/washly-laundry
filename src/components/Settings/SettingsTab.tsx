@@ -31,6 +31,7 @@ import {
 import { LaundryService, PricingConfig, StoreProfile, UserSession, WhatsAppStatus } from '../../types';
 import { api } from '../../services/api';
 import { formatRupiah } from '../../utils/formatters';
+import { CurrencyInput } from '../common/CurrencyInput';
 
 const CATEGORY_OPTIONS = [
   { value: 'kiloan', label: 'Kiloan (Pakaian, Seragam, dll)' },
@@ -964,16 +965,13 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       </label>
                       <div className="relative">
                         <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                        <input
-                          type="number"
+                        <CurrencyInput
                           required
-                          min={0}
-                          step={500}
                           value={serviceForm.base_price}
-                          onChange={(e) =>
+                          onChange={(val) =>
                             setServiceForm({
                               ...serviceForm,
-                              base_price: parseFloat(e.target.value) || 0,
+                              base_price: val,
                             })
                           }
                           className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"

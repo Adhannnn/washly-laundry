@@ -9,7 +9,6 @@ import {
   Minus,
   Banknote,
   QrCode,
-  Building2,
   Clock,
   RotateCcw,
   ArrowRight,
@@ -32,7 +31,8 @@ import {
   LaundryService,
 } from '../../types';
 import { storage } from '../../services/storage';
-import { formatRupiah } from '../../utils/formatters';
+import { formatRupiah, formatNumber } from '../../utils/formatters';
+import { CurrencyInput } from '../common/CurrencyInput';
 
 interface LaundryPOSTabProps {
   services?: LaundryService[];
@@ -1550,7 +1550,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
               <div className="space-y-3 pt-1">
                 <div className="space-y-1.5">
                   <label className="block text-xs font-bold text-slate-700">Metode Pembayaran:</label>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => setPaymentMethod('cash')}
@@ -1575,18 +1575,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                       <QrCode size={14} />
                       <span>QRIS</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('transfer')}
-                      className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1 ${
-                        paymentMethod === 'transfer'
-                          ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      <Building2 size={14} />
-                      <span>Transfer</span>
-                    </button>
                   </div>
                 </div>
 
@@ -1599,12 +1587,11 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
                     <div className="relative">
                       <span className="absolute left-3 top-2.5 text-xs font-bold text-slate-400">Rp</span>
-                      <input
+                      <CurrencyInput
                         id={cashAmountId}
-                        type="number"
-                        placeholder={totalAmount.toString()}
-                        value={amountPaidInput || ''}
-                        onChange={(e) => setAmountPaidInput(parseFloat(e.target.value) || 0)}
+                        placeholder={formatNumber(totalAmount)}
+                        value={amountPaidInput}
+                        onChange={(val) => setAmountPaidInput(val)}
                         className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 bg-white font-mono font-black text-slate-900 text-base focus:outline-none focus:ring-2 focus:ring-cyan-600 tabular-nums"
                       />
                     </div>
@@ -1827,7 +1814,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
             {paymentStatus === 'paid' && (
               <div className="space-y-2 pt-1">
                 <label className="block text-xs font-bold text-slate-700">Metode Bayar:</label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('cash')}
@@ -1850,27 +1837,15 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                   >
                     📱 QRIS
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod('transfer')}
-                    className={`py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                      paymentMethod === 'transfer'
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-700 border-slate-200'
-                    }`}
-                  >
-                    🏦 Transfer
-                  </button>
                 </div>
 
                 {paymentMethod === 'cash' && (
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
                     <label className="block text-xs font-bold text-slate-700">Uang Diterima:</label>
-                    <input
-                      type="number"
-                      placeholder={totalAmount.toString()}
-                      value={amountPaidInput || ''}
-                      onChange={(e) => setAmountPaidInput(parseFloat(e.target.value) || 0)}
+                    <CurrencyInput
+                      placeholder={formatNumber(totalAmount)}
+                      value={amountPaidInput}
+                      onChange={(val) => setAmountPaidInput(val)}
                       className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold text-slate-900 text-base tabular-nums bg-white"
                     />
 

@@ -5,7 +5,6 @@ import {
   Printer,
   ArrowRight,
   Trash2,
-  Tag,
   Banknote,
   QrCode,
   MessageSquare,
@@ -455,14 +454,6 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                           <Printer size={14} />
                         </button>
 
-                        {/* Print Tag Label */}
-                        <button
-                          onClick={() => onSelectOrder(order, 'tag')}
-                          className="p-1.5 rounded text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
-                          title="Cetak Tag Label Baju"
-                        >
-                          <Tag size={14} />
-                        </button>
 
                         {/* Delete button */}
                         <button
