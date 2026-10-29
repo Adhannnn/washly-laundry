@@ -160,26 +160,60 @@ func (h *ServiceHandler) UpdateService(w http.ResponseWriter, r *http.Request) {
 		req.EstDurationHours = req.EstDurationMinutes / 60
 	}
 
-	_, err := h.DB.Pool.Exec(r.Context(), `
+	// Otomatis sesuaikan code dari nama jika code kosong
+	if strings.TrimSpace(req.Code) == "" && strings.TrimSpace(req.Name) != "" {
+		req.Code = GenerateServiceCode(req.Name)
+	}
+
+	res, err := h.DB.Pool.Exec(r.Context(), `
 		UPDATE services
 		SET name = COALESCE(NULLIF($1, ''), name),
-		    base_price = CASE WHEN $2 >= 0 THEN $2 ELSE base_price END,
-		    category = COALESCE(NULLIF($3, ''), category),
-		    unit = COALESCE(NULLIF($4, ''), unit),
-		    est_duration_hours = CASE WHEN $5 > 0 THEN $5 ELSE est_duration_hours END,
-		    est_duration_minutes = CASE WHEN $6 > 0 THEN $6 ELSE est_duration_minutes END,
-		    requires_ironing = $7,
-		    pricing_model = COALESCE(NULLIF($8, ''), pricing_model),
-		    description = COALESCE($9, description),
-		    is_active = $10,
-		    sort_order = $11,
+		    code = COALESCE(NULLIF($2, ''), code),
+		    base_price = CASE WHEN $3 >= 0 THEN $3 ELSE base_price END,
+		    category = COALESCE(NULLIF($4, ''), category),
+		    unit = COALESCE(NULLIF($5, ''), unit),
+		    est_duration_hours = CASE WHEN $6 > 0 THEN $6 ELSE est_duration_hours END,
+		    est_duration_minutes = CASE WHEN $7 > 0 THEN $7 ELSE est_duration_minutes END,
+		    requires_ironing = $8,
+		    pricing_model = COALESCE(NULLIF($9, ''), pricing_model),
+		    description = COALESCE($10, description),
+		    is_active = $11,
+		    sort_order = CASE WHEN $12 > 0 THEN $12 ELSE sort_order END,
 		    updated_at = NOW()
-		WHERE id = $12
-	`, req.Name, req.BasePrice, req.Category, req.Unit, req.EstDurationHours, req.EstDurationMinutes, req.RequiresIroning, req.PricingModel, req.Description, req.IsActive, req.SortOrder, id)
+		WHERE id = $13
+	`, req.Name, req.Code, req.BasePrice, req.Category, req.Unit, req.EstDurationHours, req.EstDurationMinutes, req.RequiresIroning, req.PricingModel, req.Description, req.IsActive, req.SortOrder, id)
 
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui layanan.")
 		return
+	}
+
+	// Jika layanan belum pernah ada di database (misal data dari localStorage / pre-seeded), lakukan upsert
+	if res.RowsAffected() == 0 && strings.TrimSpace(req.Name) != "" {
+		if req.Code == "" {
+			req.Code = GenerateServiceCode(req.Name)
+		}
+		if req.EstDurationMinutes <= 0 {
+			req.EstDurationMinutes = 1440
+		}
+		req.EstDurationHours = req.EstDurationMinutes / 60
+
+		_, _ = h.DB.Pool.Exec(r.Context(), `
+			INSERT INTO services (id, code, name, category, unit, base_price, est_duration_hours, est_duration_minutes, requires_ironing, pricing_model, description, is_active, sort_order)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+			ON CONFLICT (id) DO UPDATE SET
+				name = EXCLUDED.name,
+				code = EXCLUDED.code,
+				category = EXCLUDED.category,
+				unit = EXCLUDED.unit,
+				base_price = EXCLUDED.base_price,
+				est_duration_hours = EXCLUDED.est_duration_hours,
+				est_duration_minutes = EXCLUDED.est_duration_minutes,
+				pricing_model = EXCLUDED.pricing_model,
+				description = EXCLUDED.description,
+				is_active = EXCLUDED.is_active,
+				updated_at = NOW()
+		`, id, req.Code, req.Name, req.Category, req.Unit, req.BasePrice, req.EstDurationHours, req.EstDurationMinutes, req.RequiresIroning, req.PricingModel, req.Description, req.IsActive, req.SortOrder)
 	}
 
 	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{"message": "Layanan berhasil diperbarui."})

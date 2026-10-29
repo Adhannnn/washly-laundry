@@ -143,6 +143,9 @@ class StorageService {
       if (data) {
         list = JSON.parse(data);
       }
+      if (!Array.isArray(list) || list.length === 0) {
+        list = [...defaultServices];
+      }
       const idx = list.findIndex((s) => s.id === service.id);
       if (idx >= 0) {
         list[idx] = { ...list[idx], ...service };
@@ -165,19 +168,30 @@ class StorageService {
   deleteService(id: string): void {
     try {
       const data = localStorage.getItem(KEYS.SERVICES);
+      let list: LaundryService[] = [];
       if (data) {
-        const list: LaundryService[] = JSON.parse(data);
-        const target = list.find((s) => s.id === id);
-        if (target) {
-          target.deleted_at = new Date().toISOString();
-          target.is_active = false;
-        }
-        localStorage.setItem(KEYS.SERVICES, JSON.stringify(list));
-        return;
+        list = JSON.parse(data);
       }
-    } catch {}
-    const services = this.getServices();
-    this.saveServices(services.filter((s) => s.id !== id));
+      if (!Array.isArray(list) || list.length === 0) {
+        list = [...defaultServices];
+      }
+      const target = list.find((s) => s.id === id);
+      if (target) {
+        target.deleted_at = new Date().toISOString();
+        target.is_active = false;
+      }
+      this.saveServices(list);
+    } catch {
+      const services = this.getServices();
+      const target = services.find((s) => s.id === id);
+      if (target) {
+        target.deleted_at = new Date().toISOString();
+        target.is_active = false;
+        this.saveServices(services);
+      } else {
+        this.saveServices(services.filter((s) => s.id !== id));
+      }
+    }
   }
 
   // INVENTORY

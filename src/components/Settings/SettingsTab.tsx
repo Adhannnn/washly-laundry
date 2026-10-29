@@ -140,7 +140,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
   // Dynamic Categories from Services
   const serviceCategories = useMemo(() => {
-    const cats = Array.from(new Set(services.map((s) => s.category))).filter(Boolean);
+    const cats = Array.from(new Set(services.map((s) => s.category?.toLowerCase()))).filter(Boolean);
     return cats.length > 0 ? cats : ['kiloan', 'satuan'];
   }, [services]);
 
@@ -153,13 +153,28 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     return [...CATEGORY_OPTIONS, ...extra];
   }, [serviceCategories]);
 
+  // Dynamic Units from Services
+  const serviceUnits = useMemo(() => {
+    const units = Array.from(new Set(services.map((s) => s.unit?.toLowerCase()))).filter(Boolean);
+    return units;
+  }, [services]);
+
+  // Opsi dropdown satuan unit (menggabungkan opsi default dan satuan kustom yang ada)
+  const unitDropdownOptions = useMemo(() => {
+    const known = new Set(UNIT_OPTIONS.map((u) => u.value));
+    const extra = serviceUnits
+      .filter((u) => !known.has(u))
+      .map((u) => ({ value: u, label: `${u.charAt(0).toUpperCase() + u.slice(1)} (${u})` }));
+    return [...UNIT_OPTIONS, ...extra];
+  }, [serviceUnits]);
+
   // Filtered Services List (Memastikan layanan terhapus / deleted_at tidak pernah tampil di UI)
   const filteredServices = useMemo(() => {
     return services.filter((s) => {
       if (s.deleted_at) {
         return false;
       }
-      if (serviceCategoryFilter !== 'all' && s.category !== serviceCategoryFilter) {
+      if (serviceCategoryFilter !== 'all' && s.category?.toLowerCase() !== serviceCategoryFilter.toLowerCase()) {
         return false;
       }
       if (serviceSearchQuery.trim()) {
@@ -183,11 +198,16 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
   const handleOpenEditService = (service: LaundryService) => {
     setEditingService(service);
+    const normalizedPricing =
+      service.pricing_model === 'per_pcs'
+        ? 'per_unit'
+        : service.pricing_model ||
+          (service.unit === 'kg' ? 'per_kg' : service.unit === 'mesin' ? 'per_mesin' : 'per_unit');
     setServiceForm({
       name: service.name,
-      category: service.category,
-      unit: service.unit,
-      pricing_model: service.pricing_model || (service.unit === 'kg' ? 'per_kg' : service.unit === 'mesin' ? 'per_mesin' : 'per_unit'),
+      category: service.category ? service.category.toLowerCase() : 'kiloan',
+      unit: service.unit ? service.unit.toLowerCase() : 'kg',
+      pricing_model: normalizedPricing,
       base_price: service.base_price,
       est_duration_minutes: service.est_duration_minutes || (service.est_duration_hours ? service.est_duration_hours * 60 : 1440),
       description: service.description || '',
@@ -212,8 +232,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
     setServiceSaving(true);
     try {
-      // Otomatis isi code dari nama layanan, tidak perlu input manual
-      const codeVal = editingService?.code || generateServiceCode(serviceForm.name);
+      // Otomatis isi code dari nama layanan, jika nama berubah perbarui code
+      const isEditing = Boolean(editingService);
+      const codeVal =
+        isEditing && editingService!.name.trim() === serviceForm.name.trim() && editingService!.code
+          ? editingService!.code
+          : generateServiceCode(serviceForm.name);
       const idVal = editingService?.id || `srv_${codeVal.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${Date.now().toString().slice(-4)}`;
       const durationMin = Number(serviceForm.est_duration_minutes) || 1440;
 
@@ -896,7 +920,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                         }}
                         className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-sm text-slate-900 bg-white focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600 cursor-pointer"
                       >
-                        {UNIT_OPTIONS.map((opt) => (
+                        {unitDropdownOptions.map((opt) => (
                           <option key={opt.value} value={opt.value}>
                             {opt.label}
                           </option>
@@ -928,7 +952,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                           desc: 'Dikalikan jumlah potong/pasang/pcs',
                         },
                       ].map((m) => {
-                        const isSelected = serviceForm.pricing_model === m.id;
+                        const isSelected =
+                          serviceForm.pricing_model === m.id ||
+                          (m.id === 'per_unit' && serviceForm.pricing_model === 'per_pcs');
                         return (
                           <div
                             key={m.id}
@@ -1082,7 +1108,13 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       className="px-5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold shadow-md active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       {serviceSaving && <Loader2 size={14} className="animate-spin" />}
-                      <span>{serviceSaving ? 'Menyimpan...' : 'Simpan Layanan'}</span>
+                      <span>
+                        {serviceSaving
+                          ? 'Menyimpan...'
+                          : editingService
+                          ? 'Simpan Perubahan'
+                          : 'Tambah Layanan'}
+                      </span>
                     </button>
                   </div>
                 </form>

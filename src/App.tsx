@@ -358,24 +358,61 @@ export function App() {
     refreshAll();
   };
 
-  // 8. Service catalog actions
+  // 8. Service catalog actions (Tambah, Edit, Hapus dengan Optimistic Update & Offline Fallback)
   const handleSaveService = async (service: LaundryService) => {
-    if (service.id && services.some((s) => s.id === service.id)) {
-      await api.updateService(service.id, service);
-    } else {
-      await api.createService(service);
+    // 1. Optimistic UI update
+    setServices((prev) => {
+      const exists = prev.some((s) => s.id === service.id);
+      if (exists) {
+        return prev.map((s) => (s.id === service.id ? { ...s, ...service } : s));
+      }
+      return [...prev, service];
+    });
+
+    // 2. Local-first storage persistence
+    storage.saveService(service);
+
+    // 3. Backend synchronization
+    try {
+      if (service.id && services.some((s) => s.id === service.id)) {
+        await api.updateService(service.id, service);
+      } else {
+        const created = await api.createService(service);
+        if (created && created.id && created.id !== service.id) {
+          setServices((prev) => prev.map((s) => (s.id === service.id ? created : s)));
+          storage.saveService(created);
+        }
+      }
+    } catch (e) {
+      console.warn('[App] Backend sync error for service, offline storage used:', e);
     }
     await refreshAll();
   };
 
   const handleDeleteService = async (id: string) => {
     setServices((prev) => prev.filter((s) => s.id !== id));
-    await api.deleteService(id);
+    storage.deleteService(id);
+    try {
+      await api.deleteService(id);
+    } catch (e) {
+      console.warn('[App] Backend delete error for service:', e);
+    }
     await refreshAll();
   };
 
   const handleToggleServiceActive = async (id: string, active: boolean) => {
-    await api.updateService(id, { is_active: active });
+    setServices((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, is_active: active } : s))
+    );
+    const existing = storage.getServices().find((s) => s.id === id);
+    if (existing) {
+      storage.saveService({ ...existing, is_active: active });
+    }
+    try {
+      await api.updateService(id, { is_active: active });
+    } catch (e) {
+      console.warn('[App] Backend toggle error for service:', e);
+    }
     await refreshAll();
   };
 
