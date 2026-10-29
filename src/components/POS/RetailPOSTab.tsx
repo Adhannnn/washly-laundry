@@ -18,7 +18,8 @@ import {
   Loader2,
 } from 'lucide-react';
 import { InventoryItem, OrderItemRetail, PaymentMethod, ProductCategory } from '../../types';
-import { formatRupiah } from '../../utils/formatters';
+import { formatRupiah, formatNumber } from '../../utils/formatters';
+import { CurrencyInput } from '../common/CurrencyInput';
 
 interface RetailPOSTabProps {
   inventory: InventoryItem[];
@@ -606,12 +607,11 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
 
                 <div className="relative">
                   <span className="absolute left-3 top-2.5 text-xs font-bold text-slate-400">Rp</span>
-                  <input
+                  <CurrencyInput
                     id={cashAmountId}
-                    type="number"
-                    placeholder={cartTotal.toString()}
-                    value={amountPaid || ''}
-                    onChange={(e) => setAmountPaid(parseFloat(e.target.value) || 0)}
+                    placeholder={formatNumber(cartTotal)}
+                    value={amountPaid}
+                    onChange={(val) => setAmountPaid(val)}
                     className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 bg-white font-mono font-black text-slate-900 text-base focus:outline-none focus:ring-2 focus:ring-cyan-600 tabular-nums"
                   />
                 </div>
@@ -828,11 +828,10 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
             {paymentMethod === 'cash' && cartTotal > 0 && (
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
                 <label className="block text-xs font-bold text-slate-700">Uang Diterima:</label>
-                <input
-                  type="number"
-                  placeholder={cartTotal.toString()}
-                  value={amountPaid || ''}
-                  onChange={(e) => setAmountPaid(parseFloat(e.target.value) || 0)}
+                <CurrencyInput
+                  placeholder={formatNumber(cartTotal)}
+                  value={amountPaid}
+                  onChange={(val) => setAmountPaid(val)}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold text-slate-900 text-base tabular-nums bg-white"
                 />
 
@@ -981,13 +980,11 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Harga Jual (Rp) *
                   </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="500"
+                  <CurrencyInput
                     required
-                    value={newItemSellingPrice || ''}
-                    onChange={(e) => setNewItemSellingPrice(Math.max(0, parseInt(e.target.value) || 0))}
+                    placeholder="0"
+                    value={newItemSellingPrice}
+                    onChange={(val) => setNewItemSellingPrice(val)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-cyan-800 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 tabular-nums"
                   />
                   <span className="text-[11px] font-semibold text-slate-500 mt-1 block">
@@ -999,13 +996,10 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Harga Modal / Beli (Rp)
                   </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="500"
-                    value={newItemCostPrice || ''}
-                    onChange={(e) => setNewItemCostPrice(Math.max(0, parseInt(e.target.value) || 0))}
+                  <CurrencyInput
                     placeholder="0"
+                    value={newItemCostPrice}
+                    onChange={(val) => setNewItemCostPrice(val)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 tabular-nums"
                   />
                   <span className="text-[11px] font-medium text-slate-400 mt-1 block">

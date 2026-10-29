@@ -12,7 +12,21 @@ export const formatRupiah = (amount: number): string => {
 };
 
 export const formatNumber = (num: number): string => {
+  if (num === null || num === undefined || isNaN(num)) return '0';
   return new Intl.NumberFormat('id-ID').format(num);
+};
+
+export const formatThousand = (val: number | string | undefined | null): string => {
+  if (val === null || val === undefined || val === '') return '';
+  const num = typeof val === 'number' ? val : parseInt(val.toString().replace(/\D/g, ''), 10);
+  if (isNaN(num)) return '';
+  return formatNumber(num);
+};
+
+export const parseThousand = (val: string | undefined | null): number => {
+  if (!val) return 0;
+  const digits = val.replace(/\D/g, '');
+  return digits ? parseInt(digits, 10) : 0;
 };
 
 export const formatDate = (dateInput: string | Date): string => {
