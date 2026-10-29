@@ -105,3 +105,21 @@ func TestNormalizeDurationMinutes(t *testing.T) {
 		})
 	}
 }
+
+func TestServiceCodeSlugConsistency(t *testing.T) {
+	nameCases := []struct {
+		name string
+		want string
+	}{
+		{"Cuci Sepatu Premium Clean", "CUCI_SEPATU_PREMIUM_CLEAN"},
+		{"Setrika Kilat (1 Jam Jadi!)", "SETRIKA_KILAT_1_JAM_JADI"},
+		{"Cuci Bedcover & Boneka Jumbo", "CUCI_BEDCOVER_BONEKA_JUMBO"},
+	}
+
+	for _, tc := range nameCases {
+		code := GenerateServiceCode(tc.name)
+		if code != tc.want {
+			t.Errorf("GenerateServiceCode(%q) = %q; want %q", tc.name, code, tc.want)
+		}
+	}
+}
