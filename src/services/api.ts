@@ -359,24 +359,28 @@ class ApiService {
   async getServices(): Promise<LaundryService[]> {
     const data = await this.request<any[]>('/api/services');
     if (data && Array.isArray(data)) {
+      const localServices = storage.getServices();
+      const localMap = new Map(localServices.map((s) => [s.id, s]));
+
       const mapped: LaundryService[] = data.map((s) => {
+        const local = localMap.get(s.id);
         const estMin = parseInt(s.est_duration_minutes, 10) || (parseInt(s.est_duration_hours, 10) ? parseInt(s.est_duration_hours, 10) * 60 : 1440);
         const estHr = parseInt(s.est_duration_hours, 10) || Math.round(estMin / 60);
         return {
           id: s.id,
-          code: s.code || `SRV_${s.id}`,
+          code: s.code || local?.code || `SRV_${s.id}`,
           name: s.name,
-          category: s.category || 'kiloan',
-          unit: s.unit || 'kg',
+          category: s.category || local?.category || 'kiloan',
+          unit: s.unit || local?.unit || 'kg',
           base_price: parseFloat(s.base_price) || 0,
           est_duration_minutes: estMin,
           est_duration_hours: estHr,
-          requires_ironing: Boolean(s.requires_ironing),
-          pricing_model: s.pricing_model || 'per_unit',
-          description: s.description || '',
+          requires_ironing: Boolean(s.requires_ironing ?? local?.requires_ironing),
+          pricing_model: s.pricing_model || local?.pricing_model || 'per_unit',
+          description: s.description ?? local?.description ?? '',
           is_active: s.is_active !== false,
-          sort_order: parseInt(s.sort_order, 10) || 0,
-          badge: s.badge || undefined,
+          sort_order: parseInt(s.sort_order, 10) || local?.sort_order || 0,
+          badge: s.badge || local?.badge || undefined,
         };
       });
       // Keep local storage in sync as offline backup
@@ -448,24 +452,22 @@ class ApiService {
       updates.est_duration_hours = Math.round(updates.est_duration_minutes / 60);
     }
 
+    // Update in local cache immediately for offline-first resilience
+    const existing = storage.getServices();
+    const target = existing.find((s) => s.id === id);
+    storage.saveService({ ...(target || {}), ...updates, id } as LaundryService);
+
     await this.request(`/api/services/${id}`, {
       method: 'PUT',
       body: JSON.stringify(updates),
     });
-
-    // Update in local cache
-    const existing = storage.getServices();
-    const target = existing.find((s) => s.id === id);
-    if (target) {
-      storage.saveService({ ...target, ...updates });
-    }
   }
 
   async deleteService(id: string): Promise<void> {
+    storage.deleteService(id);
     await this.request(`/api/services/${id}`, {
       method: 'DELETE',
     });
-    storage.deleteService(id);
   }
 
   // PRICING CONFIG
