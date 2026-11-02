@@ -11,7 +11,6 @@ import {
   Shirt,
   Banknote,
   QrCode,
-  Building2,
   X,
   ArrowRight,
   User,
@@ -558,11 +557,11 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
             {/* Payment Method */}
             <div className="space-y-1.5 pt-1">
               <label className="block text-xs font-bold text-slate-700">Metode Pembayaran:</label>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('cash')}
-                  className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                  className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                     paymentMethod === 'cash'
                       ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
                       : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -574,7 +573,7 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('qris')}
-                  className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                  className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                     paymentMethod === 'qris'
                       ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
                       : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -582,18 +581,6 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                 >
                   <QrCode size={14} />
                   <span>QRIS</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('transfer')}
-                  className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1 ${
-                    paymentMethod === 'transfer'
-                      ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <Building2 size={14} />
-                  <span>Transfer</span>
                 </button>
               </div>
             </div>
@@ -787,39 +774,30 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
             {/* Payment Method */}
             <div className="space-y-1.5 pt-1">
               <label className="block text-xs font-bold text-slate-700">Metode Bayar:</label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('cash')}
-                  className={`py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  className={`py-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                     paymentMethod === 'cash'
                       ? 'bg-slate-900 text-white border-slate-900'
                       : 'bg-white text-slate-700 border-slate-200'
                   }`}
                 >
-                  💵 Tunai
+                  <Banknote size={14} />
+                  <span>Tunai</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('qris')}
-                  className={`py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  className={`py-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                     paymentMethod === 'qris'
                       ? 'bg-slate-900 text-white border-slate-900'
                       : 'bg-white text-slate-700 border-slate-200'
                   }`}
                 >
-                  📱 QRIS
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('transfer')}
-                  className={`py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                    paymentMethod === 'transfer'
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-700 border-slate-200'
-                  }`}
-                >
-                  🏦 Transfer
+                  <QrCode size={14} />
+                  <span>QRIS</span>
                 </button>
               </div>
             </div>
