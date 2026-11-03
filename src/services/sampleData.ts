@@ -7,6 +7,7 @@ import {
   LaundryOrder,
   StockMovement,
   LaundryService,
+  DailyExpense,
 } from '../types';
 
 export const defaultServices: LaundryService[] = [
@@ -296,3 +297,48 @@ export const defaultInventory: InventoryItem[] = [
 export const defaultStockMovements: StockMovement[] = [];
 
 export const defaultOrders: LaundryOrder[] = [];
+
+// Format helper for sample dates (today and yesterday)
+const todayIso = new Date().toISOString().slice(0, 10);
+const yesterday = new Date();
+yesterday.setDate(yesterday.getDate() - 1);
+const yesterdayIso = yesterday.toISOString().slice(0, 10);
+
+export const defaultExpenses: DailyExpense[] = [
+  {
+    id: 'exp-1',
+    date: todayIso,
+    category: 'detergent_chemical',
+    amount: 50000,
+    notes: 'Beli sabun cuci cair matic 5 liter',
+    recordedBy: 'Kasir Outlet',
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: 'exp-2',
+    date: todayIso,
+    category: 'electricity',
+    amount: 100000,
+    notes: 'Beli token listrik PLN outlet',
+    recordedBy: 'Admin Owner',
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: 'exp-3',
+    date: yesterdayIso,
+    category: 'water',
+    amount: 35000,
+    notes: 'Isi ulang air galon untuk setrika uap',
+    recordedBy: 'Kasir Outlet',
+    createdAt: new Date(Date.now() - 86400000).toISOString(),
+  },
+  {
+    id: 'exp-4',
+    date: yesterdayIso,
+    category: 'packaging',
+    amount: 40000,
+    notes: 'Beli plastik packing laundry 5kg (2 pack)',
+    recordedBy: 'Kasir Outlet',
+    createdAt: new Date(Date.now() - 86400000).toISOString(),
+  },
+];

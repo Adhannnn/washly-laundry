@@ -8,6 +8,7 @@ import {
   Crown,
   User as UserIcon,
   Search,
+  Wallet,
 } from 'lucide-react';
 import { StoreProfile, DashboardSummary, UserSession } from '../types';
 
@@ -18,6 +19,7 @@ interface NavbarProps {
   setActiveTab: (tab: string) => void;
   onOpenQuickPOS?: () => void;
   onOpenTracking?: () => void;
+  onOpenExpenseModal?: () => void;
   isMobileMenuOpen: boolean;
   setIsMobileMenuOpen: (open: boolean) => void;
   isSidebarCollapsed?: boolean;
@@ -31,6 +33,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   summary,
   setActiveTab,
   onOpenTracking,
+  onOpenExpenseModal,
   isMobileMenuOpen,
   setIsMobileMenuOpen,
   isSidebarCollapsed,
@@ -154,6 +157,22 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
+
+            {/* Quick button: Catat Pengeluaran (Kas Keluar) */}
+            <button
+              onClick={() => {
+                if (onOpenExpenseModal) {
+                  onOpenExpenseModal();
+                } else {
+                  setActiveTab('expenses');
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/80 text-xs font-semibold transition-colors cursor-pointer"
+              title="Catat pengeluaran kas harian"
+            >
+              <Wallet size={13} className="text-rose-600" />
+              <span className="hidden sm:inline">Kas Keluar</span>
+            </button>
 
             {/* User Session & Logout */}
             {currentUser && (
