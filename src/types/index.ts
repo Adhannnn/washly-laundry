@@ -46,6 +46,7 @@ export type ProductCategory = 'soap' | 'beverage' | 'snack' | 'food' | 'supplies
 // Kategori Pengeluaran Operasional Harian
 export type ExpenseCategory =
   | 'detergent_chemical'  // Beli Deterjen / Sabun / Kimia
+  | 'gas'                 // Beli Gas (LPG) / Boiler
   | 'electricity'         // Token Listrik
   | 'water'               // Air PDAM / Galon
   | 'salary'              // Gaji Karyawan / Uang Makan

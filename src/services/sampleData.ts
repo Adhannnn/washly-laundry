@@ -315,6 +315,15 @@ export const defaultExpenses: DailyExpense[] = [
     createdAt: new Date().toISOString(),
   },
   {
+    id: 'exp-gas',
+    date: todayIso,
+    category: 'gas',
+    amount: 22000,
+    notes: 'Beli tabung gas LPG 3kg untuk mesin pengering',
+    recordedBy: 'Kasir Outlet',
+    createdAt: new Date().toISOString(),
+  },
+  {
     id: 'exp-2',
     date: todayIso,
     category: 'electricity',
