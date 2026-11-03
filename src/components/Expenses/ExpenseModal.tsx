@@ -26,6 +26,11 @@ export const EXPENSE_CATEGORIES: ExpenseCategoryOption[] = [
     badgeClass: 'bg-cyan-50 text-cyan-800 border-cyan-200',
   },
   {
+    id: 'gas',
+    name: 'Beli Gas (LPG)',
+    badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  },
+  {
     id: 'electricity',
     name: 'Token Listrik',
     badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',

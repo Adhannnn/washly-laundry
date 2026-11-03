@@ -172,7 +172,7 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
               Catat Pengeluaran Kas (Kas Keluar)
             </h1>
             <p className="text-xs text-slate-500">
-              Pencatatan biaya deterjen, listrik, air, gaji, dan kebutuhan operasional laundry
+              Pencatatan biaya deterjen, gas, listrik, air, gaji, dan kebutuhan operasional laundry
             </p>
           </div>
         </div>
