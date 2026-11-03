@@ -121,6 +121,8 @@ func main() {
 		protected.Get("/api/whatsapp/qr", waHandler.GetQR)
 		protected.Post("/api/whatsapp/restart", waHandler.RestartSession)
 		protected.Post("/api/whatsapp/test", waHandler.SendTestMessage)
+		protected.Get("/api/whatsapp/templates", waHandler.GetTemplates)
+		protected.With(appMiddleware.RequireRole("owner")).Put("/api/whatsapp/templates", waHandler.UpdateTemplates)
 
 		// Inventory & Retail Products
 		protected.Get("/api/inventory", inventoryHandler.GetProducts)

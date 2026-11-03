@@ -7,6 +7,7 @@ import {
   LaundryOrder,
   StockMovement,
   LaundryService,
+  NotificationTemplate,
 } from '../types';
 
 export const defaultServices: LaundryService[] = [
@@ -296,3 +297,117 @@ export const defaultInventory: InventoryItem[] = [
 export const defaultStockMovements: StockMovement[] = [];
 
 export const defaultOrders: LaundryOrder[] = [];
+
+export const defaultNotificationTemplates: NotificationTemplate[] = [
+  {
+    id: 'tmpl_received',
+    status: 'received',
+    title: 'Pesanan Masuk / Diterima',
+    template: `🧺 *{store_name}* - Pesanan Diterima
+
+Halo Kak *{customer_name}*,
+Pesanan laundry Anda dengan No. Nota *#{invoice_no}* telah kami terima dan masuk antrean proses.
+
+📋 *Layanan:* {service_name}
+📦 *Rincian:* {items}
+💰 *Total:* Rp {total_amount} ({payment_status})
+
+📍 *Lacak Status Cucian:*
+{tracking_url}
+
+Terima kasih telah mempercayakan pakaian Anda di {store_name}! 🙏`,
+    is_active: true,
+    sort_order: 1,
+  },
+  {
+    id: 'tmpl_washing',
+    status: 'washing',
+    title: 'Proses Pencucian (Washing)',
+    template: `🧼 *{store_name}* - Pakaian Sedang Dicuci
+
+Halo Kak *{customer_name}*,
+Pakaian Anda untuk No. Nota *#{invoice_no}* sedang dalam proses pencucian bersih dan higienis.
+
+📋 *Layanan:* {service_name}
+📍 *Lacak Status:*
+{tracking_url}`,
+    is_active: true,
+    sort_order: 2,
+  },
+  {
+    id: 'tmpl_drying',
+    status: 'drying',
+    title: 'Proses Pengeringan (Drying)',
+    template: `💨 *{store_name}* - Pakaian Sedang Dikeringkan
+
+Halo Kak *{customer_name}*,
+Pakaian Anda (Nota *#{invoice_no}*) sedang dalam proses pengeringan mesin agar kering tuntas & higienis.
+
+📋 *Layanan:* {service_name}
+📍 *Lacak Status:*
+{tracking_url}`,
+    is_active: true,
+    sort_order: 3,
+  },
+  {
+    id: 'tmpl_ironing',
+    status: 'ironing',
+    title: 'Proses Setrika / Gosok',
+    template: `✨ *{store_name}* - Pakaian Sedang Disetrika
+
+Halo Kak *{customer_name}*,
+Pakaian Anda (Nota *#{invoice_no}*) sedang disetrika rapi dan disemprot parfum wangi tahan lama.
+
+📋 *Layanan:* {service_name}
+📍 *Lacak Status:*
+{tracking_url}`,
+    is_active: true,
+    sort_order: 4,
+  },
+  {
+    id: 'tmpl_ready',
+    status: 'ready',
+    title: 'Cucian Siap Diambil (Ready)',
+    template: `🧺 *{store_name}* - Cucian Selesai & Siap Diambil! ✨
+
+Halo Kak *{customer_name}*,
+Kabar gembira! Pesanan laundry Anda dengan No. Nota *#{invoice_no}* sudah selesai diproses, rapi, dan siap diambil.
+
+📋 *Layanan:* {service_name}
+📦 *Rincian Cucian:* {items}
+💰 *Total Tagihan:* Rp {total_amount}
+💳 *Status Pembayaran:* {payment_status}{rack_location}
+
+📍 *Lokasi Pengambilan:*
+{store_address}
+WhatsApp Toko: {store_phone}
+
+Silakan tunjukkan nomor nota #{invoice_no} kepada kasir saat pengambilan. Terima kasih! 🙏`,
+    is_active: true,
+    sort_order: 5,
+  },
+  {
+    id: 'tmpl_completed',
+    status: 'completed',
+    title: 'Pesanan Selesai / Diambil',
+    template: `🎉 *{store_name}* - Pesanan Telah Diambil
+
+Halo Kak *{customer_name}*,
+Terima kasih telah mengambil cucian Anda dengan No. Nota *#{invoice_no}*.
+Semoga puas dengan hasil cucian dan pelayanan kami. Sampai jumpa di cucian berikutnya! ✨🙏`,
+    is_active: true,
+    sort_order: 6,
+  },
+  {
+    id: 'tmpl_canceled',
+    status: 'canceled',
+    title: 'Pesanan Dibatalkan',
+    template: `⚠️ *{store_name}* - Pesanan Dibatalkan
+
+Halo Kak *{customer_name}*,
+Pesanan laundry Anda dengan No. Nota *#{invoice_no}* telah dibatalkan.
+Jika ada pertanyaan lebih lanjut, silakan hubungi kami di {store_phone}. Terima kasih.`,
+    is_active: false,
+    sort_order: 7,
+  },
+];

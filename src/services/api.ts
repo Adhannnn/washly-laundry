@@ -14,6 +14,7 @@ import {
   UserSession,
   WhatsAppStatus,
   LaundryService,
+  NotificationTemplate,
 } from '../types';
 import { storage } from './storage';
 
@@ -90,7 +91,7 @@ class ApiService {
         return null;
       }
       return await res.json();
-    } catch (e) {
+    } catch {
       // Backend is offline or unreachable - log and return null for fallback
       console.warn(`[Washly API] Backend unreachable at ${endpoint}, falling back to local storage`);
       return null;
@@ -742,6 +743,23 @@ class ApiService {
       return { success: true, message: data.message || 'Notifikasi WhatsApp berhasil dikirim ulang' };
     }
     return { success: false, message: 'Gagal mengirim ulang WhatsApp ke backend' };
+  }
+
+  async getNotificationTemplates(): Promise<NotificationTemplate[]> {
+    const data = await this.request<NotificationTemplate[]>('/api/whatsapp/templates');
+    if (data && Array.isArray(data) && data.length > 0) {
+      storage.saveNotificationTemplates(data);
+      return data;
+    }
+    return storage.getNotificationTemplates();
+  }
+
+  async updateNotificationTemplates(templates: NotificationTemplate[]): Promise<void> {
+    storage.saveNotificationTemplates(templates);
+    await this.request('/api/whatsapp/templates', {
+      method: 'PUT',
+      body: JSON.stringify(templates),
+    });
   }
 }
 

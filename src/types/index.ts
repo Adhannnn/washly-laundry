@@ -246,5 +246,16 @@ export interface WhatsAppStatus {
   timestamp?: string;
 }
 
+export interface NotificationTemplate {
+  id: string;
+  status: OrderStatus;
+  title: string;
+  template: string;
+  is_active: boolean;
+  sort_order: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
 
 

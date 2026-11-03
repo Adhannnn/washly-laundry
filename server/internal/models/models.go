@@ -235,3 +235,15 @@ type DashboardSummary struct {
 	QrisRevenue        float64 `json:"qrisRevenue"`
 	QrisRevenueSnake   float64 `json:"qris_revenue"`
 }
+
+// NotificationTemplate representation for configurable WhatsApp notifications
+type NotificationTemplate struct {
+	ID        string    `json:"id"`
+	Status    string    `json:"status"`
+	Title     string    `json:"title"`
+	Template  string    `json:"template"`
+	IsActive  bool      `json:"is_active"`
+	SortOrder int       `json:"sort_order"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
