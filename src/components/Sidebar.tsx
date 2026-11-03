@@ -10,8 +10,10 @@ import {
   ChevronLeft,
   PanelLeftClose,
   PanelLeftOpen,
+  Wallet,
 } from 'lucide-react';
 import { DashboardSummary, UserRole } from '../types';
+import { formatRupiah } from '../utils/formatters';
 
 interface SidebarProps {
   activeTab: string;
@@ -73,6 +75,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       badge: null,
     },
     {
+      id: 'expenses',
+      label: 'Catat Pengeluaran',
+      subtitle: 'Biaya operasional & kas keluar',
+      icon: Wallet,
+      badge: (summary?.todayExpense || 0) > 0 ? formatRupiah(summary.todayExpense) : null,
+      badgeColor: 'bg-rose-100 text-rose-800',
+    },
+    {
       id: 'inventory',
       label: 'Manajemen Stok',
       subtitle: 'Sabun, minuman & mutasi',
@@ -93,7 +103,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const visibleNavItems = navItems.filter((item) => {
     if (userRole === 'cashier') {
       // Kasir hanya boleh mengakses transaksi POS, daftar cucian, dan data pelanggan
-      return ['laundry_pos', 'retail_pos', 'orders', 'customers'].includes(item.id);
+      return ['laundry_pos', 'retail_pos', 'orders', 'customers', 'expenses'].includes(item.id);
     }
     return true; // Owner memiliki akses penuh
   });

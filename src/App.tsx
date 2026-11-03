@@ -13,6 +13,8 @@ import { CustomerListTab } from './components/Customers/CustomerListTab';
 import { InventoryTab } from './components/Inventory/InventoryTab';
 import { FinancialReportsTab } from './components/Reports/FinancialReportsTab';
 import { SettingsTab } from './components/Settings/SettingsTab';
+import { DailyExpensesTab } from './components/Expenses/DailyExpensesTab';
+import { ExpenseModal } from './components/Expenses/ExpenseModal';
 import { LoginPage } from './components/Auth/LoginPage';
 import { OrderTrackingModal } from './components/Tracking/OrderTrackingModal';
 import { OrderTrackingPage } from './components/Tracking/OrderTrackingPage';
@@ -32,6 +34,7 @@ import {
   OrderItemRetail,
   UserSession,
   LaundryService,
+  DailyExpense,
 } from './types';
 
 export function App() {
@@ -71,6 +74,9 @@ export function App() {
   const [movements, setMovements] = useState<StockMovement[]>(storage.getStockMovements());
   const [summary, setSummary] = useState<DashboardSummary>(storage.getDashboardSummary());
   const [services, setServices] = useState<LaundryService[]>(() => storage.getServices());
+  const [expenses, setExpenses] = useState<DailyExpense[]>(() => storage.getExpenses());
+  const [isExpenseModalOpen, setIsExpenseModalOpen] = useState<boolean>(false);
+  const [editingExpense, setEditingExpense] = useState<DailyExpense | null>(null);
 
   // Receipt / Laundry Tag Modal State
   const [receiptOrder, setReceiptOrder] = useState<LaundryOrder | null>(null);
@@ -133,7 +139,7 @@ export function App() {
   // Sync state whenever underlying data updates
   const refreshAll = async () => {
     try {
-      const [p, pr, o, inv, mov, sum, srv] = await Promise.all([
+      const [p, pr, o, inv, mov, sum, srv, exp] = await Promise.all([
         api.getStoreProfile(),
         api.getPricingConfig(),
         api.getOrders(),
@@ -141,6 +147,7 @@ export function App() {
         api.getStockMovements(),
         api.getDashboardSummary(),
         api.getServices(),
+        api.getExpenses(),
       ]);
       setStoreProfile(p);
       setPricingConfig(pr);
@@ -149,6 +156,7 @@ export function App() {
       setMovements(mov);
       setSummary(sum);
       if (srv && srv.length > 0) setServices(srv);
+      if (exp) setExpenses(exp);
     } catch {
       // Fallback to local
       setStoreProfile(storage.getStoreProfile());
@@ -158,6 +166,7 @@ export function App() {
       setMovements(storage.getStockMovements());
       setSummary(storage.getDashboardSummary());
       setServices(storage.getServices());
+      setExpenses(storage.getExpenses());
     }
   };
 
@@ -400,6 +409,34 @@ export function App() {
     await refreshAll();
   };
 
+  // 9. Daily Expense actions
+  const handleSaveExpense = async (
+    expenseData: Omit<DailyExpense, 'id' | 'createdAt'>,
+    editId?: string
+  ) => {
+    if (editId) {
+      await api.updateExpense(editId, expenseData);
+    } else {
+      await api.addExpense(expenseData);
+    }
+    await refreshAll();
+  };
+
+  const handleDeleteExpense = async (id: string) => {
+    await api.deleteExpense(id);
+    await refreshAll();
+  };
+
+  const handleOpenAddExpense = () => {
+    setEditingExpense(null);
+    setIsExpenseModalOpen(true);
+  };
+
+  const handleOpenEditExpense = (exp: DailyExpense) => {
+    setEditingExpense(exp);
+    setIsExpenseModalOpen(true);
+  };
+
   const handleToggleServiceActive = async (id: string, active: boolean) => {
     setServices((prev) =>
       prev.map((s) => (s.id === id ? { ...s, is_active: active } : s))
@@ -430,6 +467,7 @@ export function App() {
       <LoginPage
         onLoginSuccess={handleLoginSuccess}
         onOpenTracking={() => setIsTrackingView(true)}
+
       />
     );
   }
@@ -443,7 +481,9 @@ export function App() {
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         onOpenQuickPOS={() => setActiveTab('laundry_pos')}
+        onOpenExpenseModal={handleOpenAddExpense}
         onOpenTracking={() => setIsTrackingView(true)}
+
         isMobileMenuOpen={isMobileMenuOpen}
         setIsMobileMenuOpen={setIsMobileMenuOpen}
         isSidebarCollapsed={isSidebarCollapsed}
@@ -491,7 +531,12 @@ export function App() {
                 storeProfile={storeProfile}
                 onNavigateTab={setActiveTab}
                 onUpdateOrderStatus={handleUpdateOrderStatus}
+
+                onOpenExpenseModal={handleOpenAddExpense}
+                expenses={expenses}
                 onSelectOrder={handleOpenReceipt}
+
+
               />
             )}
 
@@ -502,6 +547,7 @@ export function App() {
                 pricingConfig={pricingConfig}
                 storeProfile={storeProfile}
                 inventory={inventory}
+
                 recentCustomers={recentCustomers}
                 initialCustomer={prefilledCustomer}
                 onSubmitOrder={async (order) => {
@@ -515,6 +561,7 @@ export function App() {
               <RetailPOSTab
                 onSwitchTab={setActiveTab}
                 inventory={inventory}
+
                 onCompleteRetailSale={handleCompleteRetailSale}
                 onAddItem={handleAddInventoryItem}
               />
@@ -528,6 +575,8 @@ export function App() {
                 onUpdatePayment={handleUpdateOrderPayment}
                 onDeleteOrder={handleDeleteOrder}
                 onSelectOrder={handleOpenReceipt}
+
+
               />
             )}
 
@@ -536,6 +585,8 @@ export function App() {
                 orders={orders}
                 storeProfile={storeProfile}
                 onSelectOrder={handleOpenReceipt}
+
+
                 onNewOrderForCustomer={(cust) => {
                   setPrefilledCustomer(cust);
                   setActiveTab('laundry_pos');
@@ -546,6 +597,7 @@ export function App() {
             {activeTab === 'inventory' && currentUser.role !== 'cashier' && (
               <InventoryTab
                 inventory={inventory}
+
                 movements={movements}
                 onAddItem={handleAddInventoryItem}
                 onUpdateItem={handleUpdateInventoryItem}
@@ -554,12 +606,28 @@ export function App() {
               />
             )}
 
+            {/* Catat Pengeluaran Harian (Expense Tracking) - Kasir & Owner */}
+            {activeTab === 'expenses' && (
+              <DailyExpensesTab
+                expenses={expenses}
+                storeProfile={storeProfile}
+                currentUser={currentUser}
+                onOpenAddModal={handleOpenAddExpense}
+                onOpenEditModal={handleOpenEditExpense}
+                onDeleteExpense={handleDeleteExpense}
+              />
+            )}
+
             {activeTab === 'reports' && currentUser.role !== 'cashier' && (
               <FinancialReportsTab
+                expenses={expenses}
                 orders={orders}
                 inventory={inventory}
+
                 storeProfile={storeProfile}
                 onSelectOrder={handleOpenReceipt}
+
+
               />
             )}
 
@@ -590,6 +658,18 @@ export function App() {
         storeProfile={storeProfile}
         initialMode={receiptMode}
         onClose={() => setReceiptOrder(null)}
+      />
+
+      {/* Daily Expense Modal (Catat & Edit Pengeluaran Kas) */}
+      <ExpenseModal
+        isOpen={isExpenseModalOpen}
+        onClose={() => {
+          setIsExpenseModalOpen(false);
+          setEditingExpense(null);
+        }}
+        onSave={handleSaveExpense}
+        initialData={editingExpense}
+        currentUser={currentUser}
       />
 
       {/* Customer Order Tracking Modal (Real-time timeline progress) */}

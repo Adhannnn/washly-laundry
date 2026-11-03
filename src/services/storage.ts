@@ -13,6 +13,7 @@ import {
   UserSession,
   LaundryService,
   NotificationTemplate,
+  DailyExpense,
 } from '../types';
 import {
   defaultStoreProfile,
@@ -22,6 +23,7 @@ import {
   defaultOrders,
   defaultServices,
   defaultNotificationTemplates,
+  defaultExpenses,
 } from './sampleData';
 
 const KEYS = {
@@ -31,6 +33,7 @@ const KEYS = {
   INVENTORY: 'washly_inventory',
   STOCK_MOVEMENTS: 'washly_stock_movements',
   ORDERS: 'washly_orders',
+  EXPENSES: 'washly_daily_expenses',
   SESSION: 'washly_user_session',
   USERS: 'washly_users',
   NOTIFICATION_TEMPLATES: 'washly_notification_templates',
@@ -436,7 +439,9 @@ class StorageService {
 
     // Auto deduct shop soap if customer used shop soap
     if (newOrder.soapOption === 'shop_soap' && newOrder.weightKg > 0) {
+      // Auto soap deduction
       const inventory = this.getInventory();
+
       const detergent = inventory.find(
         i => i.category === 'soap' && (i.autoDeductOnWashKg || 0) > 0
       );
@@ -507,10 +512,69 @@ class StorageService {
     return false;
   }
 
+  // EXPENSES (Pencatatan Pengeluaran Kas Harian)
+  getExpenses(): DailyExpense[] {
+    try {
+      const data = localStorage.getItem(KEYS.EXPENSES);
+      if (!data) {
+        this.saveExpenses(defaultExpenses);
+        return defaultExpenses;
+      }
+      return JSON.parse(data);
+    } catch {
+      return defaultExpenses;
+    }
+  }
+
+  saveExpenses(expenses: DailyExpense[]): void {
+    localStorage.setItem(KEYS.EXPENSES, JSON.stringify(expenses));
+  }
+
+  addExpense(expense: Omit<DailyExpense, 'id' | 'createdAt'>): DailyExpense {
+    const expenses = this.getExpenses();
+
+    const newExpense: DailyExpense = {
+      ...expense,
+      id: 'exp-' + Date.now(),
+      createdAt: new Date().toISOString(),
+    };
+    expenses.unshift(newExpense);
+    this.saveExpenses(expenses);
+    return newExpense;
+  }
+
+  updateExpense(id: string, updates: Partial<DailyExpense>): DailyExpense | null {
+    const expenses = this.getExpenses();
+
+    const idx = expenses.findIndex(e => e.id === id);
+    if (idx === -1) return null;
+
+    const updated: DailyExpense = {
+      ...expenses[idx],
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    };
+    expenses[idx] = updated;
+    this.saveExpenses(expenses);
+    return updated;
+  }
+
+  deleteExpense(id: string): boolean {
+    const expenses = this.getExpenses();
+
+    const filtered = expenses.filter(e => e.id !== id);
+    if (filtered.length !== expenses.length) {
+      this.saveExpenses(filtered);
+      return true;
+    }
+    return false;
+  }
+
   // DASHBOARD SUMMARY
   getDashboardSummary(): DashboardSummary {
     const orders = this.getOrders();
     const inventory = this.getInventory();
+
 
     const todayStr = new Date().toISOString().slice(0, 10);
     const monthStr = new Date().toISOString().slice(0, 7);
@@ -561,12 +625,33 @@ class StorageService {
       }
     });
 
+    let todayExpense = 0;
+    let monthExpense = 0;
+    const currentExpenses = this.getExpenses();
+    currentExpenses.forEach(exp => {
+      const expDate = exp.date || exp.createdAt.slice(0, 10);
+      const expMonth = expDate.slice(0, 7);
+      if (expDate === todayStr) {
+        todayExpense += exp.amount;
+      }
+      if (expMonth === monthStr) {
+        monthExpense += exp.amount;
+      }
+    });
+
+    const todayNetProfit = todayRevenue - todayExpense;
+    const monthNetProfit = monthRevenue - monthExpense;
+
     const lowStockItemsCount = inventory.filter(
       item => item.stockQuantity <= item.minStockAlert
     ).length;
 
     return {
       todayRevenue,
+      todayExpense,
+      monthExpense,
+      todayNetProfit,
+      monthNetProfit,
       monthRevenue,
       todayKg,
       monthKg,
@@ -589,6 +674,7 @@ class StorageService {
       inventory: this.getInventory(),
       stockMovements: this.getStockMovements(),
       orders: this.getOrders(),
+      expenses: this.getExpenses(),
       version: '1.0',
     };
     return JSON.stringify(backup, null, 2);
@@ -602,6 +688,7 @@ class StorageService {
       if (data.inventory) this.saveInventory(data.inventory);
       if (data.stockMovements) this.saveStockMovements(data.stockMovements);
       if (data.orders) this.saveOrders(data.orders);
+      if (data.expenses) this.saveExpenses(data.expenses);
       return true;
     } catch (e) {
       console.error('Failed to import data', e);
@@ -615,6 +702,7 @@ class StorageService {
     localStorage.setItem(KEYS.INVENTORY, JSON.stringify(defaultInventory));
     localStorage.setItem(KEYS.STOCK_MOVEMENTS, JSON.stringify(defaultStockMovements));
     localStorage.setItem(KEYS.ORDERS, JSON.stringify(defaultOrders));
+    localStorage.setItem(KEYS.EXPENSES, JSON.stringify(defaultExpenses));
     localStorage.setItem(KEYS.USERS, JSON.stringify(defaultUsers));
   }
 
