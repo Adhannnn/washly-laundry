@@ -12,6 +12,7 @@ import {
   DashboardSummary,
   UserSession,
   LaundryService,
+  NotificationTemplate,
   DailyExpense,
 } from '../types';
 import {
@@ -21,6 +22,7 @@ import {
   defaultStockMovements,
   defaultOrders,
   defaultServices,
+  defaultNotificationTemplates,
   defaultExpenses,
 } from './sampleData';
 
@@ -34,6 +36,7 @@ const KEYS = {
   EXPENSES: 'washly_daily_expenses',
   SESSION: 'washly_user_session',
   USERS: 'washly_users',
+  NOTIFICATION_TEMPLATES: 'washly_notification_templates',
 };
 
 export interface StoredUser {
@@ -195,6 +198,29 @@ class StorageService {
         this.saveServices(services.filter((s) => s.id !== id));
       }
     }
+  }
+
+  // 100% CONFIGURABLE WHATSAPP NOTIFICATION TEMPLATES
+  getNotificationTemplates(): NotificationTemplate[] {
+    try {
+      const data = localStorage.getItem(KEYS.NOTIFICATION_TEMPLATES);
+      if (!data) {
+        this.saveNotificationTemplates(defaultNotificationTemplates);
+        return defaultNotificationTemplates;
+      }
+      const parsed = JSON.parse(data);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+      this.saveNotificationTemplates(defaultNotificationTemplates);
+      return defaultNotificationTemplates;
+    } catch {
+      return defaultNotificationTemplates;
+    }
+  }
+
+  saveNotificationTemplates(templates: NotificationTemplate[]): void {
+    localStorage.setItem(KEYS.NOTIFICATION_TEMPLATES, JSON.stringify(templates));
   }
 
   // INVENTORY

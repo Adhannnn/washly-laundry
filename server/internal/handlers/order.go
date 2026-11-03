@@ -540,6 +540,16 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Trigger automated WhatsApp notification worker for 'received' status
+	if h.WA != nil && customerPhone != "" {
+		newOrderID := orderID
+		utils.SafeGo("whatsapp-received-notification", func() {
+			if notifyErr := h.DispatchStatusNotification(newOrderID, "received"); notifyErr != nil {
+				log.Printf("⚠️ Background WhatsApp notification failed for order %s (received): %v", newOrderID, notifyErr)
+			}
+		})
+	}
+
 	utils.RespondJSON(w, http.StatusCreated, utils.JSONResponse{
 		"id":             orderID,
 		"invoice_no":     invoiceNo,
@@ -583,11 +593,12 @@ func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request)
 	}
 
 	// Trigger automated WhatsApp notification worker safely with panic recovery
-	if req.Status == "ready" && h.WA != nil {
+	if h.WA != nil {
 		orderID := id
-		utils.SafeGo("whatsapp-ready-notification", func() {
-			if notifyErr := h.DispatchReadyNotification(orderID); notifyErr != nil {
-				log.Printf("⚠️ Background WhatsApp notification failed for order %s: %v", orderID, notifyErr)
+		newStatus := req.Status
+		utils.SafeGo(fmt.Sprintf("whatsapp-%s-notification", newStatus), func() {
+			if notifyErr := h.DispatchStatusNotification(orderID, newStatus); notifyErr != nil {
+				log.Printf("⚠️ Background WhatsApp notification failed for order %s (%s): %v", orderID, newStatus, notifyErr)
 			}
 		})
 	}
@@ -598,7 +609,7 @@ func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-// ResendWANotification manually resends the ready WhatsApp notification for an order
+// ResendWANotification manually resends the WhatsApp notification for an order
 func (h *OrderHandler) ResendWANotification(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if id == "" {
@@ -611,7 +622,13 @@ func (h *OrderHandler) ResendWANotification(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if err := h.DispatchReadyNotification(id); err != nil {
+	var currentStatus string
+	err := h.DB.Pool.QueryRow(r.Context(), "SELECT production_status FROM orders WHERE id = $1", id).Scan(&currentStatus)
+	if err != nil || currentStatus == "" {
+		currentStatus = "ready"
+	}
+
+	if err := h.DispatchStatusNotification(id, currentStatus); err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal mengirim notifikasi WhatsApp: "+err.Error())
 		return
 	}
@@ -619,14 +636,44 @@ func (h *OrderHandler) ResendWANotification(w http.ResponseWriter, r *http.Reque
 	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{
 		"message":  "Notifikasi WhatsApp berhasil dikirim ulang ke pelanggan.",
 		"order_id": id,
+		"status":   currentStatus,
 	})
 }
 
-// DispatchReadyNotification formats and sends a ready notification via WAHA worker
+// DispatchReadyNotification formats and sends a ready notification via WAHA worker (backward compatibility)
 func (h *OrderHandler) DispatchReadyNotification(orderID string) error {
+	return h.DispatchStatusNotification(orderID, "ready")
+}
+
+// DispatchStatusNotification formats and sends a configurable status notification via WhatsApp
+func (h *OrderHandler) DispatchStatusNotification(orderID string, status string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
+	// 1. Fetch template for this status from database
+	var templateText string
+	var isActive bool
+	tmplQuery := `SELECT template, is_active FROM notification_templates WHERE status = $1`
+	err := h.DB.Pool.QueryRow(ctx, tmplQuery, status).Scan(&templateText, &isActive)
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			log.Printf("⚠️ Query notification_templates error for status %s: %v", status, err)
+		}
+		// Fallback for ready status if template table is empty
+		if status == "ready" {
+			isActive = true
+			templateText = "🧺 *{store_name}* - Cucian Selesai & Siap Diambil! ✨\n\nHalo Kak *{customer_name}*,\nKabar gembira! Pesanan laundry Anda dengan No. Nota *#{invoice_no}* sudah selesai diproses, rapi, dan siap diambil.\n\n📋 *Layanan:* {service_name}\n📦 *Rincian Cucian:* {items}\n💰 *Total Tagihan:* Rp {total_amount}\n💳 *Status Pembayaran:* {payment_status}{rack_location}\n\n📍 *Lokasi Pengambilan:*\n{store_address}\nWhatsApp Toko: {store_phone}\n\nSilakan tunjukkan nomor nota #{invoice_no} kepada kasir saat pengambilan. Terima kasih! 🙏"
+		} else {
+			return nil
+		}
+	}
+
+	if !isActive || strings.TrimSpace(templateText) == "" {
+		log.Printf("ℹ️ Notification for status '%s' is inactive, skipping WhatsApp dispatch", status)
+		return nil
+	}
+
+	// 2. Fetch order data
 	var customerName, customerPhone, invoiceNo, paymentStatus, notes, rackLocation string
 	var totalAmount float64
 	orderQuery := `
@@ -636,21 +683,21 @@ func (h *OrderHandler) DispatchReadyNotification(orderID string) error {
 		FROM orders
 		WHERE id = $1
 	`
-	err := h.DB.Pool.QueryRow(ctx, orderQuery, orderID).Scan(
+	err = h.DB.Pool.QueryRow(ctx, orderQuery, orderID).Scan(
 		&customerName, &customerPhone, &invoiceNo, &paymentStatus,
 		&totalAmount, &notes, &rackLocation,
 	)
 	if err != nil {
-		log.Printf("⚠️ DispatchReadyNotification: Order not found id=%s: %v", orderID, err)
+		log.Printf("⚠️ DispatchStatusNotification: Order not found id=%s: %v", orderID, err)
 		return err
 	}
 
 	if customerPhone == "" {
-		log.Printf("⚠️ DispatchReadyNotification: Order id=%s has no phone number", orderID)
+		log.Printf("⚠️ DispatchStatusNotification: Order id=%s has no phone number", orderID)
 		return fmt.Errorf("nomor telepon customer tidak tersedia")
 	}
 
-	// Fetch store profile with graceful fallback
+	// 3. Fetch store profile with graceful fallback
 	var storeName, storePhone, storeAddress string
 	storeQuery := `SELECT store_name, COALESCE(phone, ''), COALESCE(address, '') FROM store_profile LIMIT 1`
 	if storeErr := h.DB.Pool.QueryRow(ctx, storeQuery).Scan(&storeName, &storePhone, &storeAddress); storeErr != nil {
@@ -663,16 +710,20 @@ func (h *OrderHandler) DispatchReadyNotification(orderID string) error {
 		storeName = "Washly Laundry"
 	}
 
-	// Fetch items
+	// 4. Fetch items and detect primary service name (respecting selected service)
 	var itemsLines []string
-	rows, err := h.DB.Pool.Query(ctx, "SELECT item_name, qty, unit FROM order_items WHERE order_id = $1", orderID)
+	var primaryServiceName string
+	rows, err := h.DB.Pool.Query(ctx, "SELECT item_name, qty, unit, item_type FROM order_items WHERE order_id = $1 ORDER BY item_type DESC, id ASC", orderID)
 	if err == nil {
 		defer rows.Close()
 		for rows.Next() {
-			var name, unit string
+			var name, unit, itemType string
 			var qty float64
-			if err := rows.Scan(&name, &qty, &unit); err == nil {
+			if err := rows.Scan(&name, &qty, &unit, &itemType); err == nil {
 				itemsLines = append(itemsLines, fmt.Sprintf("• %s (%.1f %s)", name, qty, unit))
+				if primaryServiceName == "" && itemType == "service" {
+					primaryServiceName = name
+				}
 			}
 		}
 	}
@@ -680,13 +731,19 @@ func (h *OrderHandler) DispatchReadyNotification(orderID string) error {
 	itemsText := ""
 	if len(itemsLines) > 0 {
 		itemsText = "\n" + strings.Join(itemsLines, "\n")
+		if primaryServiceName == "" {
+			primaryServiceName = itemsLines[0]
+		}
 	} else {
 		itemsText = "\n• Layanan Laundry"
+		primaryServiceName = "Layanan Laundry"
 	}
 
 	paymentLabel := "⏳ Belum Lunas"
 	if paymentStatus == "paid" {
 		paymentLabel = "✅ Lunas"
+	} else if paymentStatus == "partial" {
+		paymentLabel = "⏳ Sebagian"
 	}
 
 	rackText := ""
@@ -694,30 +751,49 @@ func (h *OrderHandler) DispatchReadyNotification(orderID string) error {
 		rackText = fmt.Sprintf("\n📍 *Nomor Rak/Lemari:* %s", rackLocation)
 	}
 
-	message := fmt.Sprintf(
-		"🧺 *%s* - Cucian Selesai & Siap Diambil! ✨\n\n"+
-			"Halo Kak *%s*,\n"+
-			"Kabar gembira! Pesanan laundry Anda dengan No. Nota *#%s* sudah selesai diproses, rapi, dan siap diambil.\n\n"+
-			"📋 *Rincian Cucian:*%s\n"+
-			"• Total Tagihan: Rp %s\n"+
-			"• Status Pembayaran: %s%s\n\n"+
-			"📍 *Lokasi Pengambilan:*\n"+
-			"%s\n"+
-			"WhatsApp Toko: %s\n\n"+
-			"Silakan tunjukkan nomor nota #%s kepada kasir saat pengambilan. Terima kasih telah mempercayakan pakaian Anda di %s! 🙏",
-		storeName, customerName, invoiceNo, itemsText,
-		utils.FormatRupiah(totalAmount), paymentLabel, rackText,
-		storeAddress, storePhone, invoiceNo, storeName,
-	)
+	statusNames := map[string]string{
+		"received":  "Pesanan Masuk / Diterima",
+		"washing":   "Sedang Dicuci (Washing)",
+		"drying":    "Sedang Dikeringkan (Drying)",
+		"ironing":   "Sedang Disetrika (Ironing)",
+		"ready":     "Siap Diambil (Ready)",
+		"completed": "Selesai / Sudah Diambil",
+		"canceled":  "Dibatalkan",
+	}
+	statusLabel := statusNames[status]
+	if statusLabel == "" {
+		statusLabel = status
+	}
+
+	trackingURL := fmt.Sprintf("https://washlylaundry.my.id/track?nota=%s", invoiceNo)
+
+	// 5. Replace placeholders
+	message := FormatNotificationMessage(templateText, NotificationTemplateParams{
+		CustomerName:  customerName,
+		InvoiceNo:     invoiceNo,
+		StoreName:     storeName,
+		StorePhone:    storePhone,
+		StoreAddress:  storeAddress,
+		StatusName:    statusLabel,
+		ServiceName:   primaryServiceName,
+		ItemsText:     itemsText,
+		TotalAmount:   totalAmount,
+		PaymentStatus: paymentLabel,
+		RackLocation:  rackText,
+		TrackingURL:   trackingURL,
+		Notes:         notes,
+	})
 
 	if err := h.WA.SendTextMessage(ctx, customerPhone, message); err != nil {
-		log.Printf("⚠️ DispatchReadyNotification failed for order %s (%s): %v", orderID, customerPhone, err)
+		log.Printf("⚠️ DispatchStatusNotification failed for order %s (%s) status=%s: %v", orderID, customerPhone, status, err)
 		return err
 	}
 
-	updateQuery := `UPDATE orders SET wa_notification_sent = TRUE, wa_notification_sent_at = NOW() WHERE id = $1`
-	_, _ = h.DB.Pool.Exec(ctx, updateQuery, orderID)
-	log.Printf("✅ DispatchReadyNotification sent successfully for order %s to %s", orderID, customerPhone)
+	if status == "ready" {
+		updateQuery := `UPDATE orders SET wa_notification_sent = TRUE, wa_notification_sent_at = NOW() WHERE id = $1`
+		_, _ = h.DB.Pool.Exec(ctx, updateQuery, orderID)
+	}
+	log.Printf("✅ DispatchStatusNotification [%s] sent successfully for order %s to %s", status, orderID, customerPhone)
 	return nil
 }
 

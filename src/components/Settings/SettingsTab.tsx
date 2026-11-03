@@ -27,11 +27,17 @@ import {
   Edit2,
   Clock,
   Search,
+  RotateCcw,
+  FileText,
+  Eye,
+  CheckCheck,
+  Tag,
 } from 'lucide-react';
-import { LaundryService, PricingConfig, StoreProfile, UserSession, WhatsAppStatus } from '../../types';
+import { LaundryService, PricingConfig, StoreProfile, UserSession, WhatsAppStatus, NotificationTemplate, OrderStatus } from '../../types';
 import { api } from '../../services/api';
 import { formatRupiah } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
+import { defaultNotificationTemplates } from '../../services/sampleData';
 
 const CATEGORY_OPTIONS = [
   { value: 'kiloan', label: 'Kiloan (Pakaian, Seragam, dll)' },
@@ -311,6 +317,102 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [testSending, setTestSending] = useState(false);
   const [testToast, setTestToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
+  // Configurable WhatsApp Notification Templates State
+  const [notificationTemplates, setNotificationTemplates] = useState<NotificationTemplate[]>(defaultNotificationTemplates);
+  const [activeTemplateStatus, setActiveTemplateStatus] = useState<OrderStatus>('ready');
+  const [templatesLoading, setTemplatesLoading] = useState<boolean>(false);
+  const [templatesSaving, setTemplatesSaving] = useState<boolean>(false);
+  const [templatesToast, setTemplatesToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const loadNotificationTemplates = async () => {
+    setTemplatesLoading(true);
+    try {
+      const data = await api.getNotificationTemplates();
+      if (data && data.length > 0) {
+        setNotificationTemplates(data);
+      } else {
+        setNotificationTemplates(defaultNotificationTemplates);
+      }
+    } catch {
+      setNotificationTemplates(defaultNotificationTemplates);
+    } finally {
+      setTemplatesLoading(false);
+    }
+  };
+
+  const handleToggleTemplateActive = (status: OrderStatus) => {
+    setNotificationTemplates((prev) =>
+      prev.map((t) => (t.status === status ? { ...t, is_active: !t.is_active } : t))
+    );
+  };
+
+  const handleTemplateContentChange = (status: OrderStatus, content: string) => {
+    setNotificationTemplates((prev) =>
+      prev.map((t) => (t.status === status ? { ...t, template: content } : t))
+    );
+  };
+
+  const handleInsertVariable = (status: OrderStatus, tag: string) => {
+    setNotificationTemplates((prev) =>
+      prev.map((t) => {
+        if (t.status !== status) return t;
+        const separator = t.template && !t.template.endsWith(' ') && !t.template.endsWith('\n') ? ' ' : '';
+        return { ...t, template: t.template + separator + tag };
+      })
+    );
+  };
+
+  const handleResetTemplate = (status: OrderStatus) => {
+    const defaultTmpl = defaultNotificationTemplates.find((d) => d.status === status);
+    if (!defaultTmpl) return;
+    if (confirm(`Kembalikan template "${defaultTmpl.title}" ke format standar?`)) {
+      setNotificationTemplates((prev) =>
+        prev.map((t) => (t.status === status ? { ...t, template: defaultTmpl.template, is_active: defaultTmpl.is_active } : t))
+      );
+    }
+  };
+
+  const handleSaveNotificationTemplates = async () => {
+    setTemplatesSaving(true);
+    setTemplatesToast(null);
+    try {
+      await api.updateNotificationTemplates(notificationTemplates);
+      setTemplatesToast({ type: 'success', text: 'Semua template notifikasi WhatsApp berhasil disimpan!' });
+      setTimeout(() => setTemplatesToast(null), 3500);
+    } catch (err: any) {
+      setTemplatesToast({ type: 'error', text: 'Gagal menyimpan template: ' + (err?.message || 'Terjadi kesalahan') });
+    } finally {
+      setTemplatesSaving(false);
+    }
+  };
+
+  const renderTemplatePreview = (templateText: string, status: OrderStatus): string => {
+    const statusNames: Record<string, string> = {
+      received: 'Pesanan Masuk / Diterima',
+      washing: 'Sedang Dicuci (Washing)',
+      drying: 'Sedang Dikeringkan (Drying)',
+      ironing: 'Sedang Disetrika (Ironing)',
+      ready: 'Siap Diambil (Ready)',
+      completed: 'Selesai / Sudah Diambil',
+      canceled: 'Dibatalkan',
+    };
+
+    return templateText
+      .replace(/{customer_name}/g, 'Budi Santoso')
+      .replace(/{invoice_no}/g, 'WSH-261103-001')
+      .replace(/{store_name}/g, storeProfile.storeName || 'Washly Laundry')
+      .replace(/{store_phone}/g, storeProfile.phone || '081298765432')
+      .replace(/{store_address}/g, storeProfile.address || 'Jl. Melati Raya No. 18, Jakarta Selatan')
+      .replace(/{status_name}/g, statusNames[status] || status)
+      .replace(/{service_name}/g, 'Cuci Komplit Wangi')
+      .replace(/{items}/g, '\n• Cuci Komplit Wangi (3.5 kg)\n• Parfum Sakura (1 paket)')
+      .replace(/{total_amount}/g, '24.500')
+      .replace(/{payment_status}/g, '✅ Lunas')
+      .replace(/{rack_location}/g, '\n📍 Nomor Rak: Lemari A-04')
+      .replace(/{tracking_url}/g, 'https://washlylaundry.my.id/track?nota=WSH-261103-001')
+      .replace(/{notes}/g, 'Pakaian warna putih tolong dipisah');
+  };
+
   const loadWhatsAppStatus = async () => {
     setWaLoading(true);
     try {
@@ -421,6 +523,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   useEffect(() => {
     if (activeSubTab === 'whatsapp') {
       loadWhatsAppStatus();
+      loadNotificationTemplates();
     }
   }, [activeSubTab]);
 
@@ -1360,7 +1463,315 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             </div>
           </div>
 
-          {/* 2. Live Test Message Card */}
+          {/* 2. Configurable Notification Templates Card */}
+          <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-2xs space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+              <div>
+                <h3 className="font-extrabold text-slate-900 text-base flex items-center gap-2">
+                  <FileText className="text-emerald-600" size={20} />
+                  <span>Template Notifikasi WhatsApp per Tahapan Status</span>
+                  {templatesLoading && <Loader2 size={16} className="animate-spin text-emerald-600 ml-1" />}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Sesuaikan kata-kata pesan otomatis untuk setiap proses laundry. Pesan otomatis mengikuti alur layanan yang dipilih pada nota.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleSaveNotificationTemplates}
+                  disabled={templatesSaving}
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md transition-all flex items-center gap-2 active:scale-95 disabled:opacity-50"
+                >
+                  {templatesSaving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
+                  <span>{templatesSaving ? 'Menyimpan...' : 'Simpan Semua Template'}</span>
+                </button>
+              </div>
+            </div>
+
+            {templatesToast && (
+              <div
+                className={`p-3.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
+                  templatesToast.type === 'success'
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                    : 'bg-rose-50 text-rose-800 border border-rose-200'
+                }`}
+              >
+                {templatesToast.type === 'success' ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+                <span>{templatesToast.text}</span>
+              </div>
+            )}
+
+            {/* Status Steps Pill Navigation */}
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-slate-700">
+                Pilih Tahapan Status Cucian
+              </label>
+              <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+                {[
+                  { status: 'received' as OrderStatus, label: '1. Diterima', title: 'Pesanan Diterima' },
+                  { status: 'washing' as OrderStatus, label: '2. Dicuci', title: 'Mulai Dicuci' },
+                  { status: 'drying' as OrderStatus, label: '3. Dikeringkan', title: 'Pengeringan' },
+                  { status: 'ironing' as OrderStatus, label: '4. Disetrika', title: 'Penyetrikaan' },
+                  { status: 'ready' as OrderStatus, label: '5. Siap Diambil', title: 'Siap Diambil' },
+                  { status: 'completed' as OrderStatus, label: '6. Selesai', title: 'Pesanan Selesai' },
+                  { status: 'canceled' as OrderStatus, label: '7. Batal', title: 'Dibatalkan' },
+                ].map((step) => {
+                  const tmpl = notificationTemplates.find((t) => t.status === step.status);
+                  const isSelected = activeTemplateStatus === step.status;
+                  const isActive = tmpl ? tmpl.is_active : true;
+
+                  return (
+                    <button
+                      key={step.status}
+                      type="button"
+                      onClick={() => setActiveTemplateStatus(step.status)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap border shrink-0 ${
+                        isSelected
+                          ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          isActive
+                            ? isSelected
+                              ? 'bg-emerald-400'
+                              : 'bg-emerald-500'
+                            : 'bg-slate-300'
+                        }`}
+                      />
+                      <span>{step.label}</span>
+                      {!isActive && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-medium">
+                          Nonaktif
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Active Template Editor Box */}
+            {(() => {
+              const currentTmpl =
+                notificationTemplates.find((t) => t.status === activeTemplateStatus) ||
+                defaultNotificationTemplates.find((t) => t.status === activeTemplateStatus) || {
+                  status: activeTemplateStatus,
+                  title: 'Template Notifikasi',
+                  template: '',
+                  is_active: true,
+                };
+
+              const variableChips = [
+                { tag: '{customer_name}', label: 'Nama Pelanggan', desc: 'Budi Santoso' },
+                { tag: '{invoice_no}', label: 'No. Nota', desc: 'WSH-261103-001' },
+                { tag: '{service_name}', label: 'Nama Layanan', desc: 'Cuci Komplit Wangi' },
+                { tag: '{items}', label: 'Daftar Cucian', desc: 'Detail item/paket' },
+                { tag: '{total_amount}', label: 'Total Bayar', desc: 'Rp 24.500' },
+                { tag: '{payment_status}', label: 'Status Lunas', desc: 'Lunas / Belum' },
+                { tag: '{rack_location}', label: 'No. Rak Simpan', desc: 'Lemari A-04' },
+                { tag: '{tracking_url}', label: 'Tautan Cek Nota', desc: 'washlylaundry.my.id/track' },
+                { tag: '{store_name}', label: 'Nama Laundry', desc: storeProfile.storeName || 'Washly' },
+                { tag: '{store_phone}', label: 'No. HP Laundry', desc: storeProfile.phone || '-' },
+                { tag: '{store_address}', label: 'Alamat Outlet', desc: storeProfile.address || '-' },
+                { tag: '{notes}', label: 'Catatan Nota', desc: 'Catatan pakaian' },
+              ];
+
+              return (
+                <div className="space-y-4 pt-1">
+                  {/* Status Setting Header Bar */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-slate-50 rounded-xl border border-slate-200">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-extrabold text-slate-900 text-sm">
+                          {currentTmpl.title}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            currentTmpl.is_active
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-rose-100 text-rose-800'
+                          }`}
+                        >
+                          {currentTmpl.is_active ? 'Notifikasi Aktif' : 'Notifikasi Dinonaktifkan'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {activeTemplateStatus === 'received' && 'Pesan otomatis dikirim saat kasir baru selesai membuat nota baru.'}
+                        {activeTemplateStatus === 'washing' && 'Pesan dikirim saat cucian mulai dimasukkan ke mesin pencuci.'}
+                        {activeTemplateStatus === 'drying' && 'Pesan dikirim saat cucian dipindahkan ke mesin pengering.'}
+                        {activeTemplateStatus === 'ironing' && 'Pesan dikirim saat cucian masuk ke meja setrika uap.'}
+                        {activeTemplateStatus === 'ready' && 'Pesan dikirim saat cucian selesai dipacking dan siap diambil pelanggan.'}
+                        {activeTemplateStatus === 'completed' && 'Pesan dikirim tanda terima kasih saat pelanggan sudah mengambil cucian.'}
+                        {activeTemplateStatus === 'canceled' && 'Pesan dikirim jika nota dibatalkan oleh kasir/owner.'}
+                        {' '}<em>(Hanya dikirim jika tahapan ini termasuk dalam paket layanan yang dipilih).</em>
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-3 shrink-0">
+                      <label className="flex items-center gap-2 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={currentTmpl.is_active}
+                          onChange={() => handleToggleTemplateActive(activeTemplateStatus)}
+                          className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
+                        />
+                        <span className="text-xs font-bold text-slate-700">
+                          Kirim Notifikasi Tahapan Ini
+                        </span>
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Variables Helper Bar */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                        <Tag size={13} className="text-emerald-600" />
+                        <span>Variabel Dinamis (Klik untuk Sisipkan ke Pesan):</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleResetTemplate(activeTemplateStatus)}
+                        className="text-xs font-semibold text-slate-500 hover:text-slate-800 flex items-center gap-1 transition-colors"
+                        title="Kembalikan template ini ke standar bawaan sistem"
+                      >
+                        <RotateCcw size={12} />
+                        <span>Reset ke Default</span>
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5 p-2.5 bg-slate-50 rounded-xl border border-slate-200/80">
+                      {variableChips.map((chip) => (
+                        <button
+                          key={chip.tag}
+                          type="button"
+                          onClick={() => handleInsertVariable(activeTemplateStatus, chip.tag)}
+                          className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 text-[11px] font-mono hover:border-emerald-500 hover:text-emerald-700 hover:bg-emerald-50/50 transition-all active:scale-95 flex items-center gap-1 shadow-2xs"
+                          title={`Contoh: ${chip.desc}`}
+                        >
+                          <span className="font-semibold">{chip.tag}</span>
+                          <span className="text-[10px] text-slate-400 font-sans">({chip.label})</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Two-Column Editor & Live Phone Preview */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-1">
+                    {/* Left: Textarea Editor */}
+                    <div className="lg:col-span-7 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label className="block text-xs font-bold text-slate-700">
+                          Isi Template Pesan WhatsApp
+                        </label>
+                        <span className="text-[11px] text-slate-400">
+                          {currentTmpl.template.length} karakter
+                        </span>
+                      </div>
+
+                      <textarea
+                        rows={14}
+                        value={currentTmpl.template}
+                        onChange={(e) => handleTemplateContentChange(activeTemplateStatus, e.target.value)}
+                        placeholder="Ketik isi pesan WhatsApp di sini..."
+                        className="w-full p-3.5 rounded-xl border border-slate-300 text-xs font-mono text-slate-900 leading-relaxed focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all resize-y"
+                      />
+
+                      <p className="text-[11px] text-slate-500 leading-normal">
+                        💡 <strong>Tips Format WhatsApp:</strong> Gunakan tanda bintang <code className="bg-slate-100 px-1 py-0.5 rounded text-slate-700 font-mono">*tebal*</code> untuk huruf tebal, tanda garis bawah <code className="bg-slate-100 px-1 py-0.5 rounded text-slate-700 font-mono">_miring_</code> untuk miring, dan emotikon emoji agar pesan lebih ramah.
+                      </p>
+                    </div>
+
+                    {/* Right: Live WhatsApp Phone Simulator Preview */}
+                    <div className="lg:col-span-5 space-y-2">
+                      <label className="block text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                        <Eye size={14} className="text-emerald-600" />
+                        <span>Simulasi Tampilan di HP Pelanggan</span>
+                      </label>
+
+                      <div className="rounded-2xl border border-slate-200 overflow-hidden shadow-xs bg-[#efeae2]">
+                        {/* WhatsApp Top Header Bar */}
+                        <div className="bg-[#075e54] text-white px-3.5 py-2.5 flex items-center justify-between">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-full bg-emerald-700 flex items-center justify-center font-bold text-xs text-white border border-white/20">
+                              {(storeProfile.storeName || 'Washly').charAt(0).toUpperCase()}
+                            </div>
+                            <div>
+                              <div className="text-xs font-bold leading-tight">
+                                {storeProfile.storeName || 'Washly Laundry'}
+                              </div>
+                              <div className="text-[10px] text-emerald-100 font-light">
+                                Akun Bisnis Resmi
+                              </div>
+                            </div>
+                          </div>
+                          <span className="text-[10px] bg-emerald-800/80 px-2 py-0.5 rounded text-emerald-100 font-mono">
+                            Preview
+                          </span>
+                        </div>
+
+                        {/* WhatsApp Chat Body */}
+                        <div className="p-3.5 min-h-[300px] max-h-[380px] overflow-y-auto space-y-3">
+                          <div className="flex justify-center">
+                            <span className="px-2.5 py-1 rounded-md bg-white/80 text-[10px] text-slate-500 font-medium shadow-2xs">
+                              HARI INI
+                            </span>
+                          </div>
+
+                          {!currentTmpl.is_active && (
+                            <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] leading-snug">
+                              ⚠️ <strong>Notifikasi status ini nonaktif.</strong> Pesan ini tidak akan dikirim otomatis ke WhatsApp pelanggan.
+                            </div>
+                          )}
+
+                          {/* Chat Bubble */}
+                          <div className="flex justify-start">
+                            <div className="bg-white rounded-2xl rounded-tl-xs p-3.5 shadow-xs max-w-[92%] border border-slate-200/60">
+                              <div className="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap break-words font-sans">
+                                {renderTemplatePreview(currentTmpl.template, activeTemplateStatus)}
+                              </div>
+                              <div className="flex items-center justify-end gap-1 mt-1.5 text-[10px] text-slate-400">
+                                <span>10:45</span>
+                                <CheckCheck size={13} className="text-sky-500" />
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* WhatsApp Bottom Bar Dummy */}
+                        <div className="bg-[#f0f2f5] px-3 py-2 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-400">
+                          <span>Ketik pesan...</span>
+                          <Send size={14} className="text-slate-400" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Save Button at the Bottom */}
+                  <div className="flex items-center justify-between pt-3 border-t border-slate-100">
+                    <p className="text-xs text-slate-500">
+                      Perubahan template disimpan ke server outlet dan dapat disesuaikan kembali kapan saja.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleSaveNotificationTemplates}
+                      disabled={templatesSaving}
+                      className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md transition-all flex items-center gap-2 active:scale-95 disabled:opacity-50"
+                    >
+                      {templatesSaving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
+                      <span>{templatesSaving ? 'Menyimpan...' : 'Simpan Semua Template Notifikasi'}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* 3. Live Test Message Card */}
           <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-2xs space-y-4">
             <h3 className="font-extrabold text-slate-900 text-base flex items-center gap-2">
               <Send className="text-cyan-600" size={18} />

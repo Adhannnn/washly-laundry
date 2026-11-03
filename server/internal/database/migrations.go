@@ -222,6 +222,18 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		min_weight_kg NUMERIC NOT NULL DEFAULT 2,
 		updated_at TIMESTAMPTZ DEFAULT NOW()
 	);
+
+	-- 13. Configurable Notification Templates Table (WhatsApp Status Stepper)
+	CREATE TABLE IF NOT EXISTS notification_templates (
+		id VARCHAR(50) PRIMARY KEY,
+		status VARCHAR(50) UNIQUE NOT NULL,
+		title VARCHAR(100) NOT NULL,
+		template TEXT NOT NULL,
+		is_active BOOLEAN NOT NULL DEFAULT TRUE,
+		sort_order INT NOT NULL DEFAULT 0,
+		created_at TIMESTAMPTZ DEFAULT NOW(),
+		updated_at TIMESTAMPTZ DEFAULT NOW()
+	);
 	`
 
 	if _, err := pool.Exec(ctx, ddl); err != nil {
@@ -326,6 +338,23 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 			VALUES ('default', 7000, 5000, 4000, 4000, 15000, 25000, 12000, 3000, 1000, 1000, 5000, 2)
 		`)
 		log.Println("🌱 Seeded compatibility pricing config")
+	}
+
+	// Seed default notification templates if empty
+	var templateCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM notification_templates").Scan(&templateCount); err == nil && templateCount == 0 {
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO notification_templates (id, status, title, template, is_active, sort_order)
+			VALUES 
+			  ('tmpl_received', 'received', 'Pesanan Masuk / Diterima', '🧺 *{store_name}* - Pesanan Diterima\n\nHalo Kak *{customer_name}*,\nPesanan laundry Anda dengan No. Nota *#{invoice_no}* telah kami terima dan masuk antrean proses.\n\n📋 *Layanan:* {service_name}\n📦 *Rincian:* {items}\n💰 *Total:* Rp {total_amount} ({payment_status})\n\n📍 *Lacak Status Cucian:*\n{tracking_url}\n\nTerima kasih telah mempercayakan pakaian Anda di {store_name}! 🙏', TRUE, 1),
+			  ('tmpl_washing', 'washing', 'Proses Pencucian (Washing)', '🧼 *{store_name}* - Pakaian Sedang Dicuci\n\nHalo Kak *{customer_name}*,\nPakaian Anda untuk No. Nota *#{invoice_no}* sedang dalam proses pencucian bersih dan higienis.\n\n📋 *Layanan:* {service_name}\n📍 *Lacak Status:*\n{tracking_url}', TRUE, 2),
+			  ('tmpl_drying', 'drying', 'Proses Pengeringan (Drying)', '💨 *{store_name}* - Pakaian Sedang Dikeringkan\n\nHalo Kak *{customer_name}*,\nPakaian Anda (Nota *#{invoice_no}*) sedang dalam proses pengeringan mesin agar kering tuntas & higienis.\n\n📋 *Layanan:* {service_name}\n📍 *Lacak Status:*\n{tracking_url}', TRUE, 3),
+			  ('tmpl_ironing', 'ironing', 'Proses Setrika / Gosok', '✨ *{store_name}* - Pakaian Sedang Disetrika\n\nHalo Kak *{customer_name}*,\nPakaian Anda (Nota *#{invoice_no}*) sedang disetrika rapi dan disemprot parfum wangi tahan lama.\n\n📋 *Layanan:* {service_name}\n📍 *Lacak Status:*\n{tracking_url}', TRUE, 4),
+			  ('tmpl_ready', 'ready', 'Cucian Siap Diambil (Ready)', '🧺 *{store_name}* - Cucian Selesai & Siap Diambil! ✨\n\nHalo Kak *{customer_name}*,\nKabar gembira! Pesanan laundry Anda dengan No. Nota *#{invoice_no}* sudah selesai diproses, rapi, dan siap diambil.\n\n📋 *Layanan:* {service_name}\n📦 *Rincian Cucian:* {items}\n💰 *Total Tagihan:* Rp {total_amount}\n💳 *Status Pembayaran:* {payment_status}{rack_location}\n\n📍 *Lokasi Pengambilan:*\n{store_address}\nWhatsApp Toko: {store_phone}\n\nSilakan tunjukkan nomor nota #{invoice_no} kepada kasir saat pengambilan. Terima kasih! 🙏', TRUE, 5),
+			  ('tmpl_completed', 'completed', 'Pesanan Selesai / Diambil', '🎉 *{store_name}* - Pesanan Telah Diambil\n\nHalo Kak *{customer_name}*,\nTerima kasih telah mengambil cucian Anda dengan No. Nota *#{invoice_no}*.\nSemoga puas dengan hasil cucian dan pelayanan kami. Sampai jumpa di cucian berikutnya! ✨🙏', TRUE, 6),
+			  ('tmpl_canceled', 'canceled', 'Pesanan Dibatalkan', '⚠️ *{store_name}* - Pesanan Dibatalkan\n\nHalo Kak *{customer_name}*,\nPesanan laundry Anda dengan No. Nota *#{invoice_no}* telah dibatalkan.\nJika ada pertanyaan lebih lanjut, silakan hubungi kami di {store_phone}. Terima kasih.', FALSE, 7)
+		`)
+		log.Println("🌱 Seeded default notification templates")
 	}
 
 	// Migrate legacy tables if they exist (backward compatibility & zero data loss)
