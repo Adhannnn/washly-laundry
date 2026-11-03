@@ -14,6 +14,7 @@ import {
   UserSession,
   WhatsAppStatus,
   LaundryService,
+  DailyExpense,
 } from '../types';
 import { storage } from './storage';
 
@@ -536,6 +537,10 @@ class ApiService {
     if (data) {
       return {
         todayRevenue: Number(data.todayRevenue ?? data.today_revenue ?? 0),
+        todayExpense: Number(data.todayExpense ?? data.today_expense ?? 0),
+        monthExpense: Number(data.monthExpense ?? data.month_expense ?? 0),
+        todayNetProfit: Number(data.todayNetProfit ?? data.today_net_profit ?? (Number(data.todayRevenue ?? data.today_revenue ?? 0) - Number(data.todayExpense ?? data.today_expense ?? 0))),
+        monthNetProfit: Number(data.monthNetProfit ?? data.month_net_profit ?? (Number(data.monthRevenue ?? data.month_revenue ?? 0) - Number(data.monthExpense ?? data.month_expense ?? 0))),
         monthRevenue: Number(data.monthRevenue ?? data.monthly_revenue ?? data.month_revenue ?? 0),
         todayKg: Number(data.todayKg ?? data.today_kg ?? 0),
         monthKg: Number(data.monthKg ?? data.month_kg ?? data.total_kg_washed ?? 0),
@@ -549,6 +554,61 @@ class ApiService {
       };
     }
     return storage.getDashboardSummary();
+  }
+
+  // EXPENSES (Catat Pengeluaran Harian)
+  async getExpenses(): Promise<DailyExpense[]> {
+    const data = await this.request<any[]>('/api/expenses');
+    if (data && Array.isArray(data)) {
+      return data.map((e) => ({
+        id: e.id,
+        date: e.date || e.created_at?.slice(0, 10),
+        category: e.category,
+        categoryName: e.category_name,
+        amount: parseFloat(e.amount) || 0,
+        notes: e.notes || '',
+        recordedBy: e.recorded_by || e.cashier_name || '',
+        createdAt: e.created_at || new Date().toISOString(),
+        updatedAt: e.updated_at,
+      }));
+    }
+    return storage.getExpenses();
+  }
+
+  async addExpense(expense: Omit<DailyExpense, 'id' | 'createdAt'>): Promise<DailyExpense> {
+    const data = await this.request<any>('/api/expenses', {
+      method: 'POST',
+      body: JSON.stringify(expense),
+    });
+    if (data) {
+      const formatted: DailyExpense = {
+        ...expense,
+        id: data.id,
+        createdAt: data.created_at || new Date().toISOString(),
+      };
+      storage.addExpense(formatted);
+      return formatted;
+    }
+    return storage.addExpense(expense);
+  }
+
+  async updateExpense(id: string, updates: Partial<DailyExpense>): Promise<void> {
+    const data = await this.request(`/api/expenses/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(updates),
+    });
+    if (!data) {
+      storage.updateExpense(id, updates);
+    }
+  }
+
+  async deleteExpense(id: string): Promise<void> {
+    const data = await this.request(`/api/expenses/${id}`, {
+      method: 'DELETE',
+    });
+    if (!data) {
+      storage.deleteExpense(id);
+    }
   }
 
   // AUTHENTICATION & USERS

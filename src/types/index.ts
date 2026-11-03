@@ -43,6 +43,28 @@ export type OrderStatus =
 
 export type ProductCategory = 'soap' | 'beverage' | 'snack' | 'food' | 'supplies' | 'other';
 
+// Kategori Pengeluaran Operasional Harian
+export type ExpenseCategory =
+  | 'detergent_chemical'  // Beli Deterjen / Sabun / Kimia
+  | 'electricity'         // Token Listrik
+  | 'water'               // Air PDAM / Galon
+  | 'salary'              // Gaji Karyawan / Uang Makan
+  | 'maintenance'         // Servis Mesin / Perawatan
+  | 'packaging'           // Plastik & Kresek / Hanger
+  | 'other';              // Lain-lain
+
+export interface DailyExpense {
+  id: string;
+  date: string;               // YYYY-MM-DD
+  category: ExpenseCategory;
+  categoryName?: string;
+  amount: number;             // Nominal rupiah
+  notes?: string;             // Catatan pengeluaran (misal: "Beli sabun 5 liter")
+  recordedBy?: string;        // Kasir atau Admin yang mencatat
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export interface PricingConfig {
   // Service rates per mesin (Flat maks 10 kg)
   wash_wet_flat?: number;        // Cuci (Cuci Basah) per mesin (Rp 10.000)
@@ -202,6 +224,10 @@ export interface RetailSale {
 }
 
 export interface DashboardSummary {
+  todayExpense: number;
+  monthExpense: number;
+  todayNetProfit: number;
+  monthNetProfit: number;
   todayRevenue: number;
   monthRevenue: number;
   todayKg: number;
