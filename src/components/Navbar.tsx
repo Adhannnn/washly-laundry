@@ -2,13 +2,9 @@ import React, { useState, useEffect } from 'react';
 import {
   Menu,
   X,
-  CheckCircle2,
-  AlertTriangle,
   LogOut,
   Crown,
   User as UserIcon,
-  Search,
-  Wallet,
 } from 'lucide-react';
 import { StoreProfile, DashboardSummary, UserSession } from '../types';
 
@@ -30,10 +26,7 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = ({
   storeProfile,
-  summary,
   setActiveTab,
-  onOpenTracking,
-  onOpenExpenseModal,
   isMobileMenuOpen,
   setIsMobileMenuOpen,
   isSidebarCollapsed,
@@ -115,69 +108,17 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           </div>
 
-          {/* Right: Operational Status, Action Buttons & User Menu */}
-          <div className="flex items-center gap-2">
+          {/* Right: Date/Time info & User Profile (Pintasan Kas Keluar, Cek Resi, dan status badge dialihkan ke Sidebar & Dashboard) */}
+          <div className="flex items-center gap-3">
             {/* Clock info */}
-            <div className="hidden xl:block text-right mr-2 text-xs">
+            <div className="hidden sm:block text-right text-xs">
               <span className="text-slate-500 font-medium">{currentTime}</span>
             </div>
 
-            {/* Quick alert: Ready laundry count */}
-            {summary.readyOrdersCount > 0 && (
-              <button
-                onClick={() => setActiveTab('orders')}
-                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200/80 text-xs font-semibold hover:bg-emerald-100 transition-colors"
-                title={`${summary.readyOrdersCount} cucian siap diambil`}
-              >
-                <CheckCircle2 size={13} className="text-emerald-600" />
-                <span>{summary.readyOrdersCount} Siap Diambil</span>
-              </button>
-            )}
-
-            {/* Quick alert: Low stock */}
-            {summary.lowStockItemsCount > 0 && (
-              <button
-                onClick={() => setActiveTab('inventory')}
-                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200/80 text-xs font-semibold hover:bg-amber-100 transition-colors"
-                title={`${summary.lowStockItemsCount} barang stok menipis`}
-              >
-                <AlertTriangle size={13} className="text-amber-600" />
-                <span>{summary.lowStockItemsCount} Stok Tipis</span>
-              </button>
-            )}
-
-            {/* Track Order shortcut */}
-            {onOpenTracking && (
-              <button
-                onClick={onOpenTracking}
-                className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-medium transition-colors"
-              >
-                <Search size={13} className="text-slate-500" />
-                <span>Cek Resi</span>
-              </button>
-            )}
-
-
-            {/* Quick button: Catat Pengeluaran (Kas Keluar) */}
-            <button
-              onClick={() => {
-                if (onOpenExpenseModal) {
-                  onOpenExpenseModal();
-                } else {
-                  setActiveTab('expenses');
-                }
-              }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/80 text-xs font-semibold transition-colors cursor-pointer"
-              title="Catat pengeluaran kas harian"
-            >
-              <Wallet size={13} className="text-rose-600" />
-              <span className="hidden sm:inline">Kas Keluar</span>
-            </button>
-
             {/* User Session & Logout */}
             {currentUser && (
-              <div className="flex items-center gap-2 pl-2 sm:pl-3 border-l border-slate-200 ml-1">
-                <div className="hidden md:flex flex-col items-end leading-tight">
+              <div className="flex items-center gap-2 sm:pl-3 sm:border-l sm:border-slate-200">
+                <div className="flex flex-col items-end leading-tight">
                   <span className="text-xs font-bold text-slate-800">{currentUser.name}</span>
                   <span className="text-[10px] text-slate-400 capitalize flex items-center gap-1 mt-0.5">
                     {currentUser.role === 'owner' ? (
@@ -199,7 +140,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         onLogout();
                       }
                     }}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors focus:outline-none focus:ring-2 focus:ring-rose-500"
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors focus:outline-none focus:ring-2 focus:ring-rose-500 ml-1"
                     title="Keluar dari akun"
                     aria-label="Logout"
                   >
