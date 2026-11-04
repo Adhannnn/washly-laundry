@@ -352,6 +352,48 @@ func (s *WhatsAppService) RestartSession(ctx context.Context) error {
 	return nil
 }
 
+// DeleteSession logs out from WhatsApp, deletes the stored session from WAHA, and re-initializes a fresh blank session
+func (s *WhatsAppService) DeleteSession(ctx context.Context) error {
+	// 1. Try logout endpoint to cleanly unlink device from WhatsApp
+	logoutURL := fmt.Sprintf("%s/api/sessions/%s/logout", s.BaseURL, s.Session)
+	reqLogout, err := http.NewRequestWithContext(ctx, http.MethodPost, logoutURL, nil)
+	if err == nil {
+		s.decorateRequest(reqLogout)
+		if resp, err := s.httpClient.Do(reqLogout); err == nil {
+			_ = resp.Body.Close()
+		}
+	}
+
+	// Also try alternative endpoint /api/{session}/logout
+	altLogoutURL := fmt.Sprintf("%s/api/%s/logout", s.BaseURL, s.Session)
+	reqAlt, err := http.NewRequestWithContext(ctx, http.MethodPost, altLogoutURL, nil)
+	if err == nil {
+		s.decorateRequest(reqAlt)
+		if resp, err := s.httpClient.Do(reqAlt); err == nil {
+			_ = resp.Body.Close()
+		}
+	}
+
+	// 2. Call DELETE /api/sessions/{session} to wipe out credentials/tokens on disk
+	delURL := fmt.Sprintf("%s/api/sessions/%s", s.BaseURL, s.Session)
+	reqDel, err := http.NewRequestWithContext(ctx, http.MethodDelete, delURL, nil)
+	if err != nil {
+		return err
+	}
+	s.decorateRequest(reqDel)
+
+	respDel, err := s.httpClient.Do(reqDel)
+	if err != nil {
+		return fmt.Errorf("gagal menghubungi WAHA untuk hapus sesi: %w", err)
+	}
+	defer respDel.Body.Close()
+
+	// 3. Re-initialize fresh session so next QR scan is instant
+	_ = s.EnsureSession(ctx)
+
+	return nil
+}
+
 // SendTextMessage dispatches a WhatsApp text message to a customer
 func (s *WhatsAppService) SendTextMessage(ctx context.Context, phone, message string) error {
 	chatID := s.FormatChatID(phone)

@@ -786,6 +786,14 @@ class ApiService {
     throw new Error('Gagal me-restart sesi WhatsApp');
   }
 
+  async deleteWhatsAppSession(): Promise<{ message: string }> {
+    const data = await this.request<{ message: string }>('/api/whatsapp/session', {
+      method: 'DELETE',
+    });
+    if (data) return data;
+    throw new Error('Gagal menghapus sesi WhatsApp');
+  }
+
   async sendTestWhatsApp(phone: string, message?: string): Promise<{ message: string }> {
     const data = await this.request<{ message: string }>('/api/whatsapp/test', {
       method: 'POST',

@@ -455,6 +455,24 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     }
   };
 
+  const handleDeleteWASession = async () => {
+    const confirmMsg = waStatus?.connected
+      ? 'Hapus sesi WhatsApp saat ini? Akun WhatsApp yang terhubung akan diputus (logout) sehingga Anda dapat menghubungkan nomor baru.'
+      : 'Hapus dan bersihkan sesi WhatsApp untuk menghubungkan nomor baru?';
+    if (!confirm(confirmMsg)) return;
+
+    setWaLoading(true);
+    try {
+      await api.deleteWhatsAppSession();
+      alert('Sesi WhatsApp berhasil dihapus. Silakan klik "Scan QR WhatsApp" untuk menghubungkan nomor baru.');
+      setTimeout(loadWhatsAppStatus, 1500);
+    } catch (err: any) {
+      alert('Gagal menghapus sesi WhatsApp: ' + (err?.message || 'Terjadi kesalahan'));
+    } finally {
+      setWaLoading(false);
+    }
+  };
+
   const handleSendTestMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!testPhone) return;
@@ -1418,15 +1436,32 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 </div>
               </div>
 
-              {waStatus?.connected && (
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                {waStatus?.connected && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleRestartWASession}
+                      disabled={waLoading}
+                      className="text-xs text-slate-500 hover:text-slate-800 font-semibold transition-colors underline"
+                      title="Restart service WhatsApp bot jika pengiriman macet"
+                    >
+                      Restart Sesi
+                    </button>
+                    <span className="text-slate-300">|</span>
+                  </>
+                )}
                 <button
                   type="button"
-                  onClick={handleRestartWASession}
-                  className="text-xs text-slate-500 hover:text-rose-600 font-semibold transition-colors underline text-left sm:text-right"
+                  onClick={handleDeleteWASession}
+                  disabled={waLoading}
+                  className="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs text-rose-700 font-bold transition-all flex items-center gap-1 active:scale-95 disabled:opacity-50"
+                  title="Putus koneksi dan bersihkan sesi untuk ganti nomor WhatsApp lain"
                 >
-                  Restart Sesi WhatsApp
+                  <Trash2 size={13} />
+                  <span>Hapus Sesi / Ganti Nomor</span>
                 </button>
-              )}
+              </div>
             </div>
 
             {/* Features Info Box */}
@@ -1896,11 +1931,33 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               <p>3. Pilih <strong>Tautkan Perangkat</strong> lalu arahkan kamera ke QR Code di atas.</p>
             </div>
 
-            <div className="flex justify-end pt-2">
+            <div className="flex items-center justify-between pt-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  if (confirm('Hapus sesi dan generate QR code baru?')) {
+                    setQrLoading(true);
+                    try {
+                      await api.deleteWhatsAppSession();
+                      await openQrModal();
+                    } catch (e: any) {
+                      alert('Gagal reset sesi: ' + (e?.message || 'Terjadi kesalahan'));
+                      setQrLoading(false);
+                    }
+                  }
+                }}
+                disabled={qrLoading}
+                className="text-xs text-rose-600 hover:text-rose-700 font-semibold flex items-center gap-1 transition-colors disabled:opacity-50"
+                title="Hapus sesi lama dan muat QR code baru"
+              >
+                <Trash2 size={13} />
+                <span>Reset Sesi / QR Baru</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setQrModalOpen(false)}
-                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-all"
+                className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-all"
               >
                 Tutup
               </button>
