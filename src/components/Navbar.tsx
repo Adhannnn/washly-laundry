@@ -10,8 +10,8 @@ import { StoreProfile, DashboardSummary, UserSession } from '../types';
 
 interface NavbarProps {
   storeProfile: StoreProfile;
-  summary?: DashboardSummary;
-  activeTab?: string;
+  summary: DashboardSummary;
+  activeTab: string;
   setActiveTab: (tab: string) => void;
   onOpenQuickPOS?: () => void;
   onOpenTracking?: () => void;
@@ -108,7 +108,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           </div>
 
-          {/* Right: Date/Time info & User Profile */}
+          {/* Right: Date/Time info & User Profile (Pintasan Kas Keluar, Cek Resi, dan status badge dialihkan ke Sidebar & Dashboard) */}
           <div className="flex items-center gap-3">
             {/* Clock info */}
             <div className="hidden sm:block text-right text-xs">
