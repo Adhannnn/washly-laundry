@@ -47,7 +47,7 @@ services:
       postgres-dev:
         condition: service_healthy
 
-  # WhatsApp HTTP API (WAHA Dev) - Baileys Engine (Port 3001)
+  # WhatsApp HTTP API (WAHA Dev) - Baileys Engine (Port 3003)
   waha-dev:
     image: devlikeapro/waha:latest
     container_name: washly-waha-dev
@@ -63,7 +63,7 @@ services:
       - WAHA_DASHBOARD_USERNAME=admin
       - WAHA_DASHBOARD_PASSWORD=${WAHA_DEV_DASHBOARD_PASSWORD:-washlydev2026}
     ports:
-      - "3001:3000"
+      - "3003:3000"
     volumes:
       - waha_data_dev:/app/.sessions
     networks:
