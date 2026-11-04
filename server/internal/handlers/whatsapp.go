@@ -108,6 +108,19 @@ func (h *WhatsAppHandler) RestartSession(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+// DeleteSession unlinks, logs out, and removes the WhatsApp session in WAHA
+func (h *WhatsAppHandler) DeleteSession(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if err := h.WA.DeleteSession(ctx); err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal menghapus sesi WhatsApp: "+err.Error())
+		return
+	}
+
+	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{
+		"message": "Sesi WhatsApp berhasil dihapus. Silakan hubungkan nomor baru dengan memindai QR code.",
+	})
+}
+
 // SendTestMessage sends a test WhatsApp message to test the gateway connection
 func (h *WhatsAppHandler) SendTestMessage(w http.ResponseWriter, r *http.Request) {
 	var req struct {
