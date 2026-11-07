@@ -135,6 +135,11 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
 
   const handleDeleteConfirm = async () => {
     if (!expenseToDelete) return;
+    if (currentUser && currentUser.role !== 'owner') {
+      alert('Hanya Owner yang berhak menghapus catatan pengeluaran.');
+      setExpenseToDelete(null);
+      return;
+    }
     setIsDeleting(true);
     try {
       await onDeleteExpense(expenseToDelete.id);
@@ -471,14 +476,16 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
                         >
                           <Edit2 size={15} />
                         </button>
-                        <button
-                          onClick={() => setExpenseToDelete(expense)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                          title="Hapus Pengeluaran"
-                          aria-label="Hapus Pengeluaran"
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {currentUser?.role === 'owner' && (
+                          <button
+                            onClick={() => setExpenseToDelete(expense)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                            title="Hapus Pengeluaran (Khusus Owner)"
+                            aria-label="Hapus Pengeluaran"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

@@ -863,6 +863,7 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 	var (
 		todayRev, monthRev, cashRev, qrisRev float64
 		todayKg, monthKg                     float64
+		todayExp, monthExp                   float64
 		activeCount, readyCount, unpaidCount int
 		unpaidTotal                          float64
 		lowStockCount                        int
@@ -914,7 +915,11 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 				0
 			),
 			-- Low stock items count
-			(SELECT COUNT(*) FROM products WHERE is_active = TRUE AND current_stock <= min_stock_alert)
+			(SELECT COUNT(*) FROM products WHERE is_active = TRUE AND current_stock <= min_stock_alert),
+			-- Today's expenses
+			COALESCE((SELECT SUM(amount) FROM expenses WHERE date = CURRENT_DATE), 0),
+			-- Monthly expenses
+			COALESCE((SELECT SUM(amount) FROM expenses WHERE date >= DATE_TRUNC('month', CURRENT_DATE)), 0)
 	`
 
 	_ = h.DB.Pool.QueryRow(r.Context(), query).Scan(
@@ -929,6 +934,8 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 		&unpaidCount,
 		&unpaidTotal,
 		&lowStockCount,
+		&todayExp,
+		&monthExp,
 	)
 
 	// Fallback: If cash and qris are 0 but today's revenue exists, assign to cash
@@ -961,6 +968,12 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 		CashRevenueSnake:   cashRev,
 		QrisRevenue:        qrisRev,
 		QrisRevenueSnake:   qrisRev,
+		TodayExpense:       todayExp,
+		TodayExpenseSnake:  todayExp,
+		MonthExpense:       monthExp,
+		MonthExpenseSnake:  monthExp,
+		TodayNetProfit:     todayRev - todayExp,
+		TodayNetProfitSnake: todayRev - todayExp,
 	}
 
 	utils.RespondJSON(w, http.StatusOK, s)

@@ -58,6 +58,7 @@ func main() {
 	inventoryHandler := handlers.NewInventoryHandler(db)
 	pricingHandler := handlers.NewPricingHandler(db)
 	storeHandler := handlers.NewStoreHandler(db)
+	expenseHandler := handlers.NewExpenseHandler(db)
 
 	// Setup Chi Router
 	r := chi.NewRouter()
@@ -155,6 +156,12 @@ func main() {
 		protected.Post("/api/customers", customerHandler.CreateCustomer)
 		protected.Get("/api/customers/{id}", customerHandler.GetCustomer)
 		protected.Put("/api/customers/{id}", customerHandler.UpdateCustomer)
+
+		// Daily Expenses (Kas Keluar Operasional Outlet)
+		protected.Get("/api/expenses", expenseHandler.GetExpenses)
+		protected.Post("/api/expenses", expenseHandler.CreateExpense)
+		protected.Put("/api/expenses/{id}", expenseHandler.UpdateExpense)
+		protected.With(appMiddleware.RequireRole("owner")).Delete("/api/expenses/{id}", expenseHandler.DeleteExpense)
 	})
 
 	// Server Configuration & Graceful Shutdown
