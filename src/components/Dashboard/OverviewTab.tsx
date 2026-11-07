@@ -210,9 +210,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                     if (onOpenExpenseModal) onOpenExpenseModal();
                     else onNavigateTab('expenses');
                   }}
-                  className="font-bold text-rose-600 hover:text-rose-700 underline cursor-pointer"
+                  className="inline-flex items-center gap-1 font-bold text-rose-600 hover:text-rose-700 underline cursor-pointer"
                 >
-                  + Catat
+                  <Plus size={13} />
+                  <span>Catat</span>
                 </button>
               </div>
             </div>
@@ -390,9 +391,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 if (onOpenExpenseModal) onOpenExpenseModal();
                 else onNavigateTab('expenses');
               }}
-              className="text-xs font-bold text-rose-700 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 rounded-lg border border-rose-200/70 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 rounded-lg border border-rose-200/70 transition-colors cursor-pointer"
             >
-              + Catat Pengeluaran
+              <Plus size={14} />
+              <span>Catat Pengeluaran</span>
             </button>
             <button
               onClick={() => onNavigateTab('expenses')}
@@ -413,9 +415,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 if (onOpenExpenseModal) onOpenExpenseModal();
                 else onNavigateTab('expenses');
               }}
-              className="mt-2 text-xs font-bold text-cyan-700 hover:underline cursor-pointer"
+              className="inline-flex items-center gap-1.5 mt-2 text-xs font-bold text-cyan-700 hover:underline cursor-pointer"
             >
-              + Catat Pengeluaran Pertama Hari Ini
+              <Plus size={14} />
+              <span>Catat Pengeluaran Pertama Hari Ini</span>
             </button>
           </div>
         ) : (
@@ -566,9 +569,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             <p className="text-xs text-slate-500 mt-1">Tidak ada cucian yang sedang diproses saat ini.</p>
             <button
               onClick={() => onNavigateTab('laundry_pos')}
-              className="mt-3 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-xl text-xs font-bold cursor-pointer"
+              className="inline-flex items-center gap-1.5 mt-3 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-xl text-xs font-bold cursor-pointer"
             >
-              + Input Cucian Baru
+              <Plus size={14} />
+              <span>Input Cucian Baru</span>
             </button>
           </div>
         ) : (

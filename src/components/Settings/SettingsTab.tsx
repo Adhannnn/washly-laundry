@@ -94,10 +94,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 }) => {
   const [internalSubTab, setInternalSubTab] = useState<SettingsSubTab>('pricing');
   const activeSubTab = controlledSubTab || internalSubTab;
-  const setActiveSubTab = (tab: SettingsSubTab) => {
+  const _setActiveSubTab = (tab: SettingsSubTab) => {
     setInternalSubTab(tab);
     onSubTabChange?.(tab);
   };
+  void _setActiveSubTab;
 
   // Service Catalog State (100% Configurable)
   const [serviceCategoryFilter, setServiceCategoryFilter] = useState<string>('all');
