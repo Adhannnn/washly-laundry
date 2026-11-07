@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { LaundryService, PricingConfig, StoreProfile, UserSession, WhatsAppStatus, NotificationTemplate, OrderStatus, SettingsSubTab } from '../../types';
 import { api } from '../../services/api';
+import { notify } from '../../services/notification';
 import { formatRupiah } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
 import { defaultNotificationTemplates } from '../../services/sampleData';
@@ -388,9 +389,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     try {
       await api.updateNotificationTemplates(notificationTemplates);
       setTemplatesToast({ type: 'success', text: 'Semua template notifikasi WhatsApp berhasil disimpan!' });
+      notify('success', 'Template Notifikasi Disimpan', 'Template pesan WhatsApp berhasil diperbarui.');
       setTimeout(() => setTemplatesToast(null), 3500);
     } catch (err: any) {
       setTemplatesToast({ type: 'error', text: 'Gagal menyimpan template: ' + (err?.message || 'Terjadi kesalahan') });
+      notify('error', 'Gagal Menyimpan Template', err?.message || 'Terjadi kesalahan.');
     } finally {
       setTemplatesSaving(false);
     }
@@ -458,9 +461,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     setWaLoading(true);
     try {
       await api.restartWhatsAppSession();
+      notify('success', 'WhatsApp Gateway Di-restart', 'Memulai ulang sesi gateway...');
       setTimeout(loadWhatsAppStatus, 1500);
     } catch (err: any) {
-      alert('Gagal restart sesi: ' + (err.message || ''));
+      notify('error', 'Gagal Me-restart WhatsApp', err.message || 'Terjadi kesalahan.');
       setWaLoading(false);
     }
   };
@@ -474,10 +478,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     setWaLoading(true);
     try {
       await api.deleteWhatsAppSession();
-      alert('Sesi WhatsApp berhasil dihapus. Silakan klik "Scan QR WhatsApp" untuk menghubungkan nomor baru.');
+      notify('success', 'Sesi WhatsApp Dihapus', 'Silakan klik "Scan QR WhatsApp" untuk menghubungkan nomor baru.');
       setTimeout(loadWhatsAppStatus, 1500);
     } catch (err: any) {
-      alert('Gagal menghapus sesi WhatsApp: ' + (err?.message || 'Terjadi kesalahan'));
+      notify('error', 'Gagal Menghapus Sesi WhatsApp', err?.message || 'Terjadi kesalahan.');
     } finally {
       setWaLoading(false);
     }
@@ -491,9 +495,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     try {
       const res = await api.sendTestWhatsApp(testPhone, testMessage);
       setTestToast({ type: 'success', text: res.message || 'Pesan uji coba berhasil dikirim!' });
+      notify('success', 'Pesan Uji Coba Terkirim', 'Pesan WhatsApp berhasil dikirim ke nomor tujuan.');
       setTimeout(() => setTestToast(null), 5000);
     } catch (err: any) {
       setTestToast({ type: 'error', text: err.message || 'Gagal mengirim pesan uji coba' });
+      notify('error', 'Gagal Mengirim Pesan WhatsApp', err.message || 'Gagal mengirim pesan.');
     } finally {
       setTestSending(false);
     }
@@ -522,8 +528,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     try {
       const data = await api.getUsers();
       setUsers(data);
-    } catch {
-      // Ignore if offline
+    } catch (err: any) {
+      console.error('[Load Users Error]:', err);
+      setUserActionMsg({
+        type: 'error',
+        text: 'Gagal memuat daftar kasir: ' + (err.message || 'server database tidak merespons.'),
+      });
     } finally {
       setUsersLoading(false);
     }
@@ -538,7 +548,14 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         .then((data) => {
           if (isMounted) setUsers(data);
         })
-        .catch(() => {})
+        .catch((_err: any) => {
+          if (isMounted) {
+            setUserActionMsg({
+              type: 'error',
+              text: 'Gagal memuat daftar kasir dari server database.',
+            });
+          }
+        })
         .finally(() => {
           if (isMounted) setUsersLoading(false);
         });
@@ -564,7 +581,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         setWaStatus(res);
         if (res.connected) {
           setQrModalOpen(false);
-          alert('Selamat! WhatsApp Toko berhasil ditautkan dan siap digunakan.');
+          notify('success', 'WhatsApp Terhubung', 'WhatsApp Toko berhasil ditautkan dan siap digunakan.');
         }
       } catch {}
     }, 4000);
@@ -594,12 +611,14 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     try {
       await api.changePassword(currentPassword, newPassword);
       setPasswordToast('Password berhasil diubah!');
+      notify('success', 'Password Berhasil Diubah', 'Kata sandi akun Anda telah diperbarui di database.');
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
       setTimeout(() => setPasswordToast(null), 4000);
     } catch (err: any) {
       setPasswordError(err.message || 'Gagal mengubah password.');
+      notify('error', 'Gagal Mengubah Password', err.message || 'Terjadi kesalahan saat mengubah kata sandi.');
     } finally {
       setPasswordLoading(false);
     }
@@ -623,12 +642,14 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         role: 'cashier',
       });
       setUserActionMsg({ type: 'success', text: `Akun kasir "${newName}" berhasil dibuat!` });
+      notify('success', 'Akun Kasir Dibuat', `Akun kasir "${newName}" (@${newUsername.trim()}) tersimpan ke database.`);
       setNewUsername('');
       setNewName('');
       setNewCashierPass('');
       loadUsers();
     } catch (err: any) {
       setUserActionMsg({ type: 'error', text: err.message || 'Gagal membuat akun kasir.' });
+      notify('error', 'Gagal Membuat Akun Kasir', err.message || 'Gagal menyimpan akun kasir ke server database.');
     } finally {
       setCreateUserLoading(false);
     }
@@ -640,9 +661,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     try {
       await api.deleteUser(user.id);
       setUserActionMsg({ type: 'success', text: `Akun "${user.name}" berhasil dihapus.` });
+      notify('success', 'Akun Kasir Dihapus', `Akun kasir "${user.name}" telah dihapus dari database.`);
       loadUsers();
     } catch (err: any) {
       setUserActionMsg({ type: 'error', text: err.message || 'Gagal menghapus akun.' });
+      notify('error', 'Gagal Menghapus Akun Kasir', err.message || 'Gagal menghapus akun dari server database.');
     }
   };
 
