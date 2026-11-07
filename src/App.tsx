@@ -18,9 +18,11 @@ import { ExpenseModal } from './components/Expenses/ExpenseModal';
 import { LoginPage } from './components/Auth/LoginPage';
 import { OrderTrackingModal } from './components/Tracking/OrderTrackingModal';
 import { OrderTrackingPage } from './components/Tracking/OrderTrackingPage';
+import { NotificationBanner } from './components/common/NotificationBanner';
 
 import { storage } from './services/storage';
 import { api } from './services/api';
+import { notify } from './services/notification';
 import { toLocalDateString } from './utils/formatters';
 import {
   LaundryOrder,
@@ -217,20 +219,34 @@ export function App() {
   const handleCreateLaundryOrder = async (
     orderData: Omit<LaundryOrder, 'id' | 'invoiceNo' | 'createdAt'>
   ) => {
-    const created = await api.createOrder(orderData);
-    await refreshAll();
-    setReceiptOrder(created);
-
-    // Festive confetti animation for successful order
     try {
-      confetti({
-        particleCount: 70,
-        spread: 60,
-        origin: { y: 0.6 },
-        colors: ['#06b6d4', '#3b82f6', '#10b981', '#f59e0b'],
-      });
-    } catch (e) {
-      // Ignore if canvas is unavailable
+      const created = await api.createOrder(orderData);
+      await refreshAll();
+      setReceiptOrder(created);
+      notify(
+        'success',
+        'Pesanan Laundry Berhasil Dibuat',
+        `Nota #${created.invoiceNo} tersimpan ke database.`
+      );
+
+      // Festive confetti animation for successful order
+      try {
+        confetti({
+          particleCount: 70,
+          spread: 60,
+          origin: { y: 0.6 },
+          colors: ['#06b6d4', '#3b82f6', '#10b981', '#f59e0b'],
+        });
+      } catch (e) {
+        // Ignore if canvas is unavailable
+      }
+    } catch (err: any) {
+      console.error('[Create Order Error]:', err);
+      notify(
+        'error',
+        'Gagal Membuat Pesanan Laundry',
+        err.message || 'Terjadi kesalahan saat menyimpan pesanan ke server database.'
+      );
     }
   };
 
@@ -244,54 +260,91 @@ export function App() {
   ) => {
     const change = Math.max(0, amountPaid - totalAmount);
 
-    // Create retail order entry
-    const order = await api.createOrder({
-      customerName: customerName || 'Pelanggan Retail',
-      customerPhone: storeProfile.phone,
-      serviceType: 'custom',
-      serviceName: 'Penjualan Retail / Minuman',
-      weightKg: 0,
-      unitPrice: 0,
-      baseAmount: 0,
-      isExpress: false,
-      expressFee: 0,
-      dropOffType: 'customer_drop',
-      dropOffFee: 0,
-      soapOption: 'bring_own',
-      soapFee: 0,
-      perfumeOption: 'none',
-      perfumeFee: 0,
-      ironOption: false,
-      retailItems: items,
-      retailTotal: totalAmount,
-      subtotal: totalAmount,
-      discount: 0,
-      totalAmount,
-      paymentMethod,
-      paymentStatus: 'paid',
-      amountPaid,
-      change,
-      status: 'completed',
-      estimatedCompletionAt: new Date().toISOString(),
-      completedAt: new Date().toISOString(),
-    });
-
-    await refreshAll();
-    setReceiptOrder(order);
-
     try {
-      confetti({
-        particleCount: 50,
-        spread: 50,
-        origin: { y: 0.6 },
+      // Create retail order entry
+      const order = await api.createOrder({
+        customerName: customerName || 'Pelanggan Retail',
+        customerPhone: storeProfile.phone,
+        serviceType: 'custom',
+        serviceName: 'Penjualan Retail / Minuman',
+        weightKg: 0,
+        unitPrice: 0,
+        baseAmount: 0,
+        isExpress: false,
+        expressFee: 0,
+        dropOffType: 'customer_drop',
+        dropOffFee: 0,
+        soapOption: 'bring_own',
+        soapFee: 0,
+        perfumeOption: 'none',
+        perfumeFee: 0,
+        ironOption: false,
+        retailItems: items,
+        retailTotal: totalAmount,
+        subtotal: totalAmount,
+        discount: 0,
+        totalAmount,
+        paymentMethod,
+        paymentStatus: 'paid',
+        amountPaid,
+        change,
+        status: 'completed',
+        estimatedCompletionAt: new Date().toISOString(),
+        completedAt: new Date().toISOString(),
       });
-    } catch {}
+
+      await refreshAll();
+      setReceiptOrder(order);
+      notify(
+        'success',
+        'Transaksi Retail Berhasil',
+        `Nota #${order.invoiceNo} berhasil tersimpan ke database.`
+      );
+
+      try {
+        confetti({
+          particleCount: 50,
+          spread: 50,
+          origin: { y: 0.6 },
+        });
+      } catch {}
+    } catch (err: any) {
+      console.error('[Retail Sale Error]:', err);
+      notify(
+        'error',
+        'Gagal Menyimpan Transaksi Retail',
+        err.message || 'Terjadi kesalahan saat menyimpan transaksi retail.'
+      );
+    }
   };
 
   // 3. Update Order Status
   const handleUpdateOrderStatus = async (orderId: string, newStatus: OrderStatus) => {
-    await api.updateOrderStatus(orderId, newStatus);
-    await refreshAll();
+    try {
+      await api.updateOrderStatus(orderId, newStatus);
+      await refreshAll();
+      const statusLabels: Record<OrderStatus, string> = {
+        received: 'Antrean Masuk',
+        washing: 'Sedang Dicuci',
+        drying: 'Sedang Dikeringkan',
+        ironing: 'Sedang Disetrika',
+        ready: 'Siap Diambil',
+        completed: 'Selesai',
+        canceled: 'Dibatalkan',
+      };
+      notify(
+        'success',
+        'Status Pesanan Diperbarui',
+        `Status cucian kini: ${statusLabels[newStatus] || newStatus}.`
+      );
+    } catch (err: any) {
+      console.error('[Update Order Status Error]:', err);
+      notify(
+        'error',
+        'Gagal Memperbarui Status Pesanan',
+        err.message || 'Gagal menyimpan perubahan status ke database.'
+      );
+    }
   };
 
   // 4. Update Payment Settle
@@ -301,20 +354,50 @@ export function App() {
     amount: number,
     method: PaymentMethod
   ) => {
-    await api.updateOrderPayment(orderId, status, amount, method);
-    await refreshAll();
+    try {
+      await api.updateOrderPayment(orderId, status, amount, method);
+      await refreshAll();
+      notify('success', 'Pelunasan Pembayaran Berhasil', 'Data pembayaran nota berhasil diperbarui.');
+    } catch (err: any) {
+      console.error('[Update Order Payment Error]:', err);
+      notify(
+        'error',
+        'Gagal Memperbarui Pembayaran',
+        err.message || 'Gagal menyimpan pembayaran ke database.'
+      );
+    }
   };
 
   // 5. Delete Order
   const handleDeleteOrder = async (orderId: string) => {
-    await api.deleteOrder(orderId);
-    await refreshAll();
+    try {
+      await api.deleteOrder(orderId);
+      await refreshAll();
+      notify('success', 'Pesanan Dihapus', 'Data pesanan telah dihapus dari database.');
+    } catch (err: any) {
+      console.error('[Delete Order Error]:', err);
+      notify(
+        'error',
+        'Gagal Menghapus Pesanan',
+        err.message || 'Gagal menghapus data dari database.'
+      );
+    }
   };
 
   // 6. Inventory actions
   const handleAddInventoryItem = async (item: Omit<InventoryItem, 'id' | 'updatedAt'>) => {
-    await api.addInventoryItem(item);
-    await refreshAll();
+    try {
+      await api.addInventoryItem(item);
+      await refreshAll();
+      notify('success', 'Barang Baru Ditambahkan', `${item.name} berhasil tersimpan ke inventaris.`);
+    } catch (err: any) {
+      console.error('[Add Inventory Item Error]:', err);
+      notify(
+        'error',
+        'Gagal Menambahkan Barang',
+        err.message || 'Gagal menyimpan barang ke database.'
+      );
+    }
   };
 
   const handleAdjustStock = async (
@@ -323,29 +406,79 @@ export function App() {
     type: 'in' | 'out_sale' | 'out_wash' | 'adjustment',
     notes: string
   ) => {
-    await api.adjustStock(itemId, delta, type, notes);
-    await refreshAll();
+    try {
+      await api.adjustStock(itemId, delta, type, notes);
+      await refreshAll();
+      notify('success', 'Stok Disesuaikan', 'Perubahan kuantitas stok telah dicatat.');
+    } catch (err: any) {
+      console.error('[Adjust Stock Error]:', err);
+      notify(
+        'error',
+        'Gagal Menyesuaikan Stok',
+        err.message || 'Gagal memperbarui stok di database.'
+      );
+    }
   };
 
   const handleDeleteInventoryItem = async (itemId: string) => {
-    await api.deleteInventoryItem(itemId);
-    await refreshAll();
+    try {
+      await api.deleteInventoryItem(itemId);
+      await refreshAll();
+      notify('success', 'Barang Dihapus', 'Item produk telah dihapus dari database.');
+    } catch (err: any) {
+      console.error('[Delete Inventory Item Error]:', err);
+      notify(
+        'error',
+        'Gagal Menghapus Barang',
+        err.message || 'Gagal menghapus item dari database.'
+      );
+    }
   };
 
   const handleUpdateInventoryItem = async (itemId: string, updates: Partial<InventoryItem>) => {
-    await api.updateInventoryItem(itemId, updates);
-    await refreshAll();
+    try {
+      await api.updateInventoryItem(itemId, updates);
+      await refreshAll();
+      notify('success', 'Data Barang Diperbarui', 'Perubahan produk berhasil disimpan.');
+    } catch (err: any) {
+      console.error('[Update Inventory Item Error]:', err);
+      notify(
+        'error',
+        'Gagal Memperbarui Barang',
+        err.message || 'Gagal menyimpan perubahan ke database.'
+      );
+    }
   };
 
   // 7. Settings actions
   const handleSavePricing = async (config: PricingConfig) => {
-    await api.savePricingConfig(config);
-    await refreshAll();
+    try {
+      await api.savePricingConfig(config);
+      await refreshAll();
+      notify('success', 'Tarif Layanan Disimpan', 'Konfigurasi harga laundry berhasil diperbarui.');
+    } catch (err: any) {
+      console.error('[Save Pricing Error]:', err);
+      notify(
+        'error',
+        'Gagal Menyimpan Tarif',
+        err.message || 'Gagal menyimpan harga ke database.'
+      );
+    }
   };
 
   const handleSaveStoreProfile = async (profile: StoreProfile) => {
-    await api.saveStoreProfile(profile);
-    await refreshAll();
+    try {
+      await api.saveStoreProfile(profile);
+      await refreshAll();
+      notify('success', 'Profil Outlet Disimpan', 'Informasi outlet laundry berhasil diperbarui.');
+    } catch (err: any) {
+      console.error('[Save Store Profile Error]:', err);
+      notify(
+        'error',
+        'Gagal Menyimpan Profil',
+        err.message || 'Gagal menyimpan profil ke database.'
+      );
+    }
   };
 
   const handleExportBackup = () => {
@@ -370,46 +503,40 @@ export function App() {
     refreshAll();
   };
 
-  // 8. Service catalog actions (Tambah, Edit, Hapus dengan Optimistic Update & Offline Fallback)
+  // 8. Service catalog actions
   const handleSaveService = async (service: LaundryService) => {
-    // 1. Optimistic UI update
-    setServices((prev) => {
-      const exists = prev.some((s) => s.id === service.id);
-      if (exists) {
-        return prev.map((s) => (s.id === service.id ? { ...s, ...service } : s));
-      }
-      return [...prev, service];
-    });
-
-    // 2. Local-first storage persistence
-    storage.saveService(service);
-
-    // 3. Backend synchronization
     try {
       if (service.id && services.some((s) => s.id === service.id)) {
         await api.updateService(service.id, service);
+        notify('success', 'Layanan Diperbarui', `${service.name} berhasil diperbarui.`);
       } else {
         const created = await api.createService(service);
-        if (created && created.id && created.id !== service.id) {
-          setServices((prev) => prev.map((s) => (s.id === service.id ? created : s)));
-          storage.saveService(created);
-        }
+        notify('success', 'Layanan Baru Dibuat', `${created.name} berhasil ditambahkan.`);
       }
-    } catch (e) {
-      console.warn('[App] Backend sync error for service, offline storage used:', e);
+      await refreshAll();
+    } catch (err: any) {
+      console.error('[Save Service Error]:', err);
+      notify(
+        'error',
+        'Gagal Menyimpan Layanan',
+        err.message || 'Gagal menyimpan layanan ke server database.'
+      );
     }
-    await refreshAll();
   };
 
   const handleDeleteService = async (id: string) => {
-    setServices((prev) => prev.filter((s) => s.id !== id));
-    storage.deleteService(id);
     try {
       await api.deleteService(id);
-    } catch (e) {
-      console.warn('[App] Backend delete error for service:', e);
+      await refreshAll();
+      notify('success', 'Layanan Dihapus', 'Layanan laundry telah dihapus dari database.');
+    } catch (err: any) {
+      console.error('[Delete Service Error]:', err);
+      notify(
+        'error',
+        'Gagal Menghapus Layanan',
+        err.message || 'Gagal menghapus layanan dari database.'
+      );
     }
-    await refreshAll();
   };
 
   // 9. Daily Expense actions
@@ -417,17 +544,40 @@ export function App() {
     expenseData: Omit<DailyExpense, 'id' | 'createdAt'>,
     editId?: string
   ) => {
-    if (editId) {
-      await api.updateExpense(editId, expenseData);
-    } else {
-      await api.addExpense(expenseData);
+    try {
+      if (editId) {
+        await api.updateExpense(editId, expenseData);
+        notify('success', 'Pengeluaran Diperbarui', 'Data pengeluaran operasional berhasil diperbarui.');
+      } else {
+        await api.addExpense(expenseData);
+        notify('success', 'Pengeluaran Dicatat', 'Pengeluaran operasional baru berhasil disimpan ke database.');
+      }
+      await refreshAll();
+      setIsExpenseModalOpen(false);
+      setEditingExpense(null);
+    } catch (err: any) {
+      console.error('[Save Expense Error]:', err);
+      notify(
+        'error',
+        'Gagal Menyimpan Pengeluaran',
+        err.message || 'Gagal menyimpan pengeluaran ke database.'
+      );
     }
-    await refreshAll();
   };
 
   const handleDeleteExpense = async (id: string) => {
-    await api.deleteExpense(id);
-    await refreshAll();
+    try {
+      await api.deleteExpense(id);
+      await refreshAll();
+      notify('success', 'Pengeluaran Dihapus', 'Catatan pengeluaran berhasil dihapus dari database.');
+    } catch (err: any) {
+      console.error('[Delete Expense Error]:', err);
+      notify(
+        'error',
+        'Gagal Menghapus Pengeluaran',
+        err.message || 'Gagal menghapus catatan pengeluaran dari database.'
+      );
+    }
   };
 
   const handleOpenAddExpense = () => {
@@ -441,42 +591,49 @@ export function App() {
   };
 
   const handleToggleServiceActive = async (id: string, active: boolean) => {
-    setServices((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, is_active: active } : s))
-    );
-    const existing = storage.getServices().find((s) => s.id === id);
-    if (existing) {
-      storage.saveService({ ...existing, is_active: active });
-    }
     try {
       await api.updateService(id, { is_active: active });
-    } catch (e) {
-      console.warn('[App] Backend toggle error for service:', e);
+      await refreshAll();
+      notify(
+        'success',
+        'Status Layanan Diubah',
+        `Layanan laundry kini ${active ? 'aktif' : 'dinonaktifkan'}.`
+      );
+    } catch (err: any) {
+      console.error('[Toggle Service Error]:', err);
+      notify(
+        'error',
+        'Gagal Mengubah Status Layanan',
+        err.message || 'Gagal memperbarui status ke database.'
+      );
     }
-    await refreshAll();
   };
 
   // Dedicated Public Tracking Page View (No login required - strictly public)
   if (isTrackingView) {
     return (
-      <OrderTrackingPage
-        initialInvoiceNo={trackingInvoice}
-      />
+      <>
+        <NotificationBanner />
+        <OrderTrackingPage initialInvoiceNo={trackingInvoice} />
+      </>
     );
   }
 
   if (!currentUser) {
     return (
-      <LoginPage
-        onLoginSuccess={handleLoginSuccess}
-        onOpenTracking={() => setIsTrackingView(true)}
-
-      />
+      <>
+        <NotificationBanner />
+        <LoginPage
+          onLoginSuccess={handleLoginSuccess}
+          onOpenTracking={() => setIsTrackingView(true)}
+        />
+      </>
     );
   }
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col antialiased">
+      <NotificationBanner />
       {/* Top Navbar */}
       <Navbar
         storeProfile={storeProfile}

@@ -12,6 +12,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { notify } from '../../services/notification';
 import {
   LaundryOrder,
   OrderStatus,
@@ -71,8 +72,8 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
     setUpdatingStatusId(orderId);
     try {
       await onUpdateStatus(orderId, status);
-    } catch (err: any) {
-      alert('Gagal memperbarui status pesanan: ' + (err?.message || 'Terjadi kesalahan'));
+    } catch {
+      // Notifications handled centrally
     } finally {
       setUpdatingStatusId(null);
     }
@@ -83,12 +84,12 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
     try {
       const res = await api.resendOrderWhatsApp(orderId);
       if (res.success) {
-        alert('Notifikasi WhatsApp berhasil dikirim ulang ke pelanggan!');
+        notify('success', 'WhatsApp Terkirim', 'Notifikasi WhatsApp berhasil dikirim ulang ke pelanggan.');
       } else {
-        alert('Gagal mengirim WhatsApp: ' + res.message);
+        notify('error', 'Gagal Mengirim WhatsApp', res.message || 'Server WhatsApp gagal memproses.');
       }
     } catch (err: any) {
-      alert('Gagal mengirim WhatsApp: ' + (err.message || ''));
+      notify('error', 'Gagal Mengirim WhatsApp', err.message || 'Terjadi kesalahan jaringan.');
     } finally {
       setResendingId(null);
     }
@@ -167,8 +168,8 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
     try {
       await onUpdatePayment(settleOrder.id, 'paid', settleAmount, settleMethod);
       setSettleOrder(null);
-    } catch (err: any) {
-      alert('Gagal memperbarui pembayaran: ' + (err?.message || 'Terjadi kesalahan'));
+    } catch {
+      // Notifications handled centrally
     } finally {
       setIsSettling(false);
     }
@@ -180,8 +181,8 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
       setDeletingId(order.id);
       try {
         await onDeleteOrder(order.id);
-      } catch (err: any) {
-        alert('Gagal menghapus pesanan: ' + (err?.message || 'Terjadi kesalahan'));
+      } catch {
+        // Notifications handled centrally
       } finally {
         setDeletingId(null);
       }
