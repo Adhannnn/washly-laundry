@@ -2,15 +2,11 @@ import React, { useState } from 'react';
 import {
   Boxes,
   Plus,
-  ArrowDownLeft,
-  ArrowUpRight,
   AlertTriangle,
   Search,
-  Filter,
   Package,
   Trash2,
   Edit2,
-  RefreshCw,
   History,
   Check,
   X,
@@ -198,10 +194,10 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
 
         <button
           onClick={handleOpenAddItem}
-          className="flex items-center gap-2 bg-cyan-600 hover:bg-cyan-700 text-white font-bold px-4 py-2.5 rounded-xl shadow-xs text-xs sm:text-sm active:scale-95 transition-all self-start sm:self-auto"
+          className="flex items-center gap-2 bg-cyan-600 hover:bg-cyan-700 text-white font-bold px-4 py-2.5 rounded-xl shadow-xs text-xs sm:text-sm active:scale-95 transition-all self-start sm:self-auto cursor-pointer"
         >
           <Plus size={18} />
-          <span>+ Tambah Barang Baru</span>
+          <span>Tambah Barang Baru</span>
         </button>
       </div>
 

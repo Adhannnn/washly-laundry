@@ -33,7 +33,7 @@ import {
   CheckCheck,
   Tag,
 } from 'lucide-react';
-import { LaundryService, PricingConfig, StoreProfile, UserSession, WhatsAppStatus, NotificationTemplate, OrderStatus } from '../../types';
+import { LaundryService, PricingConfig, StoreProfile, UserSession, WhatsAppStatus, NotificationTemplate, OrderStatus, SettingsSubTab } from '../../types';
 import { api } from '../../services/api';
 import { formatRupiah } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
@@ -72,6 +72,8 @@ interface SettingsTabProps {
   onImportBackup: (jsonString: string) => boolean;
   onResetDemoData: () => void;
   currentUser?: UserSession | null;
+  activeSubTab?: SettingsSubTab;
+  onSubTabChange?: (tab: SettingsSubTab) => void;
 }
 
 export const SettingsTab: React.FC<SettingsTabProps> = ({
@@ -87,8 +89,15 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onImportBackup,
   onResetDemoData,
   currentUser,
+  activeSubTab: controlledSubTab,
+  onSubTabChange,
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'pricing' | 'profile' | 'whatsapp' | 'backup' | 'account'>('pricing');
+  const [internalSubTab, setInternalSubTab] = useState<SettingsSubTab>('pricing');
+  const activeSubTab = controlledSubTab || internalSubTab;
+  const setActiveSubTab = (tab: SettingsSubTab) => {
+    setInternalSubTab(tab);
+    onSubTabChange?.(tab);
+  };
 
   // Service Catalog State (100% Configurable)
   const [serviceCategoryFilter, setServiceCategoryFilter] = useState<string>('all');
@@ -662,47 +671,56 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     reader.readAsText(file);
   };
 
+  const subTabMeta = {
+    pricing: {
+      title: 'Layanan & Tarif',
+      description: 'Konfigurasi katalog paket cuci kiloan, satuan, bedcover, dan add-on operasional',
+      icon: Sliders,
+    },
+    profile: {
+      title: 'Profil Outlet',
+      description: 'Kelola identitas usaha, kontak WhatsApp nota, alamat toko, dan running text struk',
+      icon: Store,
+    },
+    whatsapp: {
+      title: 'Otomasi WhatsApp (WAHA)',
+      description: 'Status sesi gateway WAHA, scan QR code WhatsApp resmi, dan pengaturan template pesan',
+      icon: MessageSquare,
+    },
+    backup: {
+      title: 'Cadangan & Restore Data',
+      description: 'Ekspor data master & transaksi ke file JSON atau pulihkan data dari file cadangan',
+      icon: Download,
+    },
+    account: {
+      title: 'Akun & Keamanan',
+      description: 'Ubah kata sandi akun pribadi dan kelola hak akses staf kasir oleh Owner',
+      icon: ShieldCheck,
+    },
+  }[activeSubTab];
+
+  const CurrentSubIcon = subTabMeta.icon;
+
   return (
     <div className="space-y-6">
-      {/* Header */}
+      {/* Dynamic Header based on Active Sub-menu */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-200">
         <div>
-          <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <Sliders className="text-cyan-600" />
-            <span>Pengaturan Tarif & Toko</span>
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-400 mb-1">
+            <span>Pengaturan</span>
+            <span>&bull;</span>
+            <span className="text-cyan-700">{subTabMeta.title}</span>
+          </div>
+          <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
+            <div className="p-2 rounded-xl bg-cyan-100 text-cyan-800 shrink-0">
+              <CurrentSubIcon size={20} />
+            </div>
+            <span>{subTabMeta.title}</span>
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Konfigurasi tarif cuci fleksibel, profil outlet, dan pencadangan data
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+            {subTabMeta.description}
           </p>
         </div>
-      </div>
-
-      {/* Settings Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 overflow-x-auto pb-1">
-        {[
-          { id: 'pricing', label: '🧺 Layanan & Tarif (Configurable)', icon: Sliders },
-          { id: 'profile', label: '🏪 Profil Outlet Washly', icon: Store },
-          { id: 'whatsapp', label: '💬 Otomasi WhatsApp (WAHA)', icon: MessageSquare },
-          { id: 'backup', label: '💾 Cadangan & Restore Data', icon: Download },
-          { id: 'account', label: '🔐 Akun & Keamanan', icon: ShieldCheck },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeSubTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveSubTab(tab.id as typeof activeSubTab)}
-              className={`pb-3 px-3 text-xs sm:text-sm font-bold border-b-2 whitespace-nowrap transition-all flex items-center gap-1.5 ${
-                isActive
-                  ? 'border-cyan-600 text-cyan-800'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <Icon size={16} />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
       </div>
 
       {/* 1. CONFIGURABLE SERVICES & PRICING TAB */}
