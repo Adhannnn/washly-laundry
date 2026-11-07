@@ -187,7 +187,7 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
           className="flex items-center justify-center gap-2 bg-cyan-600 hover:bg-cyan-700 text-white font-bold h-11 px-5 rounded-xl shadow-md transition-all active:scale-95 text-xs sm:text-sm cursor-pointer"
         >
           <Plus size={18} />
-          <span>+ Catat Pengeluaran Baru</span>
+          <span>Catat Pengeluaran Baru</span>
         </button>
       </div>
 
