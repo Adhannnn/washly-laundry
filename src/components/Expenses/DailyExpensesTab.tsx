@@ -18,7 +18,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { DailyExpense, ExpenseCategory, StoreProfile, UserSession } from '../../types';
-import { formatRupiah, formatDate, formatDateTime } from '../../utils/formatters';
+import { formatRupiah, formatDate, formatDateTime, toLocalDateString, toLocalMonthString } from '../../utils/formatters';
 import { EXPENSE_CATEGORIES } from './ExpenseModal';
 
 interface DailyExpensesTabProps {
@@ -42,7 +42,7 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
 }) => {
   // Period filter state
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('today');
-  const [customDate, setCustomDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [customDate, setCustomDate] = useState<string>(() => toLocalDateString());
 
   // Category & search filter
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
@@ -53,19 +53,19 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
 
   // Compute date bounds based on period
-  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
-  const monthStr = useMemo(() => new Date().toISOString().slice(0, 7), []);
+  const todayStr = useMemo(() => toLocalDateString(), []);
+  const monthStr = useMemo(() => toLocalMonthString(), []);
 
   const yesterdayStr = useMemo(() => {
     const y = new Date();
     y.setDate(y.getDate() - 1);
-    return y.toISOString().slice(0, 10);
+    return toLocalDateString(y);
   }, []);
 
   // Filtered expenses list
   const filteredExpenses = useMemo(() => {
     return expenses.filter((exp) => {
-      const expDate = exp.date || exp.createdAt.slice(0, 10);
+      const expDate = exp.date || toLocalDateString(exp.createdAt);
 
       // Period filter
       if (periodFilter === 'today' && expDate !== todayStr) return false;

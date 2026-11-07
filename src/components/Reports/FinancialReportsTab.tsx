@@ -39,6 +39,7 @@ import {
   formatRupiah,
   formatDate,
   formatDateTime,
+  toLocalDateString,
 } from '../../utils/formatters';
 
 interface FinancialReportsTabProps {
@@ -63,10 +64,10 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
   const [customStartDate, setCustomStartDate] = useState<string>(() => {
     const now = new Date();
     const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
-    return firstDay.toISOString().slice(0, 10);
+    return toLocalDateString(firstDay);
   });
   const [customEndDate, setCustomEndDate] = useState<string>(() => {
-    return new Date().toISOString().slice(0, 10);
+    return toLocalDateString();
   });
 
   // Additional filter states
@@ -400,7 +401,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
     const link = document.createElement('a');
     link.href = url;
     const cleanPeriod = periodLabel.replace(/[/\\?%*:|"<>]/g, '-').slice(0, 30);
-    link.download = `Rekap_Keuangan_Washly_${cleanPeriod}_${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `Rekap_Keuangan_Washly_${cleanPeriod}_${toLocalDateString()}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };

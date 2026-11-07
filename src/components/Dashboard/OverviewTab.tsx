@@ -28,6 +28,7 @@ import {
   formatRupiah,
   generateReadyWhatsAppUrl,
   generateWhatsAppReceiptUrl,
+  toLocalDateString,
 } from '../../utils/formatters';
 import { getNextOrderStatus, needsIroning } from '../../utils/orderWorkflow';
 
@@ -74,9 +75,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   const recentOrders = orders.slice(0, 6);
 
   // Filter today's expenses
-  const todayDateStr = new Date().toISOString().slice(0, 10);
+  const todayDateStr = toLocalDateString();
   const todayExpenses = expenses.filter(
-    (e) => (e.date || e.createdAt.slice(0, 10)) === todayDateStr
+    (e) => (e.date || toLocalDateString(e.createdAt)) === todayDateStr
   );
 
   const getStatusBadge = (status: OrderStatus) => {

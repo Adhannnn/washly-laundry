@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { OrderStatus } from '../../types';
 import { api } from '../../services/api';
-import { formatRupiah, formatDateTime } from '../../utils/formatters';
+import { formatRupiah, formatDateTime, normalizeWhatsApp } from '../../utils/formatters';
 import { getOrderWorkflowSteps } from '../../utils/orderWorkflow';
 
 interface OrderTrackingPageProps {
@@ -156,11 +156,12 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
 
   // Contact WhatsApp Toko link
   const storePhone = store?.phone || '081298765432';
+  const cleanStorePhone = normalizeWhatsApp(storePhone);
   const waHelpUrl = order
-    ? `https://wa.me/${storePhone.replace(/\D/g, '')}?text=${encodeURIComponent(
+    ? `https://wa.me/${cleanStorePhone}?text=${encodeURIComponent(
         `Halo ${store?.store_name || 'Washly Laundry'}, saya ingin bertanya mengenai pesanan cucian saya dengan No. Nota #${order.invoice_no}.`
       )}`
-    : `https://wa.me/${storePhone.replace(/\D/g, '')}?text=${encodeURIComponent(
+    : `https://wa.me/${cleanStorePhone}?text=${encodeURIComponent(
         `Halo ${store?.store_name || 'Washly Laundry'}, saya ingin bertanya mengenai status cucian saya.`
       )}`;
 

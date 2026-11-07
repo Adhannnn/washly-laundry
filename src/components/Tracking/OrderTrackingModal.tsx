@@ -13,7 +13,7 @@ import {
   Shirt,
 } from 'lucide-react';
 import { LaundryOrder, OrderStatus, StoreProfile } from '../../types';
-import { formatRupiah, formatDateTime } from '../../utils/formatters';
+import { formatRupiah, formatDateTime, normalizeWhatsApp } from '../../utils/formatters';
 import { getOrderWorkflowSteps } from '../../utils/orderWorkflow';
 
 interface OrderTrackingModalProps {
@@ -120,10 +120,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
 
   const handleContactWhatsApp = () => {
     if (!selectedOrder) return;
-    const cleanStorePhone = storeProfile.phone.replace(/\D/g, '');
-    const targetPhone = cleanStorePhone.startsWith('0')
-      ? '62' + cleanStorePhone.slice(1)
-      : cleanStorePhone;
+    const targetPhone = normalizeWhatsApp(storeProfile.phone);
     const text = encodeURIComponent(
       `Halo Kak kasir *${storeProfile.storeName}*, saya mau konfirmasi status cucian dengan No. Nota *${selectedOrder.invoiceNo}* atas nama *${selectedOrder.customerName}*. Terima kasih!`
     );
