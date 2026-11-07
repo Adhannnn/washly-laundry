@@ -33,7 +33,7 @@ import {
   CheckCheck,
   Tag,
 } from 'lucide-react';
-import { LaundryService, PricingConfig, StoreProfile, UserSession, WhatsAppStatus, NotificationTemplate, OrderStatus } from '../../types';
+import { LaundryService, PricingConfig, StoreProfile, UserSession, WhatsAppStatus, NotificationTemplate, OrderStatus, SettingsSubTab } from '../../types';
 import { api } from '../../services/api';
 import { formatRupiah } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
@@ -72,8 +72,8 @@ interface SettingsTabProps {
   onImportBackup: (jsonString: string) => boolean;
   onResetDemoData: () => void;
   currentUser?: UserSession | null;
-  activeSubTab?: 'pricing' | 'profile' | 'whatsapp' | 'backup' | 'account';
-  onSubTabChange?: (tab: 'pricing' | 'profile' | 'whatsapp' | 'backup' | 'account') => void;
+  activeSubTab?: SettingsSubTab;
+  onSubTabChange?: (tab: SettingsSubTab) => void;
 }
 
 export const SettingsTab: React.FC<SettingsTabProps> = ({
@@ -92,9 +92,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   activeSubTab: controlledSubTab,
   onSubTabChange,
 }) => {
-  const [internalSubTab, setInternalSubTab] = useState<'pricing' | 'profile' | 'whatsapp' | 'backup' | 'account'>('pricing');
+  const [internalSubTab, setInternalSubTab] = useState<SettingsSubTab>('pricing');
   const activeSubTab = controlledSubTab || internalSubTab;
-  const setActiveSubTab = (tab: typeof activeSubTab) => {
+  const setActiveSubTab = (tab: SettingsSubTab) => {
     setInternalSubTab(tab);
     onSubTabChange?.(tab);
   };

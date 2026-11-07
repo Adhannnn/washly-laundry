@@ -17,9 +17,9 @@ import {
   ShieldCheck,
   ChevronDown,
 } from 'lucide-react';
-import { DashboardSummary, UserRole } from '../types';
+import { DashboardSummary, UserRole, SettingsSubTab } from '../types';
 
-export type SettingsSubTab = 'pricing' | 'profile' | 'whatsapp' | 'backup' | 'account';
+export type { SettingsSubTab };
 
 interface SidebarProps {
   activeTab: string;
@@ -154,6 +154,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div key={item.id} className="space-y-0.5">
                   <button
                     onClick={() => {
+                      if (isCollapsed) {
+                        setIsCollapsed(false);
+                      }
                       if (activeTab !== 'settings') {
                         setActiveTab('settings');
                         setSettingsSubTab?.(settingsSubTab || 'pricing');

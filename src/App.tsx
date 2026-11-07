@@ -36,6 +36,7 @@ import {
   UserSession,
   LaundryService,
   DailyExpense,
+  SettingsSubTab,
 } from './types';
 
 export function App() {
@@ -47,7 +48,7 @@ export function App() {
     const session = storage.getUserSession();
     return session?.role === 'cashier' ? 'laundry_pos' : 'dashboard';
   });
-  const [settingsSubTab, setSettingsSubTab] = useState<'pricing' | 'profile' | 'whatsapp' | 'backup' | 'account'>('pricing');
+  const [settingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>('pricing');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {

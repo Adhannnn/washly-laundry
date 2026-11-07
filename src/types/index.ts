@@ -284,5 +284,8 @@ export interface NotificationTemplate {
   updated_at?: string;
 }
 
+export type SettingsSubTab = 'pricing' | 'profile' | 'whatsapp' | 'backup' | 'account';
+
+
 
 
