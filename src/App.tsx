@@ -47,6 +47,7 @@ export function App() {
     const session = storage.getUserSession();
     return session?.role === 'cashier' ? 'laundry_pos' : 'dashboard';
   });
+  const [settingsSubTab, setSettingsSubTab] = useState<'pricing' | 'profile' | 'whatsapp' | 'backup' | 'account'>('pricing');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -499,6 +500,8 @@ export function App() {
         <Sidebar
           activeTab={activeTab}
           setActiveTab={setActiveTab}
+          settingsSubTab={settingsSubTab}
+          setSettingsSubTab={setSettingsSubTab}
           summary={summary}
           isMobileMenuOpen={isMobileMenuOpen}
           setIsMobileMenuOpen={setIsMobileMenuOpen}
@@ -634,6 +637,8 @@ export function App() {
 
             {activeTab === 'settings' && currentUser.role !== 'cashier' && (
               <SettingsTab
+                activeSubTab={settingsSubTab}
+                onSubTabChange={setSettingsSubTab}
                 services={services}
                 onSaveService={handleSaveService}
                 onDeleteService={handleDeleteService}
