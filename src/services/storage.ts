@@ -15,6 +15,7 @@ import {
   NotificationTemplate,
   DailyExpense,
 } from '../types';
+import { toLocalDateString, toLocalMonthString } from '../utils/formatters';
 import {
   defaultStoreProfile,
   defaultPricingConfig,
@@ -576,8 +577,8 @@ class StorageService {
     const inventory = this.getInventory();
 
 
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const monthStr = new Date().toISOString().slice(0, 7);
+    const todayStr = toLocalDateString();
+    const monthStr = toLocalMonthString();
 
     let todayRevenue = 0;
     let monthRevenue = 0;
@@ -593,8 +594,8 @@ class StorageService {
     orders.forEach(order => {
       if (order.status === 'canceled') return;
 
-      const orderDate = order.createdAt.slice(0, 10);
-      const orderMonth = order.createdAt.slice(0, 7);
+      const orderDate = toLocalDateString(order.createdAt);
+      const orderMonth = toLocalMonthString(order.createdAt);
 
       // Revenue calculation (only if paid)
       if (order.paymentStatus === 'paid') {

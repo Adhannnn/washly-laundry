@@ -21,6 +21,7 @@ import { OrderTrackingPage } from './components/Tracking/OrderTrackingPage';
 
 import { storage } from './services/storage';
 import { api } from './services/api';
+import { toLocalDateString } from './utils/formatters';
 import {
   LaundryOrder,
   InventoryItem,
@@ -351,7 +352,7 @@ export function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `backup_washly_laundry_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `backup_washly_laundry_${toLocalDateString()}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };

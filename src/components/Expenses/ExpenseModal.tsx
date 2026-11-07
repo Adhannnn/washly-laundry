@@ -8,10 +8,10 @@ import {
   FileText,
   AlertCircle,
   Save,
-  Sparkles,
 } from 'lucide-react';
 import { DailyExpense, ExpenseCategory, UserSession } from '../../types';
 import { CurrencyInput } from '../common/CurrencyInput';
+import { toLocalDateString } from '../../utils/formatters';
 
 export interface ExpenseCategoryOption {
   id: ExpenseCategory;
@@ -82,7 +82,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   initialData,
   currentUser,
 }) => {
-  const [date, setDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState<string>(() => toLocalDateString());
   const [category, setCategory] = useState<ExpenseCategory>('detergent_chemical');
   const [amount, setAmount] = useState<number>(0);
   const [notes, setNotes] = useState<string>('');
@@ -94,12 +94,12 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   // Sync state when opening or when initialData changes
   useEffect(() => {
     if (initialData) {
-      setDate(initialData.date || new Date().toISOString().slice(0, 10));
+      setDate(initialData.date || toLocalDateString(initialData.createdAt));
       setCategory(initialData.category || 'detergent_chemical');
       setAmount(initialData.amount || 0);
       setNotes(initialData.notes || '');
     } else {
-      setDate(new Date().toISOString().slice(0, 10));
+      setDate(toLocalDateString());
       setCategory('detergent_chemical');
       setAmount(0);
       setNotes('');

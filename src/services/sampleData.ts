@@ -10,6 +10,7 @@ import {
   NotificationTemplate,
   DailyExpense,
 } from '../types';
+import { toLocalDateString } from '../utils/formatters';
 
 export const defaultServices: LaundryService[] = [
   {
@@ -413,10 +414,10 @@ Jika ada pertanyaan lebih lanjut, silakan hubungi kami di {store_phone}. Terima 
   },
 ];
 // Format helper for sample dates (today and yesterday)
-const todayIso = new Date().toISOString().slice(0, 10);
+const todayIso = toLocalDateString();
 const yesterday = new Date();
 yesterday.setDate(yesterday.getDate() - 1);
-const yesterdayIso = yesterday.toISOString().slice(0, 10);
+const yesterdayIso = toLocalDateString(yesterday);
 
 export const defaultExpenses: DailyExpense[] = [
   {
