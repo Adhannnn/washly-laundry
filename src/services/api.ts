@@ -18,6 +18,7 @@ import {
   DailyExpense,
 } from '../types';
 import { storage } from './storage';
+import { toLocalDateString } from '../utils/formatters';
 
 const API_URL_KEY = 'washly_backend_api_url';
 
@@ -563,7 +564,7 @@ class ApiService {
     if (data && Array.isArray(data)) {
       return data.map((e) => ({
         id: e.id,
-        date: e.date || e.created_at?.slice(0, 10),
+        date: e.date || toLocalDateString(e.created_at),
         category: e.category,
         categoryName: e.category_name,
         amount: parseFloat(e.amount) || 0,
@@ -594,22 +595,18 @@ class ApiService {
   }
 
   async updateExpense(id: string, updates: Partial<DailyExpense>): Promise<void> {
-    const data = await this.request(`/api/expenses/${id}`, {
+    await this.request(`/api/expenses/${id}`, {
       method: 'PUT',
       body: JSON.stringify(updates),
     });
-    if (!data) {
-      storage.updateExpense(id, updates);
-    }
+    storage.updateExpense(id, updates);
   }
 
   async deleteExpense(id: string): Promise<void> {
-    const data = await this.request(`/api/expenses/${id}`, {
+    await this.request(`/api/expenses/${id}`, {
       method: 'DELETE',
     });
-    if (!data) {
-      storage.deleteExpense(id);
-    }
+    storage.deleteExpense(id);
   }
 
   // AUTHENTICATION & USERS

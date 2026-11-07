@@ -234,6 +234,25 @@ type DashboardSummary struct {
 	CashRevenueSnake   float64 `json:"cash_revenue"`
 	QrisRevenue        float64 `json:"qrisRevenue"`
 	QrisRevenueSnake   float64 `json:"qris_revenue"`
+	TodayExpense       float64 `json:"todayExpense"`
+	TodayExpenseSnake  float64 `json:"today_expense"`
+	MonthExpense       float64 `json:"monthExpense"`
+	MonthExpenseSnake  float64 `json:"month_expense"`
+	TodayNetProfit     float64 `json:"todayNetProfit"`
+	TodayNetProfitSnake float64 `json:"today_net_profit"`
+}
+
+// DailyExpense representation for operational outlet expenses
+type DailyExpense struct {
+	ID           string    `json:"id"`
+	Date         string    `json:"date"`
+	Category     string    `json:"category"`
+	CategoryName string    `json:"category_name,omitempty"`
+	Amount       float64   `json:"amount"`
+	Notes        string    `json:"notes"`
+	RecordedBy   string    `json:"recorded_by"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 // NotificationTemplate representation for configurable WhatsApp notifications

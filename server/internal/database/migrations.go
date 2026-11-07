@@ -234,6 +234,20 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		created_at TIMESTAMPTZ DEFAULT NOW(),
 		updated_at TIMESTAMPTZ DEFAULT NOW()
 	);
+
+	-- 14. Daily Expenses Table (Kas Keluar Operasional Outlet)
+	CREATE TABLE IF NOT EXISTS expenses (
+		id VARCHAR(50) PRIMARY KEY,
+		date DATE NOT NULL DEFAULT CURRENT_DATE,
+		category VARCHAR(50) NOT NULL,
+		amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+		notes TEXT DEFAULT '',
+		recorded_by VARCHAR(100) DEFAULT '',
+		created_at TIMESTAMPTZ DEFAULT NOW(),
+		updated_at TIMESTAMPTZ DEFAULT NOW()
+	);
+	CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(date);
+	CREATE INDEX IF NOT EXISTS idx_expenses_category ON expenses(category);
 	`
 
 	if _, err := pool.Exec(ctx, ddl); err != nil {
