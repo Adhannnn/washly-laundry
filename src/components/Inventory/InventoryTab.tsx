@@ -10,6 +10,7 @@ import {
   History,
   Check,
   X,
+  Loader2,
 } from 'lucide-react';
 import {
   InventoryItem,
@@ -22,15 +23,15 @@ import { CurrencyInput } from '../common/CurrencyInput';
 interface InventoryTabProps {
   inventory: InventoryItem[];
   movements: StockMovement[];
-  onAddItem: (item: Omit<InventoryItem, 'id' | 'updatedAt'>) => void;
-  onUpdateItem: (itemId: string, updates: Partial<InventoryItem>) => void;
+  onAddItem: (item: Omit<InventoryItem, 'id' | 'updatedAt'>) => Promise<void> | void;
+  onUpdateItem: (itemId: string, updates: Partial<InventoryItem>) => Promise<void> | void;
   onAdjustStock: (
     itemId: string,
     delta: number,
     type: 'in' | 'out_sale' | 'out_wash' | 'adjustment',
     notes: string
-  ) => void;
-  onDeleteItem: (itemId: string) => void;
+  ) => Promise<void> | void;
+  onDeleteItem: (itemId: string) => Promise<void> | void;
 }
 
 export const InventoryTab: React.FC<InventoryTabProps> = ({
@@ -77,6 +78,10 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
   const [adjustType, setAdjustType] = useState<'in' | 'adjustment'>('in');
   const [adjustNotes, setAdjustNotes] = useState('Restock kulakan barang');
 
+  // Submission & mutation loading states to prevent double submission
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [deletingItemId, setDeletingItemId] = useState<string | null>(null);
+
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -117,24 +122,31 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
     setIsAddModalOpen(true);
   };
 
-  const handleSaveNewItem = (e: React.FormEvent) => {
+  const handleSaveNewItem = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (isSubmitting || !name.trim()) return;
 
-    onAddItem({
-      name: name.trim(),
-      category,
-      sku: sku.trim() || 'SKU-' + Date.now().toString().slice(-4),
-      costPrice,
-      sellingPrice,
-      stockQuantity,
-      unit: unit.trim() || 'pcs',
-      minStockAlert,
-      autoDeductOnWashKg: autoDeductOnWashKg > 0 ? autoDeductOnWashKg : undefined,
-      notes: notes.trim() || undefined,
-    });
+    setIsSubmitting(true);
+    try {
+      await onAddItem({
+        name: name.trim(),
+        category,
+        sku: sku.trim() || 'SKU-' + Date.now().toString().slice(-4),
+        costPrice,
+        sellingPrice,
+        stockQuantity,
+        unit: unit.trim() || 'pcs',
+        minStockAlert,
+        autoDeductOnWashKg: autoDeductOnWashKg > 0 ? autoDeductOnWashKg : undefined,
+        notes: notes.trim() || undefined,
+      });
 
-    setIsAddModalOpen(false);
+      setIsAddModalOpen(false);
+    } catch (err) {
+      console.error('[Inventory] Gagal menambahkan barang:', err);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleOpenEditItem = (item: InventoryItem) => {
@@ -151,31 +163,60 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
     setEditNotes(item.notes || '');
   };
 
-  const handleSaveEditItem = (e: React.FormEvent) => {
+  const handleSaveEditItem = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingItem || !editName.trim()) return;
+    if (isSubmitting || !editingItem || !editName.trim()) return;
 
-    onUpdateItem(editingItem.id, {
-      name: editName.trim(),
-      category: editCategory,
-      sku: editSku.trim() || editingItem.sku,
-      costPrice: editCostPrice,
-      sellingPrice: editSellingPrice,
-      stockQuantity: editStockQuantity,
-      unit: editUnit.trim() || 'pcs',
-      minStockAlert: editMinStockAlert,
-      autoDeductOnWashKg: editAutoDeductOnWashKg > 0 ? editAutoDeductOnWashKg : 0,
-      notes: editNotes.trim() || undefined,
-    });
+    setIsSubmitting(true);
+    try {
+      await onUpdateItem(editingItem.id, {
+        name: editName.trim(),
+        category: editCategory,
+        sku: editSku.trim() || editingItem.sku,
+        costPrice: editCostPrice,
+        sellingPrice: editSellingPrice,
+        stockQuantity: editStockQuantity,
+        unit: editUnit.trim() || 'pcs',
+        minStockAlert: editMinStockAlert,
+        autoDeductOnWashKg: editAutoDeductOnWashKg > 0 ? editAutoDeductOnWashKg : 0,
+        notes: editNotes.trim() || undefined,
+      });
 
-    setEditingItem(null);
+      setEditingItem(null);
+    } catch (err) {
+      console.error('[Inventory] Gagal memperbarui barang:', err);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleConfirmAdjust = () => {
-    if (!adjustItem || adjustQty <= 0) return;
+  const handleConfirmAdjust = async () => {
+    if (isSubmitting || !adjustItem || adjustQty <= 0) return;
     const delta = adjustType === 'in' ? adjustQty : -adjustQty;
-    onAdjustStock(adjustItem.id, delta, adjustType, adjustNotes);
-    setAdjustItem(null);
+
+    setIsSubmitting(true);
+    try {
+      await onAdjustStock(adjustItem.id, delta, adjustType, adjustNotes);
+      setAdjustItem(null);
+    } catch (err) {
+      console.error('[Inventory] Gagal menyesuaikan stok:', err);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDeleteItemClick = async (item: InventoryItem) => {
+    if (deletingItemId) return;
+    if (confirm(`Hapus barang ${item.name}?`)) {
+      setDeletingItemId(item.id);
+      try {
+        await onDeleteItem(item.id);
+      } catch (err) {
+        console.error('[Inventory] Gagal menghapus barang:', err);
+      } finally {
+        setDeletingItemId(null);
+      }
+    }
   };
 
   return (
@@ -403,16 +444,17 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
 
                             {/* Delete Button */}
                             <button
-                              onClick={() => {
-                                if (confirm(`Hapus barang ${item.name}?`)) {
-                                  onDeleteItem(item.id);
-                                }
-                              }}
-                              className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors"
+                              onClick={() => handleDeleteItemClick(item)}
+                              disabled={deletingItemId === item.id}
+                              className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                               title="Hapus barang"
                               aria-label={`Hapus ${item.name}`}
                             >
-                              <Trash2 size={15} />
+                              {deletingItemId === item.id ? (
+                                <Loader2 size={15} className="animate-spin text-rose-600" />
+                              ) : (
+                                <Trash2 size={15} />
+                              )}
                             </button>
                           </div>
                         </td>
@@ -645,16 +687,25 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
               <div className="pt-3 flex items-center gap-2">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setIsAddModalOpen(false)}
-                  className="flex-1 py-2.5 rounded-xl border border-slate-300 font-semibold text-slate-700 hover:bg-slate-100"
+                  className="flex-1 py-2.5 rounded-xl border border-slate-300 font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold shadow-md"
+                  disabled={isSubmitting}
+                  className="flex-1 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold shadow-md transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  Simpan Barang
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 size={15} className="animate-spin" />
+                      <span>Menyimpan...</span>
+                    </>
+                  ) : (
+                    <span>Simpan Barang</span>
+                  )}
                 </button>
               </div>
             </form>
@@ -885,16 +936,25 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
               <div className="pt-3 flex items-center gap-2">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setEditingItem(null)}
-                  className="flex-1 py-2.5 rounded-xl border border-slate-300 font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+                  className="flex-1 py-2.5 rounded-xl border border-slate-300 font-semibold text-slate-700 hover:bg-slate-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold shadow-md transition-colors"
+                  disabled={isSubmitting}
+                  className="flex-1 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold shadow-md transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  Simpan Perubahan
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 size={15} className="animate-spin" />
+                      <span>Menyimpan...</span>
+                    </>
+                  ) : (
+                    <span>Simpan Perubahan</span>
+                  )}
                 </button>
               </div>
             </form>
@@ -969,17 +1029,26 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
             <div className="pt-2 flex items-center gap-2">
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => setAdjustItem(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-100"
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Batal
               </button>
               <button
                 type="button"
                 onClick={handleConfirmAdjust}
-                className="flex-1 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold shadow-md"
+                disabled={isSubmitting}
+                className="flex-1 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold shadow-md transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
-                Simpan Perubahan
+                {isSubmitting ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    <span>Menyimpan...</span>
+                  </>
+                ) : (
+                  <span>Simpan Perubahan</span>
+                )}
               </button>
             </div>
           </div>

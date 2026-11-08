@@ -454,7 +454,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
       setIsMobileDrawerOpen(false);
     } catch (err: any) {
-      alert('Gagal menyimpan pesanan: ' + (err?.message || 'Terjadi kesalahan'));
+      console.error('[POS] Gagal menyimpan pesanan laundry:', err);
     } finally {
       setIsSubmitting(false);
     }
