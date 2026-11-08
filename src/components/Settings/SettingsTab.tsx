@@ -32,6 +32,9 @@ import {
   Eye,
   CheckCheck,
   Tag,
+  Printer,
+  Bluetooth,
+  BluetoothOff,
 } from 'lucide-react';
 import { LaundryService, PricingConfig, StoreProfile, UserSession, WhatsAppStatus, NotificationTemplate, OrderStatus, SettingsSubTab } from '../../types';
 import { api } from '../../services/api';
@@ -39,6 +42,7 @@ import { notify } from '../../services/notification';
 import { formatRupiah } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
 import { defaultNotificationTemplates } from '../../services/sampleData';
+import { printerService, PrinterState } from '../../services/printerService';
 
 const CATEGORY_OPTIONS = [
   { value: 'kiloan', label: 'Kiloan (Pakaian, Seragam, dll)' },
@@ -322,6 +326,86 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   useEffect(() => {
     setProfile(storeProfile);
   }, [storeProfile]);
+
+  // Bluetooth Thermal Printer (Eppos EP-5881) State
+  const [printerState, setPrinterState] = useState<PrinterState>(() => printerService.getState());
+  const [testPrinting, setTestPrinting] = useState<boolean>(false);
+  const [printerToast, setPrinterToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    const unsubscribe = printerService.subscribe((state) => {
+      setPrinterState(state);
+    });
+    return unsubscribe;
+  }, []);
+
+  const handleConnectPrinter = async () => {
+    setPrinterToast(null);
+    try {
+      await printerService.connect();
+      const current = printerService.getState();
+      setPrinterToast({
+        type: 'success',
+        text: `Printer ${current.deviceName || 'EPPOS EP-5881'} berhasil tersambung!`,
+      });
+      notify('success', 'Printer Terhubung', `Terhubung ke ${current.deviceName || 'EPPOS EP-5881'}`);
+      setTimeout(() => setPrinterToast(null), 4000);
+    } catch (err: any) {
+      if (err.name === 'NotFoundError') {
+        return;
+      }
+      setPrinterToast({
+        type: 'error',
+        text: err.message || 'Gagal menyambungkan ke printer Bluetooth.',
+      });
+      notify('error', 'Gagal Terhubung', err.message || 'Periksa koneksi Bluetooth printer.');
+      setTimeout(() => setPrinterToast(null), 5000);
+    }
+  };
+
+  const handleDisconnectPrinter = async () => {
+    await printerService.disconnect();
+    setPrinterToast({
+      type: 'success',
+      text: 'Printer Bluetooth berhasil diputuskan.',
+    });
+    setTimeout(() => setPrinterToast(null), 3000);
+  };
+
+  const handleTestPrint = async () => {
+    if (!printerState.connected) {
+      setPrinterToast({
+        type: 'error',
+        text: 'Printer belum terhubung. Sambungkan printer terlebih dahulu.',
+      });
+      return;
+    }
+
+    setTestPrinting(true);
+    setPrinterToast(null);
+    try {
+      await printerService.printTestReceipt(storeProfile.storeName || 'Washly Laundry');
+      setPrinterToast({
+        type: 'success',
+        text: 'Perintah cetak uji coba berhasil dikirim ke printer Eppos!',
+      });
+      notify('success', 'Uji Coba Berhasil', 'Struk tes berhasil dikirim ke printer Eppos.');
+      setTimeout(() => setPrinterToast(null), 4000);
+    } catch (err: any) {
+      setPrinterToast({
+        type: 'error',
+        text: err.message || 'Gagal mengirim instruksi cetak ke printer.',
+      });
+      notify('error', 'Gagal Mencetak', err.message || 'Periksa koneksi Bluetooth printer.');
+      setTimeout(() => setPrinterToast(null), 5000);
+    } finally {
+      setTestPrinting(false);
+    }
+  };
+
+  const handleToggleAutoPrint = (enabled: boolean) => {
+    printerService.setAutoPrint(enabled);
+  };
 
   // WhatsApp Automation (WAHA) State
   const [waStatus, setWaStatus] = useState<WhatsAppStatus | null>(null);
@@ -719,6 +803,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       title: 'Profil Outlet',
       description: 'Kelola identitas usaha, kontak WhatsApp nota, alamat toko, dan running text struk',
       icon: Store,
+    },
+    printer: {
+      title: 'Printer Kasir (EPPOS EP-5881)',
+      description: 'Hubungkan printer thermal Bluetooth Eppos, atur cetak otomatis, dan lakukan uji coba cetak',
+      icon: Printer,
     },
     whatsapp: {
       title: 'Otomasi WhatsApp (WAHA)',
@@ -1418,6 +1507,190 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             </div>
           </div>
         </form>
+      )}
+
+      {/* PRINTER KASIR (EPPOS EP-5881) TAB */}
+      {activeSubTab === 'printer' && (
+        <div className="space-y-6 animate-in fade-in">
+          {/* Feedback Toast */}
+          {printerToast && (
+            <div
+              className={`p-4 rounded-2xl text-xs sm:text-sm font-semibold flex items-center gap-2.5 transition-all shadow-xs ${
+                printerToast.type === 'success'
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  : 'bg-rose-50 text-rose-800 border border-rose-200'
+              }`}
+            >
+              {printerToast.type === 'success' ? (
+                <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
+              ) : (
+                <AlertCircle size={18} className="text-rose-600 shrink-0" />
+              )}
+              <span>{printerToast.text}</span>
+            </div>
+          )}
+
+          {/* Compatibility Notice if Web Bluetooth is unavailable */}
+          {!printerService.isSupported() && (
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 text-amber-900 space-y-2">
+              <div className="flex items-center gap-2 font-bold text-sm">
+                <AlertTriangle size={18} className="text-amber-600 shrink-0" />
+                <span>Web Bluetooth API Tidak Tersedia di Browser Ini</span>
+              </div>
+              <p className="text-xs text-amber-800 leading-relaxed">
+                Untuk menghubungkan printer Bluetooth secara langsung tanpa dialog print browser, gunakan{' '}
+                <strong>Google Chrome</strong> atau <strong>Microsoft Edge</strong> pada tablet Android, Laptop Windows, atau Mac.
+                Jika membuka dari perangkat yang tidak mendukung (seperti Safari di iPad/iPhone), struk tetap dapat dicetak menggunakan opsi <em>Cetak Lewat Dialog Sistem</em>.
+              </p>
+            </div>
+          )}
+
+          {/* Connection Status & Pairing Card */}
+          <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-2xs space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+              <div>
+                <h3 className="font-extrabold text-slate-900 text-base flex items-center gap-2">
+                  <Printer className="text-cyan-700" size={20} />
+                  <span>Koneksi Printer Bluetooth Eppos EP-5881</span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Hubungkan tablet atau laptop kasir ke printer thermal mini via Bluetooth
+                </p>
+              </div>
+
+              {/* Status Badge */}
+              <div className="flex items-center gap-2">
+                {printerState.connected ? (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                    <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
+                    <span>Terhubung: {printerState.deviceName || 'EPPOS EP-5881'}</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                    <span className="w-2 h-2 rounded-full bg-slate-400" />
+                    <span>Belum Terhubung</span>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Pairing Action Buttons */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 space-y-2">
+                <span className="text-xs font-bold text-slate-700 block">Status Perangkat</span>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  {printerState.connected
+                    ? `Printer ${printerState.deviceName} siap menerima data cetak kasir secara nirkabel.`
+                    : 'Nyalakan printer Eppos EP-5881 dan aktifkan Bluetooth pada tablet/komputer Anda, lalu klik tombol di bawah.'}
+                </p>
+                <div className="pt-2 flex items-center gap-2">
+                  {printerState.connected ? (
+                    <button
+                      type="button"
+                      onClick={handleDisconnectPrinter}
+                      className="px-4 py-2.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
+                    >
+                      <BluetoothOff size={15} />
+                      <span>Putuskan Koneksi</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleConnectPrinter}
+                      disabled={printerState.isConnecting}
+                      className="px-5 py-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-800 text-white text-xs font-bold shadow-md transition-all active:scale-95 disabled:opacity-50 cursor-pointer flex items-center gap-2"
+                    >
+                      {printerState.isConnecting ? (
+                        <>
+                          <Loader2 size={15} className="animate-spin" />
+                          <span>Mencari Perangkat...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Bluetooth size={16} />
+                          <span>Hubungkan Printer Eppos</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Test Print Box */}
+              <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 space-y-2">
+                <span className="text-xs font-bold text-slate-700 block">Uji Coba Cetak (Test Print)</span>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Cetak struk percobaan untuk memastikan hasil print jelas, rapi, dan pemotongan kertas pas.
+                </p>
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={handleTestPrint}
+                    disabled={!printerState.connected || testPrinting}
+                    className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-md transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer flex items-center gap-2"
+                  >
+                    {testPrinting ? (
+                      <>
+                        <Loader2 size={15} className="animate-spin" />
+                        <span>Mencetak...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Printer size={15} />
+                        <span>Cetak Struk Uji Coba</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Auto-Print Setting Toggle */}
+          <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-2xs space-y-4">
+            <h3 className="font-extrabold text-slate-900 text-base">Preferensi Cetak Otomatis Kasir</h3>
+            <div className="flex items-start justify-between gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="space-y-1">
+                <label htmlFor="auto-print-toggle" className="text-sm font-bold text-slate-900 cursor-pointer">
+                  Cetak Otomatis Setelah Transaksi Selesai
+                </label>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Jika diaktifkan, struk nota akan langsung dicetak otomatis ke printer Eppos begitu transaksi pembayaran selesai di kasir POS.
+                </p>
+              </div>
+              <div className="shrink-0 pt-0.5">
+                <input
+                  id="auto-print-toggle"
+                  type="checkbox"
+                  checked={printerState.autoPrint}
+                  onChange={(e) => handleToggleAutoPrint(e.target.checked)}
+                  className="w-5 h-5 rounded text-cyan-600 focus:ring-cyan-500 cursor-pointer accent-cyan-600"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Specifications Info Card */}
+          <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-2xs space-y-3">
+            <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider">
+              Spesifikasi Format Struk 58mm (EPPOS EP-5881)
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                <span className="text-slate-400 block text-[11px] font-medium">Lebar Kertas</span>
+                <span className="font-bold text-slate-900 text-sm mt-0.5 block">58 mm (Area cetak 48 mm)</span>
+              </div>
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                <span className="text-slate-400 block text-[11px] font-medium">Batas Karakter</span>
+                <span className="font-bold text-slate-900 text-sm mt-0.5 block">32 Kolom (Font A Standar)</span>
+              </div>
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                <span className="text-slate-400 block text-[11px] font-medium">Protokol Cetak</span>
+                <span className="font-bold text-slate-900 text-sm mt-0.5 block">ESC/POS Biner Raw Bytes</span>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* WHATSAPP AUTOMATION (WAHA) TAB */}

@@ -16,6 +16,7 @@ import {
   Download,
   ShieldCheck,
   ChevronDown,
+  Printer,
 } from 'lucide-react';
 import { DashboardSummary, UserRole, SettingsSubTab } from '../types';
 
@@ -57,6 +58,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const settingsSubItems: { id: SettingsSubTab; label: string; icon: React.ComponentType<{ size?: number; className?: string }> }[] = [
     { id: 'pricing', label: 'Layanan & Tarif', icon: Sliders },
     { id: 'profile', label: 'Profil Outlet', icon: Store },
+    { id: 'printer', label: 'Printer Kasir (Eppos)', icon: Printer },
     { id: 'whatsapp', label: 'Otomasi WhatsApp', icon: MessageSquare },
     { id: 'backup', label: 'Cadangan Data', icon: Download },
     { id: 'account', label: 'Akun & Keamanan', icon: ShieldCheck },
