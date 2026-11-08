@@ -552,14 +552,14 @@ class ApiService {
     const data = await this.request<any>('/api/store');
     if (data) {
       const profile: StoreProfile = {
-        storeName: data.store_name,
-        tagline: data.tagline,
-        address: data.address,
-        phone: data.phone,
-        ownerName: data.owner_name,
-        qrisImageUrl: data.qris_image_url,
-        bankAccountInfo: data.bank_account_info,
-        receiptFooterMessage: data.receipt_footer_message,
+        storeName: data.store_name ?? data.storeName ?? '',
+        tagline: data.tagline ?? '',
+        address: data.address ?? '',
+        phone: data.phone ?? '',
+        ownerName: data.owner_name ?? data.ownerName ?? '',
+        qrisImageUrl: data.qris_image_url ?? data.qrisImageUrl ?? '',
+        bankAccountInfo: data.bank_account_info ?? data.bankAccountInfo ?? '',
+        receiptFooterMessage: data.receipt_footer_message ?? data.receiptFooterMessage ?? '',
       };
       storage.saveStoreProfile(profile);
       return profile;
@@ -570,7 +570,21 @@ class ApiService {
   async saveStoreProfile(profile: StoreProfile): Promise<void> {
     await this.request('/api/store', {
       method: 'PUT',
-      body: JSON.stringify(profile),
+      body: JSON.stringify({
+        store_name: profile.storeName,
+        storeName: profile.storeName,
+        tagline: profile.tagline,
+        address: profile.address,
+        phone: profile.phone,
+        owner_name: profile.ownerName,
+        ownerName: profile.ownerName,
+        qris_image_url: profile.qrisImageUrl,
+        qrisImageUrl: profile.qrisImageUrl,
+        bank_account_info: profile.bankAccountInfo,
+        bankAccountInfo: profile.bankAccountInfo,
+        receipt_footer_message: profile.receiptFooterMessage,
+        receiptFooterMessage: profile.receiptFooterMessage,
+      }),
     });
     storage.saveStoreProfile(profile);
   }
