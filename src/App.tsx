@@ -479,6 +479,7 @@ export function App() {
   const handleSaveStoreProfile = async (profile: StoreProfile) => {
     try {
       await api.saveStoreProfile(profile);
+      setStoreProfile(profile);
       await refreshAll();
       notify('success', 'Profil Outlet Disimpan', 'Informasi outlet laundry berhasil diperbarui.');
     } catch (err: any) {

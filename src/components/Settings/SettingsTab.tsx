@@ -318,6 +318,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [profileSavedToast, setProfileSavedToast] = useState(false);
   const [isProfileSaving, setIsProfileSaving] = useState(false);
 
+  // Sync profile form state whenever storeProfile prop updates
+  useEffect(() => {
+    setProfile(storeProfile);
+  }, [storeProfile]);
+
   // WhatsApp Automation (WAHA) State
   const [waStatus, setWaStatus] = useState<WhatsAppStatus | null>(null);
   const [waLoading, setWaLoading] = useState(false);
