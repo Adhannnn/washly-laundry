@@ -408,7 +408,9 @@ class EscPosBuilder {
   }
 
   public text(str: string): this {
-    const bytes = new TextEncoder().encode(str);
+    // Strip non-ASCII characters & emojis to prevent gibberish on 58mm thermal printer firmware
+    const sanitized = str.replace(/[^\x20-\x7E\n\r\t]/g, '');
+    const bytes = new TextEncoder().encode(sanitized);
     for (const b of bytes) {
       this.buffer.push(b);
     }
