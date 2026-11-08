@@ -246,7 +246,7 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
       setAmountPaid(0);
       setIsMobileDrawerOpen(false);
     } catch (err: any) {
-      alert('Gagal menyelesaikan transaksi: ' + (err?.message || 'Terjadi kesalahan'));
+      console.error('[Retail POS] Checkout failed:', err);
     } finally {
       setIsSubmitting(false);
     }

@@ -68,7 +68,7 @@ interface SettingsTabProps {
   onDeleteService?: (id: string) => Promise<void>;
   onToggleServiceActive?: (id: string, active: boolean) => Promise<void>;
   onSavePricing?: (config: PricingConfig) => void;
-  onSaveStoreProfile: (profile: StoreProfile) => void;
+  onSaveStoreProfile: (profile: StoreProfile) => Promise<void> | void;
   onExportBackup: () => void;
   onImportBackup: (jsonString: string) => boolean;
   onResetDemoData: () => void;
@@ -282,7 +282,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       setIsServiceModalOpen(false);
       setEditingService(null);
     } catch (err: any) {
-      alert('Gagal menyimpan layanan: ' + (err?.message || 'Terjadi kesalahan'));
+      console.error('[Settings] Gagal menyimpan layanan:', err);
     } finally {
       setServiceSaving(false);
     }
@@ -316,6 +316,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   // Profile Form State
   const [profile, setProfile] = useState<StoreProfile>(storeProfile);
   const [profileSavedToast, setProfileSavedToast] = useState(false);
+  const [isProfileSaving, setIsProfileSaving] = useState(false);
 
   // WhatsApp Automation (WAHA) State
   const [waStatus, setWaStatus] = useState<WhatsAppStatus | null>(null);
@@ -669,11 +670,19 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     }
   };
 
-  const handleSaveProfileForm = (e: React.FormEvent) => {
+  const handleSaveProfileForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    onSaveStoreProfile(profile);
-    setProfileSavedToast(true);
-    setTimeout(() => setProfileSavedToast(false), 3000);
+    if (isProfileSaving) return;
+    setIsProfileSaving(true);
+    try {
+      await onSaveStoreProfile(profile);
+      setProfileSavedToast(true);
+      setTimeout(() => setProfileSavedToast(false), 3000);
+    } catch (err) {
+      console.error('[Settings] Gagal menyimpan profil toko:', err);
+    } finally {
+      setIsProfileSaving(false);
+    }
   };
 
   const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1395,9 +1404,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             <div className="pt-4 border-t border-slate-200 flex justify-end">
               <button
                 type="submit"
-                className="bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2.5 px-6 rounded-xl text-xs sm:text-sm shadow-md active:scale-95 transition-all"
+                disabled={isProfileSaving}
+                className="bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2.5 px-6 rounded-xl text-xs sm:text-sm shadow-md active:scale-95 transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
-                Simpan Profil Toko
+                {isProfileSaving && <Loader2 size={16} className="animate-spin" />}
+                <span>{isProfileSaving ? 'Menyimpan Profil...' : 'Simpan Profil Toko'}</span>
               </button>
             </div>
           </div>

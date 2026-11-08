@@ -247,6 +247,7 @@ export function App() {
         'Gagal Membuat Pesanan Laundry',
         err.message || 'Terjadi kesalahan saat menyimpan pesanan ke server database.'
       );
+      throw err;
     }
   };
 
@@ -315,6 +316,7 @@ export function App() {
         'Gagal Menyimpan Transaksi Retail',
         err.message || 'Terjadi kesalahan saat menyimpan transaksi retail.'
       );
+      throw err;
     }
   };
 
@@ -344,6 +346,7 @@ export function App() {
         'Gagal Memperbarui Status Pesanan',
         err.message || 'Gagal menyimpan perubahan status ke database.'
       );
+      throw err;
     }
   };
 
@@ -365,6 +368,7 @@ export function App() {
         'Gagal Memperbarui Pembayaran',
         err.message || 'Gagal menyimpan pembayaran ke database.'
       );
+      throw err;
     }
   };
 
@@ -381,6 +385,7 @@ export function App() {
         'Gagal Menghapus Pesanan',
         err.message || 'Gagal menghapus data dari database.'
       );
+      throw err;
     }
   };
 
@@ -397,6 +402,7 @@ export function App() {
         'Gagal Menambahkan Barang',
         err.message || 'Gagal menyimpan barang ke database.'
       );
+      throw err;
     }
   };
 
@@ -417,6 +423,7 @@ export function App() {
         'Gagal Menyesuaikan Stok',
         err.message || 'Gagal memperbarui stok di database.'
       );
+      throw err;
     }
   };
 
@@ -432,6 +439,7 @@ export function App() {
         'Gagal Menghapus Barang',
         err.message || 'Gagal menghapus item dari database.'
       );
+      throw err;
     }
   };
 
@@ -447,6 +455,7 @@ export function App() {
         'Gagal Memperbarui Barang',
         err.message || 'Gagal menyimpan perubahan ke database.'
       );
+      throw err;
     }
   };
 
@@ -463,6 +472,7 @@ export function App() {
         'Gagal Menyimpan Tarif',
         err.message || 'Gagal menyimpan harga ke database.'
       );
+      throw err;
     }
   };
 
@@ -478,6 +488,7 @@ export function App() {
         'Gagal Menyimpan Profil',
         err.message || 'Gagal menyimpan profil ke database.'
       );
+      throw err;
     }
   };
 
@@ -521,6 +532,7 @@ export function App() {
         'Gagal Menyimpan Layanan',
         err.message || 'Gagal menyimpan layanan ke server database.'
       );
+      throw err;
     }
   };
 
@@ -536,6 +548,7 @@ export function App() {
         'Gagal Menghapus Layanan',
         err.message || 'Gagal menghapus layanan dari database.'
       );
+      throw err;
     }
   };
 
@@ -562,6 +575,7 @@ export function App() {
         'Gagal Menyimpan Pengeluaran',
         err.message || 'Gagal menyimpan pengeluaran ke database.'
       );
+      throw err;
     }
   };
 
@@ -577,6 +591,7 @@ export function App() {
         'Gagal Menghapus Pengeluaran',
         err.message || 'Gagal menghapus catatan pengeluaran dari database.'
       );
+      throw err;
     }
   };
 
@@ -606,6 +621,7 @@ export function App() {
         'Gagal Mengubah Status Layanan',
         err.message || 'Gagal memperbarui status ke database.'
       );
+      throw err;
     }
   };
 
