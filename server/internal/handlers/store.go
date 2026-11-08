@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/Adhannnn/washly-laundry/server/internal/database"
 	"github.com/Adhannnn/washly-laundry/server/internal/models"
@@ -73,31 +74,31 @@ type updateStoreProfileRequest struct {
 }
 
 func (r *updateStoreProfileRequest) toModel() models.StoreProfile {
-	storeName := r.StoreName
+	storeName := strings.TrimSpace(r.StoreName)
 	if storeName == "" {
-		storeName = r.StoreNameCamel
+		storeName = strings.TrimSpace(r.StoreNameCamel)
 	}
-	ownerName := r.OwnerName
+	ownerName := strings.TrimSpace(r.OwnerName)
 	if ownerName == "" {
-		ownerName = r.OwnerNameCamel
+		ownerName = strings.TrimSpace(r.OwnerNameCamel)
 	}
-	qris := r.QRISImageUrl
+	qris := strings.TrimSpace(r.QRISImageUrl)
 	if qris == "" {
-		qris = r.QRISImageUrlCamel
+		qris = strings.TrimSpace(r.QRISImageUrlCamel)
 	}
-	bank := r.BankAccountInfo
+	bank := strings.TrimSpace(r.BankAccountInfo)
 	if bank == "" {
-		bank = r.BankAccountInfoCamel
+		bank = strings.TrimSpace(r.BankAccountInfoCamel)
 	}
-	footer := r.ReceiptFooterMessage
+	footer := strings.TrimSpace(r.ReceiptFooterMessage)
 	if footer == "" {
-		footer = r.ReceiptFooterMessageCamel
+		footer = strings.TrimSpace(r.ReceiptFooterMessageCamel)
 	}
 	return models.StoreProfile{
 		StoreName:            storeName,
-		Tagline:              r.Tagline,
-		Address:              r.Address,
-		Phone:                r.Phone,
+		Tagline:              strings.TrimSpace(r.Tagline),
+		Address:              strings.TrimSpace(r.Address),
+		Phone:                strings.TrimSpace(r.Phone),
 		OwnerName:            ownerName,
 		QRISImageUrl:         qris,
 		BankAccountInfo:      bank,
@@ -113,7 +114,7 @@ func (h *StoreHandler) UpdateStoreProfile(w http.ResponseWriter, r *http.Request
 	}
 
 	req := input.toModel()
-	if req.StoreName == "" {
+	if strings.TrimSpace(req.StoreName) == "" {
 		utils.RespondError(w, http.StatusBadRequest, "Nama laundry tidak boleh kosong.")
 		return
 	}

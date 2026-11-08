@@ -93,4 +93,15 @@ func TestStoreHandler_UpdateStoreProfileValidation(t *testing.T) {
 			t.Errorf("Expected status 400, got %d", w.Code)
 		}
 	})
+
+	t.Run("Whitespace only store name returns 400", func(t *testing.T) {
+		req := httptest.NewRequest("PUT", "/api/store", bytes.NewBufferString(`{"store_name": "   ", "storeName": "   "}`))
+		w := httptest.NewRecorder()
+
+		h.UpdateStoreProfile(w, req)
+
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("Expected status 400 for whitespace store name, got %d", w.Code)
+		}
+	})
 }
