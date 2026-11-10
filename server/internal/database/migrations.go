@@ -253,6 +253,7 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 	CREATE INDEX IF NOT EXISTS idx_order_payments_paid_at ON order_payments(paid_at);
 	CREATE INDEX IF NOT EXISTS idx_customers_name_lower ON customers(LOWER(name));
 	CREATE INDEX IF NOT EXISTS idx_stock_mutations_product_id ON stock_mutations(product_id);
+	CREATE INDEX IF NOT EXISTS idx_orders_payment_status ON orders(payment_status);
 	`
 
 	if _, err := pool.Exec(ctx, ddl); err != nil {
@@ -266,6 +267,7 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		CREATE INDEX IF NOT EXISTS idx_order_payments_paid_at ON order_payments(paid_at);
 		CREATE INDEX IF NOT EXISTS idx_customers_name_lower ON customers(LOWER(name));
 		CREATE INDEX IF NOT EXISTS idx_stock_mutations_product_id ON stock_mutations(product_id);
+		CREATE INDEX IF NOT EXISTS idx_orders_payment_status ON orders(payment_status);
 	`)
 
 	// Backfill user fields for existing databases

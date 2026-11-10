@@ -164,6 +164,103 @@ class ApiService {
   }
 
   // ORDERS
+  async getOrdersPaginated(
+    page = 1,
+    limit = 15,
+    status?: string,
+    search?: string,
+    paymentStatus?: string
+  ): Promise<{
+    orders: LaundryOrder[];
+    pagination: {
+      page: number;
+      limit: number;
+      total_items: number;
+      total_pages: number;
+    };
+  }> {
+    let url = '/api/orders';
+    const params: string[] = [`page=${page}`, `limit=${limit}`];
+    if (status && status !== 'all') params.push(`status=${encodeURIComponent(status)}`);
+    if (search) params.push(`search=${encodeURIComponent(search)}`);
+    if (paymentStatus && paymentStatus !== 'all') params.push(`payment_status=${encodeURIComponent(paymentStatus)}`);
+    url += `?${params.join('&')}`;
+
+    try {
+      const data = await this.request<any>(url);
+      const rawOrders = Array.isArray(data) ? data : (data && Array.isArray(data.orders) ? data.orders : []);
+      const mapped = rawOrders.map((o: any) => ({
+        id: o.id,
+        invoiceNo: o.invoice_no,
+        customerName: o.customer_name,
+        customerPhone: o.customer_phone,
+        customerAddress: o.customer_address,
+        serviceType: o.service_type,
+        serviceName: o.service_name,
+        weightKg: parseFloat(o.weight_kg) || 0,
+        unitPrice: parseFloat(o.unit_price) || 0,
+        baseAmount: parseFloat(o.base_amount) || 0,
+        isExpress: Boolean(o.is_express),
+        expressFee: parseFloat(o.express_fee) || 0,
+        dropOffType: o.drop_off_type,
+        dropOffFee: parseFloat(o.drop_off_fee) || 0,
+        soapOption: o.soap_option,
+        soapFee: parseFloat(o.soap_fee) || 0,
+        perfumeOption: o.perfume_option,
+        perfumeFee: parseFloat(o.perfume_fee) || 0,
+        ironOption: Boolean(o.iron_option),
+        retailItems: o.retail_items || [],
+        retailTotal: parseFloat(o.retail_total) || 0,
+        subtotal: parseFloat(o.subtotal) || 0,
+        discount: parseFloat(o.discount) || 0,
+        totalAmount: parseFloat(o.total_amount) || 0,
+        paymentMethod: o.payment_method,
+        paymentStatus: o.payment_status,
+        amountPaid: parseFloat(o.amount_paid) || 0,
+        change: parseFloat(o.change) || 0,
+        status: o.status,
+        notes: o.notes,
+        rackLocation: o.rack_location,
+        waNotificationSent: Boolean(o.wa_notification_sent),
+        waNotificationSentAt: o.wa_notification_sent_at,
+        createdAt: o.created_at,
+        estimatedCompletionAt: o.estimated_completion_at,
+        completedAt: o.completed_at,
+      }));
+
+      const pagination = data?.pagination || {
+        page,
+        limit,
+        total_items: mapped.length,
+        total_pages: Math.max(1, Math.ceil(mapped.length / limit)),
+      };
+
+      return { orders: mapped, pagination };
+    } catch {
+      const local = storage.getOrders();
+      let filtered = local;
+      if (status && status !== 'all') filtered = filtered.filter((o) => o.status === status);
+      if (paymentStatus && paymentStatus !== 'all') filtered = filtered.filter((o) => o.paymentStatus === paymentStatus);
+      if (search) {
+        const clean = search.toLowerCase();
+        filtered = filtered.filter(
+          (o) =>
+            o.invoiceNo.toLowerCase().includes(clean) ||
+            o.customerName.toLowerCase().includes(clean) ||
+            o.customerPhone.includes(clean)
+        );
+      }
+      const total_items = filtered.length;
+      const total_pages = Math.max(1, Math.ceil(total_items / limit));
+      const start = (page - 1) * limit;
+      const slice = filtered.slice(start, start + limit);
+      return {
+        orders: slice,
+        pagination: { page, limit, total_items, total_pages },
+      };
+    }
+  }
+
   async getOrders(page?: number, limit?: number, status?: string, search?: string): Promise<LaundryOrder[]> {
     let url = '/api/orders';
     const params: string[] = [];

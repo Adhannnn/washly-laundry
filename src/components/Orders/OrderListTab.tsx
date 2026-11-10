@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Search,
   Send,
@@ -53,12 +53,56 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [paymentFilter, setPaymentFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const itemsPerPage = 15;
 
+  const [serverOrders, setServerOrders] = useState<LaundryOrder[]>(() => orders.slice(0, itemsPerPage));
+  const [totalItems, setTotalItems] = useState<number>(() => orders.length);
+  const [totalPages, setTotalPages] = useState<number>(() => Math.max(1, Math.ceil(orders.length / itemsPerPage)));
+  const [isLoadingOrders, setIsLoadingOrders] = useState<boolean>(false);
+
+  // Debounce search input (300ms)
   useEffect(() => {
-    setCurrentPage(1);
-  }, [statusFilter, paymentFilter, searchQuery]);
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+      setCurrentPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  // Real Server-Side Pagination & Filtering
+  const fetchServerOrders = useCallback(async (
+    page: number,
+    status: string,
+    payment: string,
+    search: string
+  ) => {
+    setIsLoadingOrders(true);
+    try {
+      const res = await api.getOrdersPaginated(page, itemsPerPage, status, search, payment);
+      setServerOrders(res.orders);
+      setTotalItems(res.pagination.total_items);
+      setTotalPages(res.pagination.total_pages);
+    } catch (err) {
+      console.error('[Fetch Orders Error]:', err);
+    } finally {
+      setIsLoadingOrders(false);
+    }
+  }, [itemsPerPage]);
+
+  useEffect(() => {
+    fetchServerOrders(currentPage, statusFilter, paymentFilter, debouncedSearch);
+  }, [currentPage, statusFilter, paymentFilter, debouncedSearch, fetchServerOrders]);
+
+  // Sync if initial orders prop loads late
+  useEffect(() => {
+    if (orders.length > 0 && serverOrders.length === 0) {
+      setServerOrders(orders.slice(0, itemsPerPage));
+      setTotalItems(orders.length);
+      setTotalPages(Math.max(1, Math.ceil(orders.length / itemsPerPage)));
+    }
+  }, [orders, serverOrders.length, itemsPerPage]);
 
   // Payment settle modal state
   const [settleOrder, setSettleOrder] = useState<LaundryOrder | null>(null);
@@ -78,6 +122,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
     setUpdatingStatusId(orderId);
     try {
       await onUpdateStatus(orderId, status);
+      await fetchServerOrders(currentPage, statusFilter, paymentFilter, debouncedSearch);
     } catch {
       // Notifications handled centrally
     } finally {
@@ -101,20 +146,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
     }
   };
 
-  const filteredOrders = orders.filter((order) => {
-    const matchStatus = statusFilter === 'all' || order.status === statusFilter;
-    const matchPayment = paymentFilter === 'all' || order.paymentStatus === paymentFilter;
-    const matchSearch =
-      order.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      order.customerPhone.includes(searchQuery) ||
-      order.invoiceNo.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchStatus && matchPayment && matchSearch;
-  });
 
-  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / itemsPerPage));
-  const safeCurrentPage = Math.min(currentPage, totalPages);
-  const startIndex = (safeCurrentPage - 1) * itemsPerPage;
-  const paginatedOrders = filteredOrders.slice(startIndex, startIndex + itemsPerPage);
 
   const getStatusBadge = (status: OrderStatus) => {
     switch (status) {
@@ -179,6 +211,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
     try {
       await onUpdatePayment(settleOrder.id, 'paid', settleAmount, settleMethod);
       setSettleOrder(null);
+      await fetchServerOrders(currentPage, statusFilter, paymentFilter, debouncedSearch);
     } catch {
       // Notifications handled centrally
     } finally {
@@ -192,6 +225,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
       setDeletingId(order.id);
       try {
         await onDeleteOrder(order.id);
+        await fetchServerOrders(currentPage, statusFilter, paymentFilter, debouncedSearch);
       } catch {
         // Notifications handled centrally
       } finally {
@@ -230,7 +264,10 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
             ].map((tab) => (
               <button
                 key={tab.id}
-                onClick={() => setStatusFilter(tab.id)}
+                onClick={() => {
+                  setStatusFilter(tab.id);
+                  setCurrentPage(1);
+                }}
                 className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
                   statusFilter === tab.id
                     ? 'bg-teal-700 text-white font-semibold'
@@ -250,8 +287,11 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
               placeholder="Cari nama, no HP, nota..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-teal-700"
+              className="w-full pl-8 pr-8 py-1.5 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-teal-700"
             />
+            {isLoadingOrders && (
+              <Loader2 size={13} className="absolute right-2.5 top-2.5 animate-spin text-teal-700" />
+            )}
           </div>
         </div>
 
@@ -265,7 +305,10 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
           ].map((item) => (
             <button
               key={item.id}
-              onClick={() => setPaymentFilter(item.id)}
+              onClick={() => {
+                setPaymentFilter(item.id);
+                setCurrentPage(1);
+              }}
               className={`px-2 py-0.5 rounded text-xs transition-colors ${
                 paymentFilter === item.id
                   ? 'bg-slate-900 text-white font-semibold'
@@ -276,13 +319,21 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
             </button>
           ))}
           <span className="ml-auto text-[11px] text-slate-400 font-mono">
-            {filteredOrders.length} transaksi
+            {totalItems} transaksi
           </span>
         </div>
       </div>
 
       {/* Orders Table */}
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs relative">
+        {isLoadingOrders && (
+          <div className="absolute inset-0 bg-white/50 backdrop-blur-2xs z-10 flex items-center justify-center">
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white shadow-md border border-slate-200 text-xs font-semibold text-teal-800 animate-in fade-in">
+              <Loader2 size={14} className="animate-spin text-teal-700" />
+              <span>Memuat halaman {currentPage}...</span>
+            </div>
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs text-slate-700">
             <thead>
@@ -297,7 +348,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {paginatedOrders.map((order) => {
+              {serverOrders.map((order) => {
                 const { nextStatus, actionLabel: nextLabel } = getNextOrderStatus(order);
                 const waUrl =
                   order.status === 'ready'
@@ -491,30 +542,33 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
         </div>
 
         {/* Pagination Bar */}
-        {filteredOrders.length > 0 && (
+        {totalItems > 0 && (
           <div className="px-4 py-3 bg-slate-50/80 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
-            <div>
-              Menampilkan <span className="font-bold text-slate-900">{startIndex + 1}</span>–<span className="font-bold text-slate-900">{Math.min(startIndex + itemsPerPage, filteredOrders.length)}</span> dari <span className="font-bold text-slate-900">{filteredOrders.length}</span> pesanan
+            <div className="flex items-center gap-2">
+              {isLoadingOrders && <Loader2 size={13} className="animate-spin text-teal-700" />}
+              <span>
+                Menampilkan <span className="font-bold text-slate-900">{(currentPage - 1) * itemsPerPage + 1}</span>–<span className="font-bold text-slate-900">{Math.min((currentPage - 1) * itemsPerPage + serverOrders.length, totalItems)}</span> dari <span className="font-bold text-slate-900">{totalItems}</span> pesanan
+              </span>
             </div>
 
             {totalPages > 1 && (
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  disabled={safeCurrentPage <= 1}
+                  disabled={currentPage <= 1 || isLoadingOrders}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors cursor-pointer min-h-[36px]"
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors cursor-pointer min-h-[36px] flex items-center gap-1"
                 >
                   &larr; Sebelumnya
                 </button>
                 <div className="px-2 font-semibold text-slate-700">
-                  Hal. {safeCurrentPage} / {totalPages}
+                  Hal. {currentPage} / {totalPages}
                 </div>
                 <button
                   type="button"
-                  disabled={safeCurrentPage >= totalPages}
+                  disabled={currentPage >= totalPages || isLoadingOrders}
                   onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors cursor-pointer min-h-[36px]"
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors cursor-pointer min-h-[36px] flex items-center gap-1"
                 >
                   Berikutnya &rarr;
                 </button>
@@ -523,7 +577,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
           </div>
         )}
 
-        {filteredOrders.length === 0 && (
+        {!isLoadingOrders && serverOrders.length === 0 && (
           <div className="text-center py-10 text-slate-400 text-xs">
             Tidak ada transaksi yang cocok dengan filter atau pencarian.
           </div>
