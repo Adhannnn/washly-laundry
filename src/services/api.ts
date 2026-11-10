@@ -164,10 +164,21 @@ class ApiService {
   }
 
   // ORDERS
-  async getOrders(): Promise<LaundryOrder[]> {
-    const data = await this.request<any[]>('/api/orders');
-    if (Array.isArray(data)) {
-      const mapped = data.map((o) => ({
+  async getOrders(page?: number, limit?: number, status?: string, search?: string): Promise<LaundryOrder[]> {
+    let url = '/api/orders';
+    const params: string[] = [];
+    if (page) params.push(`page=${page}`);
+    if (limit) params.push(`limit=${limit}`);
+    if (status && status !== 'all') params.push(`status=${encodeURIComponent(status)}`);
+    if (search) params.push(`search=${encodeURIComponent(search)}`);
+    if (params.length > 0) {
+      url += `?${params.join('&')}`;
+    }
+
+    const data = await this.request<any>(url);
+    const rawOrders = Array.isArray(data) ? data : (data && Array.isArray(data.orders) ? data.orders : null);
+    if (rawOrders) {
+      const mapped = rawOrders.map((o: any) => ({
         id: o.id,
         invoiceNo: o.invoice_no,
         customerName: o.customer_name,
@@ -209,6 +220,25 @@ class ApiService {
       return mapped;
     }
     return storage.getOrders();
+  }
+
+  // CUSTOMERS (Pencarian On-Demand Pelanggan)
+  async getCustomers(query?: string): Promise<{ id: string; name: string; phone: string; address?: string }[]> {
+    try {
+      const q = query ? `?q=${encodeURIComponent(query)}` : '';
+      const data = await this.request<any[]>(`/api/customers${q}`);
+      if (Array.isArray(data)) {
+        return data.map((c) => ({
+          id: c.id,
+          name: c.name,
+          phone: c.phone,
+          address: c.address || '',
+        }));
+      }
+      return [];
+    } catch {
+      return [];
+    }
   }
 
   async createOrder(order: Omit<LaundryOrder, 'id' | 'invoiceNo' | 'createdAt'>): Promise<LaundryOrder> {

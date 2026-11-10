@@ -35,6 +35,7 @@ import {
   LaundryService,
 } from '../../types';
 import { storage } from '../../services/storage';
+import { api } from '../../services/api';
 import { formatRupiah, formatNumber } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
 
@@ -71,9 +72,46 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   const [customerPhone, setCustomerPhone] = useState(() => initialCustomer?.phone || '');
   const [customerAddress, setCustomerAddress] = useState(() => initialCustomer?.address || '');
   const [customerSearchQuery, setCustomerSearchQuery] = useState<string>('');
+  const [isSearchingCustomer, setIsSearchingCustomer] = useState<boolean>(false);
+  const [remoteCustomers, setRemoteCustomers] = useState<{ name: string; phone: string; address?: string }[]>([]);
   const [isManualCustomerMode, setIsManualCustomerMode] = useState<boolean>(false);
   const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+
+  // Debounce customer search: shows loading animation immediately during 300ms typing pause
+  useEffect(() => {
+    const query = customerSearchQuery.trim();
+    if (!query) {
+      setIsSearchingCustomer(false);
+      setRemoteCustomers([]);
+      return;
+    }
+
+    // Immediately trigger loading spinner so user knows search is in progress
+    setIsSearchingCustomer(true);
+
+    const timer = setTimeout(async () => {
+      try {
+        const fetched = await api.getCustomers(query);
+        setRemoteCustomers(fetched);
+      } catch (err) {
+        console.error('[Customer Search Error]:', err);
+        // Fallback to local filtering
+        const clean = query.toLowerCase();
+        const digits = clean.replace(/\D/g, '');
+        const fallback = recentCustomers.filter((c) => {
+          const matchName = c.name.toLowerCase().includes(clean);
+          const matchPhone = digits ? c.phone.replace(/\D/g, '').includes(digits) : false;
+          return matchName || matchPhone;
+        });
+        setRemoteCustomers(fallback);
+      } finally {
+        setIsSearchingCustomer(false);
+      }
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [customerSearchQuery, recentCustomers]);
 
   useEffect(() => {
     if (initialCustomer) {
@@ -378,16 +416,19 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   const actualAmountPaid = paymentStatus === 'paid' ? amountPaidInput || totalAmount : 0;
   const change = Math.max(0, actualAmountPaid - totalAmount);
 
-  // Filter pencarian data pelanggan untuk validasi cepat
+  // Filter pencarian data pelanggan untuk validasi cepat (Backend on-demand + local fallback)
   const cleanSearchQuery = customerSearchQuery.trim().toLowerCase();
   const digitsSearchQuery = cleanSearchQuery.replace(/\D/g, '');
-  const matchingCustomers = recentCustomers.filter((c) => {
-    if (!cleanSearchQuery) return false;
-    const matchName = c.name.toLowerCase().includes(cleanSearchQuery);
-    const cleanCustomerPhone = c.phone.replace(/\D/g, '');
-    const matchPhone = digitsSearchQuery ? cleanCustomerPhone.includes(digitsSearchQuery) : false;
-    return matchName || matchPhone;
-  });
+  const matchingCustomers = remoteCustomers.length > 0
+    ? remoteCustomers
+    : (!isSearchingCustomer && cleanSearchQuery !== ''
+        ? recentCustomers.filter((c) => {
+            const matchName = c.name.toLowerCase().includes(cleanSearchQuery);
+            const cleanCustomerPhone = c.phone.replace(/\D/g, '');
+            const matchPhone = digitsSearchQuery ? cleanCustomerPhone.includes(digitsSearchQuery) : false;
+            return matchName || matchPhone;
+          })
+        : []);
   const isCustomerSelected = Boolean(customerName.trim() && customerPhone.trim());
 
   const handleSubmit = (e?: React.FormEvent) => {
@@ -818,19 +859,27 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                         value={customerSearchQuery}
                         onChange={(e) => setCustomerSearchQuery(e.target.value)}
                         placeholder="Ketik nama atau nomor WhatsApp (misal: Rina / 0812)..."
-                        className="w-full pl-10 pr-9 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 transition-all bg-slate-50/50 focus:bg-white"
+                        className="w-full pl-10 pr-24 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 transition-all bg-slate-50/50 focus:bg-white"
                         autoComplete="off"
                       />
-                      {customerSearchQuery && (
-                        <button
-                          type="button"
-                          onClick={() => setCustomerSearchQuery('')}
-                          className="absolute right-3 top-3 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
-                          aria-label="Bersihkan pencarian"
-                        >
-                          <X size={16} />
-                        </button>
-                      )}
+                      <div className="absolute right-2.5 top-2.5 flex items-center gap-1.5">
+                        {isSearchingCustomer && (
+                          <div className="flex items-center gap-1 text-[11px] font-semibold text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-md border border-cyan-200/60 animate-pulse">
+                            <Loader2 size={13} className="animate-spin text-cyan-600" />
+                            <span>Mencari...</span>
+                          </div>
+                        )}
+                        {customerSearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setCustomerSearchQuery('')}
+                            className="text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
+                            aria-label="Bersihkan pencarian"
+                          >
+                            <X size={16} />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <button
@@ -860,7 +909,19 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                 {/* Dropdown Hasil Pencarian */}
                 {customerSearchQuery.trim() !== '' && (
                   <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-md animate-in fade-in duration-150">
-                    {matchingCustomers.length > 0 ? (
+                    {isSearchingCustomer ? (
+                      <div className="p-6 text-center space-y-2.5">
+                        <Loader2 size={24} className="animate-spin text-cyan-700 mx-auto" />
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-bold text-slate-800">
+                            Mencari data pelanggan "{customerSearchQuery}"...
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            Memeriksa database riwayat pelanggan toko
+                          </p>
+                        </div>
+                      </div>
+                    ) : matchingCustomers.length > 0 ? (
                       <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
                         <div className="p-2.5 bg-slate-50 text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center justify-between">
                           <span>Ditemukan {matchingCustomers.length} Pelanggan</span>
