@@ -19,6 +19,10 @@ import {
   Trash2,
   Sparkles,
   Package,
+  UserCheck,
+  UserPlus,
+  Edit3,
+  ArrowLeft,
 } from 'lucide-react';
 import {
   PricingConfig,
@@ -66,6 +70,8 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   const [customerName, setCustomerName] = useState(() => initialCustomer?.name || '');
   const [customerPhone, setCustomerPhone] = useState(() => initialCustomer?.phone || '');
   const [customerAddress, setCustomerAddress] = useState(() => initialCustomer?.address || '');
+  const [customerSearchQuery, setCustomerSearchQuery] = useState<string>('');
+  const [isManualCustomerMode, setIsManualCustomerMode] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   useEffect(() => {
@@ -73,6 +79,8 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
       setCustomerName(initialCustomer.name || '');
       setCustomerPhone(initialCustomer.phone || '');
       setCustomerAddress(initialCustomer.address || '');
+      setIsManualCustomerMode(false);
+      setCustomerSearchQuery('');
     }
   }, [initialCustomer]);
 
@@ -304,7 +312,9 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   const handleSelectCustomer = (c: { name: string; phone: string; address?: string }) => {
     setCustomerName(c.name);
     setCustomerPhone(c.phone);
-    if (c.address) setCustomerAddress(c.address);
+    setCustomerAddress(c.address || '');
+    setCustomerSearchQuery('');
+    setIsManualCustomerMode(false);
   };
 
   const handleResetOrder = () => {
@@ -316,6 +326,8 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     setCustomerName('');
     setCustomerPhone('');
     setCustomerAddress('');
+    setCustomerSearchQuery('');
+    setIsManualCustomerMode(false);
     setServiceQuantities({});
     setServiceCategory('all');
     setWeightKg(3.0);
@@ -360,6 +372,18 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
   const actualAmountPaid = paymentStatus === 'paid' ? amountPaidInput || totalAmount : 0;
   const change = Math.max(0, actualAmountPaid - totalAmount);
+
+  // Filter pencarian data pelanggan untuk validasi cepat
+  const cleanSearchQuery = customerSearchQuery.trim().toLowerCase();
+  const digitsSearchQuery = cleanSearchQuery.replace(/\D/g, '');
+  const matchingCustomers = recentCustomers.filter((c) => {
+    if (!cleanSearchQuery) return false;
+    const matchName = c.name.toLowerCase().includes(cleanSearchQuery);
+    const cleanCustomerPhone = c.phone.replace(/\D/g, '');
+    const matchPhone = digitsSearchQuery ? cleanCustomerPhone.includes(digitsSearchQuery) : false;
+    return matchName || matchPhone;
+  });
+  const isCustomerSelected = Boolean(customerName.trim() && customerPhone.trim());
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -575,7 +599,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
         {/* Left Column: Order Builder (7 cols on desktop, 12 on mobile) */}
         <div className="lg:col-span-7 xl:col-span-7 space-y-4 min-w-0">
           {/* STEP 1: Data Pelanggan */}
-          <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs space-y-3">
+          <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs space-y-3.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded-lg bg-cyan-100 text-cyan-800 flex items-center justify-center font-bold text-xs">
@@ -583,98 +607,343 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                 </div>
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">Data Pelanggan</h2>
-                  <p className="text-[11px] text-slate-500">Nama dan WhatsApp untuk nota digital</p>
+                  <p className="text-[11px] text-slate-500">Cari atau daftarkan pelanggan untuk pengiriman nota digital</p>
                 </div>
               </div>
-              {recentCustomers.length > 0 && (
-                <span className="text-[11px] font-semibold text-slate-500 hidden sm:inline">
-                  ⚡ Klik nama pelanggan langganan
+              {isCustomerSelected && !isManualCustomerMode && (
+                <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200/60 flex items-center gap-1">
+                  <Check size={12} strokeWidth={3} />
+                  <span>Data Valid</span>
                 </span>
               )}
             </div>
 
-            {/* Recent Customers Quick Chips */}
-            {recentCustomers.length > 0 && (
-              <div className="space-y-1.5 pt-1">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block sm:hidden">
-                  Pelanggan Sering Datang:
-                </span>
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-                  {recentCustomers.slice(0, 6).map((c, i) => (
+            {/* Mode 1: Pelanggan Tervalidasi (Clean Card) */}
+            {isCustomerSelected && !isManualCustomerMode ? (
+              <div className="bg-emerald-50/60 border border-emerald-200/90 rounded-2xl p-4 space-y-3 animate-in fade-in duration-150">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2.5 border-b border-emerald-200/60">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs">
+                      <UserCheck size={18} />
+                    </div>
+                    <div>
+                      <span className="text-xs font-black uppercase tracking-wider text-emerald-800 block">
+                        Pelanggan Terpilih
+                      </span>
+                      <p className="text-[11px] text-emerald-700">
+                        Nota digital otomatis dikirim ke nomor WhatsApp ini
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 self-start sm:self-auto">
                     <button
-                      key={i}
                       type="button"
-                      onClick={() => handleSelectCustomer(c)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 transition-all border flex items-center gap-1.5 cursor-pointer ${
-                        customerPhone === c.phone
-                          ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
-                          : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                      }`}
+                      onClick={() => setIsManualCustomerMode(true)}
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-700 hover:text-cyan-800 hover:bg-slate-50 border border-slate-200 shadow-xs flex items-center gap-1.5 transition-all cursor-pointer min-h-[38px]"
+                      title="Ubah nama, nomor, atau alamat"
                     >
-                      <User size={12} className={customerPhone === c.phone ? 'text-white' : 'text-slate-400'} />
-                      <span>{c.name}</span>
+                      <Edit3 size={13} />
+                      <span>Ubah Data</span>
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomerName('');
+                        setCustomerPhone('');
+                        setCustomerAddress('');
+                        setCustomerSearchQuery('');
+                        setIsManualCustomerMode(false);
+                      }}
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-rose-700 hover:bg-rose-50 border border-rose-200/80 shadow-xs flex items-center gap-1.5 transition-all cursor-pointer min-h-[38px]"
+                      title="Ganti dengan pelanggan lain"
+                    >
+                      <RotateCcw size={13} />
+                      <span>Ganti Pelanggan</span>
+                    </button>
+                  </div>
                 </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  <div className="bg-white/90 rounded-xl p-2.5 border border-emerald-100">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">
+                      Nama Pelanggan
+                    </span>
+                    <p className="text-sm font-bold text-slate-900 truncate">
+                      {customerName}
+                    </p>
+                  </div>
+
+                  <div className="bg-white/90 rounded-xl p-2.5 border border-emerald-100">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">
+                      Nomor WhatsApp
+                    </span>
+                    <p className="text-sm font-bold font-mono text-emerald-900 flex items-center gap-1.5">
+                      <Phone size={13} className="text-emerald-600 shrink-0" />
+                      <span>{customerPhone}</span>
+                    </p>
+                  </div>
+
+                  <div className="bg-white/90 rounded-xl p-2.5 border border-emerald-100">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">
+                      Alamat / Patokan
+                    </span>
+                    <p className="text-xs font-medium text-slate-700 truncate" title={customerAddress || 'Tanpa alamat'}>
+                      {customerAddress || <span className="text-slate-400 italic">Tidak dicatat</span>}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ) : isManualCustomerMode ? (
+              /* Mode 2: Form Input Pelanggan Baru / Edit Manual */
+              <div className="space-y-3 bg-slate-50/70 p-4 rounded-2xl border border-slate-200 animate-in fade-in duration-150">
+                <div className="flex items-center justify-between pb-1">
+                  <div className="flex items-center gap-2">
+                    <div className="w-6 h-6 rounded-lg bg-cyan-100 text-cyan-800 flex items-center justify-center font-bold text-xs">
+                      <UserPlus size={13} />
+                    </div>
+                    <span className="text-xs font-bold text-slate-900">
+                      {customerName || customerPhone ? 'Ubah Data Pelanggan' : 'Form Pelanggan Baru'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsManualCustomerMode(false);
+                      setCustomerSearchQuery('');
+                    }}
+                    className="text-xs font-semibold text-slate-500 hover:text-slate-800 flex items-center gap-1 cursor-pointer"
+                  >
+                    <ArrowLeft size={13} />
+                    <span>Kembali ke Pencarian</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor={customerNameId} className="block text-xs font-bold text-slate-800 mb-1">
+                      Nama Pelanggan <span className="text-rose-600">*</span>
+                    </label>
+                    <div className="relative">
+                      <User size={16} className="absolute left-3.5 top-3.5 text-slate-400 pointer-events-none" />
+                      <input
+                        id={customerNameId}
+                        type="text"
+                        required
+                        placeholder="Contoh: Ibu Rina"
+                        value={customerName}
+                        onChange={(e) => setCustomerName(e.target.value)}
+                        className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 transition-all bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor={customerPhoneId} className="block text-xs font-bold text-slate-800 mb-1">
+                      Nomor WhatsApp <span className="text-rose-600">*</span>
+                    </label>
+                    <div className="relative">
+                      <Phone size={16} className="absolute left-3.5 top-3.5 text-slate-400 pointer-events-none" />
+                      <input
+                        id={customerPhoneId}
+                        type="tel"
+                        required
+                        placeholder="08123456789"
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(e.target.value)}
+                        className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 transition-all bg-white font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor={customerAddressId} className="block text-xs font-medium text-slate-600 mb-1">
+                    Alamat / Patokan Rumah (Opsional untuk Antar-Jemput)
+                  </label>
+                  <div className="relative">
+                    <MapPin size={15} className="absolute left-3 top-2.5 text-slate-400 pointer-events-none" />
+                    <input
+                      id={customerAddressId}
+                      type="text"
+                      placeholder="Contoh: Perum Indah Blok B2 / Kos Melati No 12"
+                      value={customerAddress}
+                      onChange={(e) => setCustomerAddress(e.target.value)}
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 transition-all bg-white"
+                    />
+                  </div>
+                </div>
+
+                {customerName.trim() && customerPhone.trim() && (
+                  <div className="flex justify-end pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setIsManualCustomerMode(false)}
+                      className="px-3.5 py-2 rounded-xl bg-cyan-700 hover:bg-cyan-800 active:scale-98 text-white font-bold text-xs shadow-xs flex items-center gap-1.5 transition-all cursor-pointer min-h-[44px]"
+                    >
+                      <Check size={14} />
+                      <span>Gunakan & Validasi Data</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* Mode 3: Pencarian Cepat Data Pelanggan */
+              <div className="space-y-3">
+                <div>
+                  <label htmlFor="customer-search-input" className="block text-xs font-bold text-slate-800 mb-1.5">
+                    Cari & Validasi Data Pelanggan
+                  </label>
+                  <div className="flex flex-col sm:flex-row items-stretch gap-2">
+                    <div className="relative flex-1">
+                      <Search size={18} className="absolute left-3.5 top-3 text-slate-400 pointer-events-none" />
+                      <input
+                        id="customer-search-input"
+                        type="text"
+                        value={customerSearchQuery}
+                        onChange={(e) => setCustomerSearchQuery(e.target.value)}
+                        placeholder="Ketik nama atau nomor WhatsApp (misal: Rina / 0812)..."
+                        className="w-full pl-10 pr-9 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 transition-all bg-slate-50/50 focus:bg-white"
+                        autoComplete="off"
+                      />
+                      {customerSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setCustomerSearchQuery('')}
+                          className="absolute right-3 top-3 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
+                          aria-label="Bersihkan pencarian"
+                        >
+                          <X size={16} />
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const trimmed = customerSearchQuery.trim();
+                        if (trimmed) {
+                          const isDigits = /^[0-9+\s-]+$/.test(trimmed);
+                          if (isDigits) {
+                            setCustomerPhone(trimmed);
+                            setCustomerName('');
+                          } else {
+                            setCustomerName(trimmed);
+                            setCustomerPhone('');
+                          }
+                        }
+                        setIsManualCustomerMode(true);
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-800 active:scale-98 text-white font-bold text-xs shadow-xs flex items-center justify-center gap-2 transition-all cursor-pointer shrink-0 min-h-[44px]"
+                    >
+                      <UserPlus size={16} />
+                      <span>+ Pelanggan Baru</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Dropdown Hasil Pencarian */}
+                {customerSearchQuery.trim() !== '' && (
+                  <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-md animate-in fade-in duration-150">
+                    {matchingCustomers.length > 0 ? (
+                      <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
+                        <div className="p-2.5 bg-slate-50 text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center justify-between">
+                          <span>Ditemukan {matchingCustomers.length} Pelanggan</span>
+                          <span className="text-slate-400 font-normal">Klik untuk memilih</span>
+                        </div>
+                        {matchingCustomers.map((c) => (
+                          <button
+                            key={c.phone}
+                            type="button"
+                            onClick={() => handleSelectCustomer(c)}
+                            className="w-full text-left p-3 hover:bg-cyan-50/80 transition-colors flex items-center justify-between gap-3 group cursor-pointer min-h-[44px]"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-xl bg-cyan-100 text-cyan-800 flex items-center justify-center font-bold text-sm shrink-0 group-hover:bg-cyan-700 group-hover:text-white transition-colors">
+                                {c.name.slice(0, 1).toUpperCase()}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-900 group-hover:text-cyan-900 truncate">
+                                  {c.name}
+                                </p>
+                                <p className="text-[11px] font-mono text-slate-500 flex items-center gap-1">
+                                  <Phone size={11} className="text-slate-400" />
+                                  <span>{c.phone}</span>
+                                </p>
+                                {c.address && (
+                                  <p className="text-[11px] text-slate-400 truncate flex items-center gap-1 mt-0.5">
+                                    <MapPin size={11} className="text-slate-300 shrink-0" />
+                                    <span>{c.address}</span>
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <span className="text-[11px] font-bold text-cyan-700 bg-cyan-50 group-hover:bg-cyan-700 group-hover:text-white px-3 py-1.5 rounded-xl border border-cyan-200/60 group-hover:border-cyan-700 transition-all shrink-0">
+                              Pilih Pelanggan ↵
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="p-5 text-center space-y-2.5">
+                        <div className="w-10 h-10 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                          <Search size={20} />
+                        </div>
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-bold text-slate-800">
+                            Pelanggan "{customerSearchQuery}" Tidak Ditemukan
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            Belum ada riwayat pesanan dengan nama atau nomor WhatsApp tersebut
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const trimmed = customerSearchQuery.trim();
+                            const isDigits = /^[0-9+\s-]+$/.test(trimmed);
+                            if (isDigits) {
+                              setCustomerPhone(trimmed);
+                              setCustomerName('');
+                            } else {
+                              setCustomerName(trimmed);
+                              setCustomerPhone('');
+                            }
+                            setCustomerAddress('');
+                            setIsManualCustomerMode(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-700 hover:bg-cyan-800 text-white font-bold text-xs shadow-xs transition-all cursor-pointer min-h-[44px]"
+                        >
+                          <Plus size={15} />
+                          <span>Daftarkan Sebagai Pelanggan Baru</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Hint saat belum mengetik pencarian */}
+                {customerSearchQuery.trim() === '' && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] text-slate-400 pt-0.5">
+                    <span>
+                      Ketik nama atau nomor WhatsApp untuk validasi data pelanggan toko.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomerName('');
+                        setCustomerPhone('');
+                        setCustomerAddress('');
+                        setIsManualCustomerMode(true);
+                      }}
+                      className="text-cyan-700 hover:text-cyan-800 font-bold self-start sm:self-auto cursor-pointer"
+                    >
+                      Input Manual Langsung →
+                    </button>
+                  </div>
+                )}
               </div>
             )}
-
-            {/* Inputs: Nama & Phone */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              <div>
-                <label htmlFor={customerNameId} className="block text-xs font-bold text-slate-800 mb-1">
-                  Nama Pelanggan <span className="text-rose-600">*</span>
-                </label>
-                <div className="relative">
-                  <User size={16} className="absolute left-3.5 top-3.5 text-slate-400 pointer-events-none" />
-                  <input
-                    id={customerNameId}
-                    type="text"
-                    required
-                    placeholder="Contoh: Ibu Rina"
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 transition-all bg-slate-50/40 focus:bg-white"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor={customerPhoneId} className="block text-xs font-bold text-slate-800 mb-1">
-                  Nomor WhatsApp <span className="text-rose-600">*</span>
-                </label>
-                <div className="relative">
-                  <Phone size={16} className="absolute left-3.5 top-3.5 text-slate-400 pointer-events-none" />
-                  <input
-                    id={customerPhoneId}
-                    type="tel"
-                    required
-                    placeholder="08123456789"
-                    value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
-                    className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 transition-all bg-slate-50/40 focus:bg-white font-mono"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Alamat Input (Opsional) */}
-            <div>
-              <label htmlFor={customerAddressId} className="block text-xs font-medium text-slate-600 mb-1">
-                Alamat / Patokan Rumah (Opsional untuk Antar-Jemput)
-              </label>
-              <div className="relative">
-                <MapPin size={15} className="absolute left-3 top-2.5 text-slate-400 pointer-events-none" />
-                <input
-                  id={customerAddressId}
-                  type="text"
-                  placeholder="Contoh: Perum Indah Blok B2 / Kos Melati No 12"
-                  value={customerAddress}
-                  onChange={(e) => setCustomerAddress(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 transition-all"
-                />
-              </div>
-            </div>
           </div>
 
           {/* STEP 2: Pilih Layanan */}
