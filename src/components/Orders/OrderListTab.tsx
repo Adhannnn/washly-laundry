@@ -9,7 +9,7 @@ import {
   QrCode,
   MessageSquare,
   CheckCircle2,
-  Loader2,
+  Loader2, // UI spinner for server-side pagination & debounce search
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { notify } from '../../services/notification';
