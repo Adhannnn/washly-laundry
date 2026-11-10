@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import {
   Navbar,
@@ -141,45 +141,219 @@ export function App() {
     }
   }, []);
 
-  // Sync state whenever underlying data updates
-  const refreshAll = async () => {
-    try {
-      const [p, pr, o, inv, mov, sum, srv, exp] = await Promise.all([
-        api.getStoreProfile(),
-        api.getPricingConfig(),
-        api.getOrders(),
-        api.getInventory(),
-        api.getStockMovements(),
-        api.getDashboardSummary(),
-        api.getServices(),
-        api.getExpenses(),
-      ]);
-      setStoreProfile(p);
-      setPricingConfig(pr);
-      setOrders(o);
-      setInventory(inv);
-      setMovements(mov);
-      setSummary(sum);
-      if (srv && srv.length > 0) setServices(srv);
-      if (exp) setExpenses(exp);
-    } catch {
-      // Fallback to local
-      setStoreProfile(storage.getStoreProfile());
-      setPricingConfig(storage.getPricingConfig());
-      setOrders(storage.getOrders());
-      setInventory(storage.getInventory());
-      setMovements(storage.getStockMovements());
-      setSummary(storage.getDashboardSummary());
-      setServices(storage.getServices());
-      setExpenses(storage.getExpenses());
-    }
-  };
+  // On-demand caching tracker (TTL: 60 seconds)
+  const CACHE_TTL_MS = 60 * 1000;
+  const lastFetchedRef = useRef<Record<string, number>>({});
+  const isFetchingRef = useRef<Record<string, boolean>>({});
 
-  useEffect(() => {
-    if (currentUser) {
-      refreshAll();
+  const refreshStoreProfile = useCallback(async (force = false) => {
+    if (!force && Date.now() - (lastFetchedRef.current['storeProfile'] || 0) < CACHE_TTL_MS) {
+      return;
     }
-  }, [currentUser]);
+    if (isFetchingRef.current['storeProfile']) return;
+    isFetchingRef.current['storeProfile'] = true;
+    try {
+      const p = await api.getStoreProfile();
+      setStoreProfile(p);
+      lastFetchedRef.current['storeProfile'] = Date.now();
+    } catch {
+      setStoreProfile(storage.getStoreProfile());
+    } finally {
+      isFetchingRef.current['storeProfile'] = false;
+    }
+  }, []);
+
+  const refreshPricingAndServices = useCallback(async (force = false) => {
+    if (!force && Date.now() - (lastFetchedRef.current['pricingAndServices'] || 0) < CACHE_TTL_MS) {
+      return;
+    }
+    if (isFetchingRef.current['pricingAndServices']) return;
+    isFetchingRef.current['pricingAndServices'] = true;
+    try {
+      const [pr, srv] = await Promise.all([
+        api.getPricingConfig(),
+        api.getServices(),
+      ]);
+      setPricingConfig(pr);
+      if (srv && srv.length > 0) setServices(srv);
+      lastFetchedRef.current['pricingAndServices'] = Date.now();
+    } catch {
+      setPricingConfig(storage.getPricingConfig());
+      setServices(storage.getServices());
+    } finally {
+      isFetchingRef.current['pricingAndServices'] = false;
+    }
+  }, []);
+
+  const refreshOrders = useCallback(async (force = false) => {
+    if (!force && Date.now() - (lastFetchedRef.current['orders'] || 0) < CACHE_TTL_MS) {
+      return;
+    }
+    if (isFetchingRef.current['orders']) return;
+    isFetchingRef.current['orders'] = true;
+    try {
+      const o = await api.getOrders();
+      setOrders(o);
+      lastFetchedRef.current['orders'] = Date.now();
+    } catch {
+      setOrders(storage.getOrders());
+    } finally {
+      isFetchingRef.current['orders'] = false;
+    }
+  }, []);
+
+  const refreshInventory = useCallback(async (force = false) => {
+    if (!force && Date.now() - (lastFetchedRef.current['inventory'] || 0) < CACHE_TTL_MS) {
+      return;
+    }
+    if (isFetchingRef.current['inventory']) return;
+    isFetchingRef.current['inventory'] = true;
+    try {
+      const inv = await api.getInventory();
+      setInventory(inv);
+      lastFetchedRef.current['inventory'] = Date.now();
+    } catch {
+      setInventory(storage.getInventory());
+    } finally {
+      isFetchingRef.current['inventory'] = false;
+    }
+  }, []);
+
+  const refreshMovements = useCallback(async (force = false) => {
+    if (!force && Date.now() - (lastFetchedRef.current['movements'] || 0) < CACHE_TTL_MS) {
+      return;
+    }
+    if (isFetchingRef.current['movements']) return;
+    isFetchingRef.current['movements'] = true;
+    try {
+      const mov = await api.getStockMovements();
+      setMovements(mov);
+      lastFetchedRef.current['movements'] = Date.now();
+    } catch {
+      setMovements(storage.getStockMovements());
+    } finally {
+      isFetchingRef.current['movements'] = false;
+    }
+  }, []);
+
+  const refreshSummary = useCallback(async (force = false) => {
+    if (!force && Date.now() - (lastFetchedRef.current['summary'] || 0) < CACHE_TTL_MS) {
+      return;
+    }
+    if (isFetchingRef.current['summary']) return;
+    isFetchingRef.current['summary'] = true;
+    try {
+      const sum = await api.getDashboardSummary();
+      setSummary(sum);
+      lastFetchedRef.current['summary'] = Date.now();
+    } catch {
+      setSummary(storage.getDashboardSummary());
+    } finally {
+      isFetchingRef.current['summary'] = false;
+    }
+  }, []);
+
+  const refreshExpenses = useCallback(async (force = false) => {
+    if (!force && Date.now() - (lastFetchedRef.current['expenses'] || 0) < CACHE_TTL_MS) {
+      return;
+    }
+    if (isFetchingRef.current['expenses']) return;
+    isFetchingRef.current['expenses'] = true;
+    try {
+      const exp = await api.getExpenses();
+      if (exp) setExpenses(exp);
+      lastFetchedRef.current['expenses'] = Date.now();
+    } catch {
+      setExpenses(storage.getExpenses());
+    } finally {
+      isFetchingRef.current['expenses'] = false;
+    }
+  }, []);
+
+  // Full refresh helper (used for demo reset / full backup import)
+  const refreshAll = useCallback(async (force = true) => {
+    await Promise.all([
+      refreshStoreProfile(force),
+      refreshPricingAndServices(force),
+      refreshOrders(force),
+      refreshInventory(force),
+      refreshMovements(force),
+      refreshSummary(force),
+      refreshExpenses(force),
+    ]);
+  }, [
+    refreshStoreProfile,
+    refreshPricingAndServices,
+    refreshOrders,
+    refreshInventory,
+    refreshMovements,
+    refreshSummary,
+    refreshExpenses,
+  ]);
+
+  // Lazy fetch on-demand based on active tab and user role
+  useEffect(() => {
+    if (!currentUser) return;
+
+    // 1. Always ensure storeProfile is up-to-date
+    refreshStoreProfile();
+
+    // 2. Fetch specific tab dependencies on-demand
+    switch (activeTab) {
+      case 'dashboard':
+        refreshSummary();
+        refreshOrders();
+        refreshExpenses();
+        break;
+
+      case 'laundry_pos':
+        refreshPricingAndServices();
+        refreshInventory();
+        refreshOrders();
+        break;
+
+      case 'retail_pos':
+        refreshInventory();
+        break;
+
+      case 'orders':
+      case 'customers':
+        refreshOrders();
+        break;
+
+      case 'inventory':
+        refreshInventory();
+        refreshMovements();
+        break;
+
+      case 'expenses':
+        refreshExpenses();
+        break;
+
+      case 'reports':
+        refreshExpenses();
+        refreshOrders();
+        refreshInventory();
+        break;
+
+      case 'settings':
+        refreshPricingAndServices();
+        break;
+
+      default:
+        break;
+    }
+  }, [
+    currentUser,
+    activeTab,
+    refreshStoreProfile,
+    refreshSummary,
+    refreshOrders,
+    refreshExpenses,
+    refreshPricingAndServices,
+    refreshInventory,
+    refreshMovements,
+  ]);
 
   // Handle successful login
   const handleLoginSuccess = (session: UserSession) => {
@@ -221,7 +395,11 @@ export function App() {
   ) => {
     try {
       const created = await api.createOrder(orderData);
-      await refreshAll();
+      await Promise.all([
+        refreshOrders(true),
+        refreshSummary(true),
+        ...(orderData.retailItems && orderData.retailItems.length > 0 ? [refreshInventory(true)] : []),
+      ]);
       setReceiptOrder(created);
       notify(
         'success',
@@ -294,7 +472,11 @@ export function App() {
         completedAt: new Date().toISOString(),
       });
 
-      await refreshAll();
+      await Promise.all([
+        refreshInventory(true),
+        refreshSummary(true),
+        refreshMovements(true),
+      ]);
       setReceiptOrder(order);
       notify(
         'success',
@@ -324,7 +506,10 @@ export function App() {
   const handleUpdateOrderStatus = async (orderId: string, newStatus: OrderStatus) => {
     try {
       await api.updateOrderStatus(orderId, newStatus);
-      await refreshAll();
+      await Promise.all([
+        refreshOrders(true),
+        refreshSummary(true),
+      ]);
       const statusLabels: Record<OrderStatus, string> = {
         received: 'Antrean Masuk',
         washing: 'Sedang Dicuci',
@@ -359,7 +544,10 @@ export function App() {
   ) => {
     try {
       await api.updateOrderPayment(orderId, status, amount, method);
-      await refreshAll();
+      await Promise.all([
+        refreshOrders(true),
+        refreshSummary(true),
+      ]);
       notify('success', 'Pelunasan Pembayaran Berhasil', 'Data pembayaran nota berhasil diperbarui.');
     } catch (err: any) {
       console.error('[Update Order Payment Error]:', err);
@@ -376,7 +564,10 @@ export function App() {
   const handleDeleteOrder = async (orderId: string) => {
     try {
       await api.deleteOrder(orderId);
-      await refreshAll();
+      await Promise.all([
+        refreshOrders(true),
+        refreshSummary(true),
+      ]);
       notify('success', 'Pesanan Dihapus', 'Data pesanan telah dihapus dari database.');
     } catch (err: any) {
       console.error('[Delete Order Error]:', err);
@@ -393,7 +584,10 @@ export function App() {
   const handleAddInventoryItem = async (item: Omit<InventoryItem, 'id' | 'updatedAt'>) => {
     try {
       await api.addInventoryItem(item);
-      await refreshAll();
+      await Promise.all([
+        refreshInventory(true),
+        refreshMovements(true),
+      ]);
       notify('success', 'Barang Baru Ditambahkan', `${item.name} berhasil tersimpan ke inventaris.`);
     } catch (err: any) {
       console.error('[Add Inventory Item Error]:', err);
@@ -414,7 +608,10 @@ export function App() {
   ) => {
     try {
       await api.adjustStock(itemId, delta, type, notes);
-      await refreshAll();
+      await Promise.all([
+        refreshInventory(true),
+        refreshMovements(true),
+      ]);
       notify('success', 'Stok Disesuaikan', 'Perubahan kuantitas stok telah dicatat.');
     } catch (err: any) {
       console.error('[Adjust Stock Error]:', err);
@@ -430,7 +627,10 @@ export function App() {
   const handleDeleteInventoryItem = async (itemId: string) => {
     try {
       await api.deleteInventoryItem(itemId);
-      await refreshAll();
+      await Promise.all([
+        refreshInventory(true),
+        refreshMovements(true),
+      ]);
       notify('success', 'Barang Dihapus', 'Item produk telah dihapus dari database.');
     } catch (err: any) {
       console.error('[Delete Inventory Item Error]:', err);
@@ -446,7 +646,7 @@ export function App() {
   const handleUpdateInventoryItem = async (itemId: string, updates: Partial<InventoryItem>) => {
     try {
       await api.updateInventoryItem(itemId, updates);
-      await refreshAll();
+      await refreshInventory(true);
       notify('success', 'Data Barang Diperbarui', 'Perubahan produk berhasil disimpan.');
     } catch (err: any) {
       console.error('[Update Inventory Item Error]:', err);
@@ -463,7 +663,7 @@ export function App() {
   const handleSavePricing = async (config: PricingConfig) => {
     try {
       await api.savePricingConfig(config);
-      await refreshAll();
+      await refreshPricingAndServices(true);
       notify('success', 'Tarif Layanan Disimpan', 'Konfigurasi harga laundry berhasil diperbarui.');
     } catch (err: any) {
       console.error('[Save Pricing Error]:', err);
@@ -480,7 +680,7 @@ export function App() {
     try {
       await api.saveStoreProfile(profile);
       setStoreProfile(profile);
-      await refreshAll();
+      await refreshStoreProfile(true);
       notify('success', 'Profil Outlet Disimpan', 'Informasi outlet laundry berhasil diperbarui.');
     } catch (err: any) {
       console.error('[Save Store Profile Error]:', err);
@@ -506,13 +706,13 @@ export function App() {
 
   const handleImportBackup = (jsonString: string): boolean => {
     const ok = storage.importDataFromJson(jsonString);
-    if (ok) refreshAll();
+    if (ok) refreshAll(true);
     return ok;
   };
 
   const handleResetDemoData = () => {
     storage.resetToDemoData();
-    refreshAll();
+    refreshAll(true);
   };
 
   // 8. Service catalog actions
@@ -525,7 +725,7 @@ export function App() {
         const created = await api.createService(service);
         notify('success', 'Layanan Baru Dibuat', `${created.name} berhasil ditambahkan.`);
       }
-      await refreshAll();
+      await refreshPricingAndServices(true);
     } catch (err: any) {
       console.error('[Save Service Error]:', err);
       notify(
@@ -540,7 +740,7 @@ export function App() {
   const handleDeleteService = async (id: string) => {
     try {
       await api.deleteService(id);
-      await refreshAll();
+      await refreshPricingAndServices(true);
       notify('success', 'Layanan Dihapus', 'Layanan laundry telah dihapus dari database.');
     } catch (err: any) {
       console.error('[Delete Service Error]:', err);
@@ -566,7 +766,10 @@ export function App() {
         await api.addExpense(expenseData);
         notify('success', 'Pengeluaran Dicatat', 'Pengeluaran operasional baru berhasil disimpan ke database.');
       }
-      await refreshAll();
+      await Promise.all([
+        refreshExpenses(true),
+        refreshSummary(true),
+      ]);
       setIsExpenseModalOpen(false);
       setEditingExpense(null);
     } catch (err: any) {
@@ -583,7 +786,10 @@ export function App() {
   const handleDeleteExpense = async (id: string) => {
     try {
       await api.deleteExpense(id);
-      await refreshAll();
+      await Promise.all([
+        refreshExpenses(true),
+        refreshSummary(true),
+      ]);
       notify('success', 'Pengeluaran Dihapus', 'Catatan pengeluaran berhasil dihapus dari database.');
     } catch (err: any) {
       console.error('[Delete Expense Error]:', err);
@@ -609,7 +815,7 @@ export function App() {
   const handleToggleServiceActive = async (id: string, active: boolean) => {
     try {
       await api.updateService(id, { is_active: active });
-      await refreshAll();
+      await refreshPricingAndServices(true);
       notify(
         'success',
         'Status Layanan Diubah',
