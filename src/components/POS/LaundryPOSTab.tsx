@@ -72,6 +72,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   const [customerAddress, setCustomerAddress] = useState(() => initialCustomer?.address || '');
   const [customerSearchQuery, setCustomerSearchQuery] = useState<string>('');
   const [isManualCustomerMode, setIsManualCustomerMode] = useState<boolean>(false);
+  const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   useEffect(() => {
@@ -317,12 +318,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     setIsManualCustomerMode(false);
   };
 
-  const handleResetOrder = () => {
-    if (customerName || retailItems.length > 0 || totalSelectedCount > 0) {
-      if (!window.confirm('Reset formulir transaksi ini dan mulai dari awal?')) {
-        return;
-      }
-    }
+  const resetFormFields = () => {
     setCustomerName('');
     setCustomerPhone('');
     setCustomerAddress('');
@@ -338,6 +334,15 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     setPaymentStatus('paid');
     setPaymentMethod('cash');
     setAmountPaidInput(0);
+  };
+
+  const handleResetOrder = () => {
+    if (customerName || retailItems.length > 0 || totalSelectedCount > 0) {
+      if (!window.confirm('Reset formulir transaksi ini dan mulai dari awal?')) {
+        return;
+      }
+    }
+    resetFormFields();
   };
 
   // Kalkulasi Biaya Transaksi Otomatis Mengikuti Semua Paket Terpilih
@@ -385,7 +390,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   });
   const isCustomerSelected = Boolean(customerName.trim() && customerPhone.trim());
 
-  const handleSubmit = async (e?: React.FormEvent) => {
+  const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (isSubmitting) return;
     if (!customerName.trim()) {
@@ -400,6 +405,13 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
       alert('Mohon pilih minimal satu paket layanan.');
       return;
     }
+
+    // Tampilkan modal konfirmasi sebelum menyimpan pesanan
+    setShowConfirmModal(true);
+  };
+
+  const handleConfirmSubmitOrder = async () => {
+    if (isSubmitting) return;
 
     const now = new Date();
     // Estimasi penyelesaian: ambil durasi terpanjang dalam menit dari paket yang dipilih (default 1440 menit = 24 jam)
@@ -476,6 +488,9 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
         estimatedCompletionAt,
       });
 
+      // Reset formulir secara otomatis untuk transaksi berikutnya
+      resetFormFields();
+      setShowConfirmModal(false);
       setIsMobileDrawerOpen(false);
     } catch (err: any) {
       console.error('[POS] Gagal menyimpan pesanan laundry:', err);
@@ -2158,6 +2173,167 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                 </>
               )}
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi Transaksi Baru */}
+      {showConfirmModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
+            {/* Modal Header */}
+            <div className="p-4 sm:p-5 bg-gradient-to-r from-slate-900 to-cyan-950 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-cyan-600/40 text-cyan-300 border border-cyan-400/30 flex items-center justify-center shadow-xs">
+                  <Receipt size={18} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm sm:text-base text-white">
+                    Konfirmasi Transaksi Laundry
+                  </h3>
+                  <p className="text-[11px] text-slate-300">
+                    Periksa kembali rincian cucian & pembayaran sebelum disimpan
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowConfirmModal(false)}
+                disabled={isSubmitting}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                aria-label="Tutup konfirmasi"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Modal Body: Summary */}
+            <div className="p-5 space-y-4 max-h-[65vh] overflow-y-auto text-xs">
+              {/* Pelanggan Box */}
+              <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/80 space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <span>Data Pelanggan</span>
+                  <span className="text-emerald-700 font-bold bg-emerald-100/70 px-2 py-0.5 rounded-md">
+                    Tervalidasi
+                  </span>
+                </div>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-bold text-slate-900">{customerName}</p>
+                    <p className="text-xs font-mono text-slate-600 flex items-center gap-1.5 mt-0.5">
+                      <Phone size={12} className="text-cyan-700" />
+                      <span>{customerPhone}</span>
+                    </p>
+                  </div>
+                  {customerAddress && (
+                    <p className="text-[11px] text-slate-500 max-w-[200px] text-right truncate">
+                      📍 {customerAddress}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Layanan & Item Box */}
+              <div className="space-y-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
+                  Rincian Layanan ({selectedServices.length} Paket)
+                </span>
+                <div className="bg-slate-50/70 rounded-2xl p-3 border border-slate-200/80 divide-y divide-slate-100 space-y-1.5">
+                  {serviceBreakdown.map((s) => (
+                    <div key={s.id} className="pt-1.5 first:pt-0 flex items-center justify-between text-xs">
+                      <div>
+                        <p className="font-bold text-slate-900">{s.name}</p>
+                        <p className="text-[11px] text-slate-500 font-mono">{s.qtyText}</p>
+                      </div>
+                      <span className="font-bold font-mono text-slate-800">
+                        {formatRupiah(s.amount)}
+                      </span>
+                    </div>
+                  ))}
+
+                  {retailItems.length > 0 && (
+                    <div className="pt-2">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
+                        Produk Retail Tambahan
+                      </span>
+                      {retailItems.map((r) => (
+                        <div key={r.itemId} className="flex items-center justify-between text-xs py-0.5">
+                          <span className="text-slate-700">{r.quantity}x {r.name}</span>
+                          <span className="font-mono text-slate-800 font-medium">{formatRupiah(r.totalPrice)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Total & Pembayaran Box */}
+              <div className="bg-cyan-50/60 rounded-2xl p-3.5 border border-cyan-200/80 space-y-2">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="font-bold text-slate-800">Total Tagihan:</span>
+                  <span className="text-base font-black font-mono text-cyan-900">
+                    {formatRupiah(totalAmount)}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between text-xs pt-1 border-t border-cyan-200/60">
+                  <span className="text-slate-600">Status & Metode:</span>
+                  <span className="font-bold uppercase flex items-center gap-1.5">
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-black ${
+                      paymentStatus === 'paid' ? 'bg-emerald-100 text-emerald-900' : 'bg-rose-100 text-rose-900'
+                    }`}>
+                      {paymentStatus === 'paid' ? 'LUNAS' : 'BELUM LUNAS'}
+                    </span>
+                    <span className="text-slate-700">({paymentMethod.toUpperCase()})</span>
+                  </span>
+                </div>
+
+                {paymentStatus === 'paid' && paymentMethod === 'cash' && (
+                  <div className="flex items-center justify-between text-xs text-slate-600 pt-1">
+                    <span>Uang Diterima / Kembalian:</span>
+                    <span className="font-mono font-bold text-slate-800">
+                      {formatRupiah(actualAmountPaid)} / <span className="text-emerald-700">{formatRupiah(change)}</span>
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {notes && (
+                <p className="text-[11px] text-slate-500 italic bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                  Catatan: "{notes}"
+                </p>
+              )}
+            </div>
+
+            {/* Modal Footer Actions */}
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowConfirmModal(false)}
+                disabled={isSubmitting}
+                className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 active:scale-98 text-slate-700 font-bold text-xs transition-all cursor-pointer min-h-[44px]"
+              >
+                Periksa Lagi
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmSubmitOrder}
+                disabled={isSubmitting}
+                className="px-5 py-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-800 active:scale-98 text-white font-bold text-xs shadow-xs flex items-center gap-2 transition-all cursor-pointer min-h-[44px] disabled:opacity-70 disabled:cursor-not-allowed"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" />
+                    <span>Menyimpan Pesanan...</span>
+                  </>
+                ) : (
+                  <>
+                    <Check size={16} strokeWidth={3} />
+                    <span>Ya, Simpan & Buat Nota</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}
