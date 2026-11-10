@@ -309,7 +309,6 @@ export function App() {
       case 'laundry_pos':
         refreshPricingAndServices();
         refreshInventory();
-        refreshOrders();
         break;
 
       case 'retail_pos':

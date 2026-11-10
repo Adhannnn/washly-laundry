@@ -248,11 +248,25 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 	);
 	CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(date);
 	CREATE INDEX IF NOT EXISTS idx_expenses_category ON expenses(category);
+	CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
+	CREATE INDEX IF NOT EXISTS idx_order_payments_order_id ON order_payments(order_id);
+	CREATE INDEX IF NOT EXISTS idx_order_payments_paid_at ON order_payments(paid_at);
+	CREATE INDEX IF NOT EXISTS idx_customers_name_lower ON customers(LOWER(name));
+	CREATE INDEX IF NOT EXISTS idx_stock_mutations_product_id ON stock_mutations(product_id);
 	`
 
 	if _, err := pool.Exec(ctx, ddl); err != nil {
 		return fmt.Errorf("failed executing database migration DDL: %w", err)
 	}
+
+	// Backfill indexes and columns for existing databases
+	_, _ = pool.Exec(ctx, `
+		CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
+		CREATE INDEX IF NOT EXISTS idx_order_payments_order_id ON order_payments(order_id);
+		CREATE INDEX IF NOT EXISTS idx_order_payments_paid_at ON order_payments(paid_at);
+		CREATE INDEX IF NOT EXISTS idx_customers_name_lower ON customers(LOWER(name));
+		CREATE INDEX IF NOT EXISTS idx_stock_mutations_product_id ON stock_mutations(product_id);
+	`)
 
 	// Backfill user fields for existing databases
 	_, _ = pool.Exec(ctx, `

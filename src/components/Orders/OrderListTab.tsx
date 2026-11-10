@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Search,
   Send,
@@ -53,6 +53,12 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [paymentFilter, setPaymentFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const itemsPerPage = 15;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [statusFilter, paymentFilter, searchQuery]);
 
   // Payment settle modal state
   const [settleOrder, setSettleOrder] = useState<LaundryOrder | null>(null);
@@ -104,6 +110,11 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
       order.invoiceNo.toLowerCase().includes(searchQuery.toLowerCase());
     return matchStatus && matchPayment && matchSearch;
   });
+
+  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / itemsPerPage));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const startIndex = (safeCurrentPage - 1) * itemsPerPage;
+  const paginatedOrders = filteredOrders.slice(startIndex, startIndex + itemsPerPage);
 
   const getStatusBadge = (status: OrderStatus) => {
     switch (status) {
@@ -286,7 +297,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredOrders.map((order) => {
+              {paginatedOrders.map((order) => {
                 const { nextStatus, actionLabel: nextLabel } = getNextOrderStatus(order);
                 const waUrl =
                   order.status === 'ready'
@@ -478,6 +489,39 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Bar */}
+        {filteredOrders.length > 0 && (
+          <div className="px-4 py-3 bg-slate-50/80 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
+            <div>
+              Menampilkan <span className="font-bold text-slate-900">{startIndex + 1}</span>–<span className="font-bold text-slate-900">{Math.min(startIndex + itemsPerPage, filteredOrders.length)}</span> dari <span className="font-bold text-slate-900">{filteredOrders.length}</span> pesanan
+            </div>
+
+            {totalPages > 1 && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={safeCurrentPage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors cursor-pointer min-h-[36px]"
+                >
+                  &larr; Sebelumnya
+                </button>
+                <div className="px-2 font-semibold text-slate-700">
+                  Hal. {safeCurrentPage} / {totalPages}
+                </div>
+                <button
+                  type="button"
+                  disabled={safeCurrentPage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors cursor-pointer min-h-[36px]"
+                >
+                  Berikutnya &rarr;
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {filteredOrders.length === 0 && (
           <div className="text-center py-10 text-slate-400 text-xs">

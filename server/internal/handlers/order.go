@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,7 +34,58 @@ func NewOrderHandler(db *database.DB, wa *services.WhatsAppService) *OrderHandle
 }
 
 func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
-	query := `
+	pageStr := r.URL.Query().Get("page")
+	limitStr := r.URL.Query().Get("limit")
+	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	search := strings.TrimSpace(r.URL.Query().Get("search"))
+
+	isPaginated := pageStr != "" || limitStr != ""
+	page := 1
+	limit := 200
+	if isPaginated {
+		limit = 25
+		if p, err := strconv.Atoi(pageStr); err == nil && p > 0 {
+			page = p
+		}
+		if l, err := strconv.Atoi(limitStr); err == nil && l > 0 {
+			if l > 100 {
+				limit = 100
+			} else {
+				limit = l
+			}
+		}
+	}
+	offset := (page - 1) * limit
+
+	var whereClauses []string
+	var args []interface{}
+	argIdx := 1
+
+	if status != "" && status != "all" {
+		whereClauses = append(whereClauses, fmt.Sprintf("o.production_status = $%d", argIdx))
+		args = append(args, status)
+		argIdx++
+	}
+
+	if search != "" {
+		searchPattern := "%" + search + "%"
+		whereClauses = append(whereClauses, fmt.Sprintf("(o.invoice_no ILIKE $%d OR o.customer_name ILIKE $%d OR o.customer_phone ILIKE $%d)", argIdx, argIdx, argIdx))
+		args = append(args, searchPattern)
+		argIdx++
+	}
+
+	whereSQL := ""
+	if len(whereClauses) > 0 {
+		whereSQL = " WHERE " + strings.Join(whereClauses, " AND ")
+	}
+
+	// 1. Get total items count for pagination
+	var totalItems int
+	countQuery := "SELECT COUNT(*) FROM orders o" + whereSQL
+	_ = h.DB.Pool.QueryRow(r.Context(), countQuery, args...).Scan(&totalItems)
+
+	// 2. Query paginated orders
+	query := fmt.Sprintf(`
 		SELECT 
 			o.id, o.invoice_no, o.customer_id, o.customer_name, o.customer_phone, 
 			COALESCE(o.customer_address, ''), COALESCE(o.cashier_id, ''), o.cashier_name,
@@ -45,10 +97,13 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 			COALESCE(o.soap_option, 'shop_soap'), COALESCE(o.perfume_option, 'standard'),
 			COALESCE(o.drop_off_type, 'customer_drop'), COALESCE(o.is_express, false)
 		FROM orders o
+		%s
 		ORDER BY o.created_at DESC
-		LIMIT 200
-	`
-	rows, err := h.DB.Pool.Query(r.Context(), query)
+		LIMIT $%d OFFSET $%d
+	`, whereSQL, argIdx, argIdx+1)
+
+	queryArgs := append(args, limit, offset)
+	rows, err := h.DB.Pool.Query(r.Context(), query, queryArgs...)
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal mengambil daftar pesanan.")
 		return
@@ -56,6 +111,9 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 
 	orders := make([]models.Order, 0)
+	orderMap := make(map[string]int)
+	orderIDs := make([]string, 0)
+
 	for rows.Next() {
 		var o models.Order
 		var custID, cashierID *string
@@ -72,60 +130,84 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 		); err == nil {
 			o.CustomerID = custID
 			o.CashierID = cashierID
+			o.Items = make([]models.OrderItem, 0)
 			o.RetailItems = make([]models.OrderItem, 0)
 
+			orderMap[o.ID] = len(orders)
+			orderIDs = append(orderIDs, o.ID)
 			orders = append(orders, o)
 		}
 	}
 
-	// Fetch items for these orders
-	for i := range orders {
+	// 3. Batch fetch all order items in ONE single query (Fix N+1 Problem!)
+	if len(orderIDs) > 0 {
 		itemRows, err := h.DB.Pool.Query(r.Context(), `
 			SELECT id, order_id, item_type, service_id, product_id, item_name, qty, unit, unit_cost_price, unit_price, subtotal, COALESCE(notes, '')
-			FROM order_items WHERE order_id = $1
-		`, orders[i].ID)
+			FROM order_items 
+			WHERE order_id = ANY($1)
+			ORDER BY created_at ASC
+		`, orderIDs)
 		if err == nil {
+			defer itemRows.Close()
 			for itemRows.Next() {
 				var it models.OrderItem
 				var sID, pID *string
 				if err := itemRows.Scan(&it.ID, &it.OrderID, &it.ItemType, &sID, &pID, &it.ItemName, &it.Qty, &it.Unit, &it.UnitCostPrice, &it.UnitPrice, &it.Subtotal, &it.Notes); err == nil {
 					it.ServiceID = sID
 					it.ProductID = pID
-					orders[i].Items = append(orders[i].Items, it)
+					if idx, exists := orderMap[it.OrderID]; exists {
+						orders[idx].Items = append(orders[idx].Items, it)
 
-					if it.ItemType == "product" {
-						orders[i].RetailItems = append(orders[i].RetailItems, it)
-						orders[i].RetailTotal += it.Subtotal
-					} else {
-						if orders[i].ServiceName == "" {
-							// Set primary service details for frontend compatibility
-							orders[i].ServiceName = it.ItemName
-							orders[i].ServiceType = it.ItemName
-							orders[i].WeightKg = it.Qty
-							orders[i].UnitPrice = it.UnitPrice
-							orders[i].BaseAmount = it.Subtotal
-						}
-
-						// Auto-correct corrupt legacy item subtotal if single item subtotal exceeds total_amount
-						if orders[i].TotalAmount > 0 && it.Subtotal > orders[i].TotalAmount {
-							it.Subtotal = orders[i].Subtotal
-							if it.Subtotal == 0 {
-								it.Subtotal = orders[i].TotalAmount
+						if it.ItemType == "product" {
+							orders[idx].RetailItems = append(orders[idx].RetailItems, it)
+							orders[idx].RetailTotal += it.Subtotal
+						} else {
+							if orders[idx].ServiceName == "" {
+								orders[idx].ServiceName = it.ItemName
+								orders[idx].ServiceType = it.ItemName
+								orders[idx].WeightKg = it.Qty
+								orders[idx].UnitPrice = it.UnitPrice
+								orders[idx].BaseAmount = it.Subtotal
 							}
-						}
 
-						// Detect ironing option if not already flagged in database
-						if !orders[i].IronOption && ShouldRequireIroning(false, it.ItemName) {
-							orders[i].IronOption = true
+							if orders[idx].TotalAmount > 0 && it.Subtotal > orders[idx].TotalAmount {
+								it.Subtotal = orders[idx].Subtotal
+								if it.Subtotal == 0 {
+									it.Subtotal = orders[idx].TotalAmount
+								}
+							}
+
+							if !orders[idx].IronOption && ShouldRequireIroning(false, it.ItemName) {
+								orders[idx].IronOption = true
+							}
 						}
 					}
 				}
 			}
-			itemRows.Close()
 		}
 	}
 
-	utils.RespondJSON(w, http.StatusOK, orders)
+	totalPages := 1
+	if limit > 0 {
+		totalPages = (totalItems + limit - 1) / limit
+		if totalPages < 1 {
+			totalPages = 1
+		}
+	}
+
+	if isPaginated {
+		utils.RespondJSON(w, http.StatusOK, map[string]interface{}{
+			"orders": orders,
+			"pagination": map[string]interface{}{
+				"page":        page,
+				"limit":       limit,
+				"total_items": totalItems,
+				"total_pages": totalPages,
+			},
+		})
+	} else {
+		utils.RespondJSON(w, http.StatusOK, orders)
+	}
 }
 
 // CreateOrder handles creating a hybrid laundry & retail invoice
