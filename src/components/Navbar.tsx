@@ -135,14 +135,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className="h-8 w-auto object-contain rounded-md"
               />
               <div className="hidden sm:block">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-sm text-slate-900 leading-tight">
-                    {storeProfile.storeName || 'Washly Laundry'}
-                  </span>
-                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600 leading-none">
-                    POS
-                  </span>
-                </div>
+                <span className="font-bold text-sm text-slate-900 leading-tight block">
+                  {storeProfile.storeName || 'Washly Laundry'}
+                </span>
                 <p className="text-[11px] text-slate-400 mt-0.5 truncate max-w-xs leading-none">
                   {storeProfile.tagline || 'Sistem Kasir & Operasional Laundry'}
                 </p>
@@ -173,25 +168,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                   title={`${currentUser.name} (@${currentUser.username})`}
                 >
                   {/* Round Circle Avatar */}
-                  <div className="relative">
-                    <div className="w-9 h-9 rounded-full bg-gradient-to-br from-teal-600 to-cyan-700 text-white font-bold text-xs flex items-center justify-center shadow-xs">
-                      {getInitials(currentUser.name)}
-                    </div>
-                    {currentUser.role === 'owner' ? (
-                      <span
-                        className="absolute -bottom-0.5 -right-0.5 bg-amber-400 text-amber-950 p-0.5 rounded-full ring-2 ring-white shadow-xs"
-                        title="Owner"
-                      >
-                        <Crown className="w-2.5 h-2.5" />
-                      </span>
-                    ) : (
-                      <span
-                        className="absolute -bottom-0.5 -right-0.5 bg-teal-500 text-white p-0.5 rounded-full ring-2 ring-white shadow-xs"
-                        title="Kasir"
-                      >
-                        <UserIcon className="w-2.5 h-2.5" />
-                      </span>
-                    )}
+                  <div className="w-9 h-9 rounded-full bg-gradient-to-br from-teal-600 to-cyan-700 text-white font-bold text-xs flex items-center justify-center shadow-xs">
+                    {getInitials(currentUser.name)}
                   </div>
                   <ChevronDown
                     className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 hidden sm:block ${
