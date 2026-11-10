@@ -924,23 +924,9 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
                 {/* Hint saat belum mengetik pencarian */}
                 {customerSearchQuery.trim() === '' && (
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] text-slate-400 pt-0.5">
-                    <span>
-                      Ketik nama atau nomor WhatsApp untuk validasi data pelanggan toko.
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCustomerName('');
-                        setCustomerPhone('');
-                        setCustomerAddress('');
-                        setIsManualCustomerMode(true);
-                      }}
-                      className="text-cyan-700 hover:text-cyan-800 font-bold self-start sm:self-auto cursor-pointer"
-                    >
-                      Input Manual Langsung →
-                    </button>
-                  </div>
+                  <p className="text-[11px] text-slate-500 pt-0.5">
+                    Ketik nama atau nomor WhatsApp untuk validasi data pelanggan toko, atau klik tombol <strong>+ Pelanggan Baru</strong> di atas untuk input data manual.
+                  </p>
                 )}
               </div>
             )}
@@ -1697,15 +1683,10 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
         <div className="hidden lg:block lg:col-span-5 xl:col-span-5 min-w-0">
           <div className="sticky top-20 bg-white rounded-2xl border-2 border-slate-200 shadow-sm p-5 space-y-4">
             {/* Ticket Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <div className="flex items-center gap-2">
-                <Receipt size={18} className="text-cyan-700" />
-                <span className="font-black text-sm text-slate-900 uppercase tracking-wider">
-                  Tiket Kasir / Nota
-                </span>
-              </div>
-              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                LIVE TICKET
+            <div className="flex items-center gap-2 pb-3 border-b border-slate-200">
+              <Receipt size={18} className="text-cyan-700" />
+              <span className="font-black text-sm text-slate-900 uppercase tracking-wider">
+                Tiket Kasir / Nota
               </span>
             </div>
 
