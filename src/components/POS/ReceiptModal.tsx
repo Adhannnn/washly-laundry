@@ -4,7 +4,6 @@ import {
   Printer,
   Send,
   CheckCircle2,
-  Receipt,
   Bluetooth,
   Loader2,
   AlertCircle,
