@@ -74,6 +74,13 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 		argIdx++
 	}
 
+	paymentStatus := strings.TrimSpace(r.URL.Query().Get("payment_status"))
+	if paymentStatus != "" && paymentStatus != "all" {
+		whereClauses = append(whereClauses, fmt.Sprintf("o.payment_status = $%d", argIdx))
+		args = append(args, paymentStatus)
+		argIdx++
+	}
+
 	whereSQL := ""
 	if len(whereClauses) > 0 {
 		whereSQL = " WHERE " + strings.Join(whereClauses, " AND ")
