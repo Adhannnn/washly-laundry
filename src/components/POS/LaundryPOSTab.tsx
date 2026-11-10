@@ -924,8 +924,8 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
                 {/* Hint saat belum mengetik pencarian */}
                 {customerSearchQuery.trim() === '' && (
-                  <p className="text-[11px] text-slate-400 pt-0.5">
-                    Ketik nama atau nomor WhatsApp untuk validasi data pelanggan toko.
+                  <p className="text-[11px] text-slate-500 pt-0.5">
+                    Ketik nama atau nomor WhatsApp untuk validasi data pelanggan toko, atau klik tombol <strong>+ Pelanggan Baru</strong> di atas untuk input data manual.
                   </p>
                 )}
               </div>
