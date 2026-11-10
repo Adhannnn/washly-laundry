@@ -385,24 +385,12 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                if (onOpenExpenseModal) onOpenExpenseModal();
-                else onNavigateTab('expenses');
-              }}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 rounded-lg border border-rose-200/70 transition-colors cursor-pointer"
-            >
-              <Plus size={14} />
-              <span>Catat Pengeluaran</span>
-            </button>
-            <button
-              onClick={() => onNavigateTab('expenses')}
-              className="text-xs font-bold text-cyan-700 hover:text-cyan-800 flex items-center gap-1 cursor-pointer"
-            >
-              Lihat Riwayat <ChevronRight size={14} />
-            </button>
-          </div>
+          <button
+            onClick={() => onNavigateTab('expenses')}
+            className="text-xs font-bold text-cyan-700 hover:text-cyan-800 flex items-center gap-1 cursor-pointer"
+          >
+            Lihat Riwayat <ChevronRight size={14} />
+          </button>
         </div>
 
         {todayExpenses.length === 0 ? (
