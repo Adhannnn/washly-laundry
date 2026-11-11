@@ -44,8 +44,7 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('today');
   const [customDate, setCustomDate] = useState<string>(() => toLocalDateString());
 
-  // Category & search filter
-  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  // Search filter
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Delete confirmation modal state
@@ -62,6 +61,18 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
     return toLocalDateString(y);
   }, []);
 
+  // Helper untuk menampilkan teks jenis pengeluaran (mendukung teks bebas dan legacy enum)
+  const getExpenseLabel = (expense: DailyExpense): string => {
+    if (expense.categoryName && expense.categoryName.trim()) {
+      return expense.categoryName;
+    }
+    const legacyFound = EXPENSE_CATEGORIES.find((c) => c.id === expense.category);
+    if (legacyFound) {
+      return legacyFound.name;
+    }
+    return expense.category || 'Pengeluaran Kas';
+  };
+
   // Filtered expenses list
   const filteredExpenses = useMemo(() => {
     return expenses.filter((exp) => {
@@ -73,21 +84,19 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
       if (periodFilter === 'thisMonth' && !expDate.startsWith(monthStr)) return false;
       if (periodFilter === 'custom' && expDate !== customDate) return false;
 
-      // Category filter
-      if (categoryFilter !== 'all' && exp.category !== categoryFilter) return false;
-
-      // Search query
+      // Search query (pencarian leluasa pada jenis pengeluaran, catatan, dan nama kasir)
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
+        const matchCategory = (exp.category || '').toLowerCase().includes(q);
+        const matchCategoryName = (exp.categoryName || '').toLowerCase().includes(q);
         const matchNotes = (exp.notes || '').toLowerCase().includes(q);
-        const matchCategory = (exp.categoryName || '').toLowerCase().includes(q);
         const matchUser = (exp.recordedBy || '').toLowerCase().includes(q);
-        if (!matchNotes && !matchCategory && !matchUser) return false;
+        if (!matchCategory && !matchCategoryName && !matchNotes && !matchUser) return false;
       }
 
       return true;
     });
-  }, [expenses, periodFilter, customDate, todayStr, yesterdayStr, monthStr, categoryFilter, searchQuery]);
+  }, [expenses, periodFilter, customDate, todayStr, yesterdayStr, monthStr, searchQuery]);
 
   // Overall KPI Metrics for Expenses
   const metrics = useMemo(() => {
@@ -109,17 +118,16 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
 
     filteredExpenses.forEach((exp) => {
       filteredTotal += exp.amount;
-      const catKey = exp.category;
-      categoryMap.set(catKey, (categoryMap.get(catKey) || 0) + exp.amount);
+      const label = getExpenseLabel(exp);
+      categoryMap.set(label, (categoryMap.get(label) || 0) + exp.amount);
     });
 
     let topCategory = '';
     let topCategoryAmount = 0;
-    categoryMap.forEach((amt, cat) => {
+    categoryMap.forEach((amt, label) => {
       if (amt > topCategoryAmount) {
         topCategoryAmount = amt;
-        const found = EXPENSE_CATEGORIES.find((c) => c.id === cat);
-        topCategory = found ? found.name : cat;
+        topCategory = label;
       }
     });
 
@@ -149,19 +157,6 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
     } finally {
       setIsDeleting(false);
     }
-  };
-
-  const getCategoryBadge = (categoryKey: ExpenseCategory, customName?: string) => {
-    const found = EXPENSE_CATEGORIES.find((c) => c.id === categoryKey);
-    const label = customName || found?.name || categoryKey;
-    const badgeClass = found?.badgeClass || 'bg-slate-100 text-slate-700 border-slate-200';
-
-    return (
-      <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${badgeClass}`}>
-        <Tag size={10} />
-        <span>{label}</span>
-      </span>
-    );
   };
 
   return (
@@ -254,11 +249,11 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
           </div>
         </div>
 
-        {/* Kategori Pengeluaran Terbesar */}
+        {/* Kategori / Jenis Pengeluaran Terbesar */}
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Kategori Terbesar
+              Pengeluaran Terbesar
             </span>
             <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold">
               <Tag size={20} />
@@ -319,49 +314,30 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
           </div>
         )}
 
-        {/* Secondary Filters: Kategori & Search */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-              Filter Berdasarkan Kategori
-            </label>
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="w-full h-10 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-cyan-600 cursor-pointer"
-            >
-              <option value="all">Semua Kategori Pengeluaran</option>
-              {EXPENSE_CATEGORIES.map((cat) => (
-                <option key={cat.id} value={cat.id}>
-                  {cat.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-              Cari Keterangan / Kasir
-            </label>
-            <div className="relative">
-              <input
-                type="text"
-                placeholder="Cari catatan pengeluaran, misal: deterjen..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full h-10 pl-9 pr-8 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-cyan-600"
-              />
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
-                  aria-label="Hapus pencarian"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
+        {/* Search Filter: Bebas Cari Jenis Pengeluaran / Keterangan / Kasir */}
+        <div className="pt-1">
+          <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+            Cari Pengeluaran / Keterangan / Kasir
+          </label>
+          <div className="relative">
+            <input
+              type="text"
+              placeholder="Cari pengeluaran, catatan, atau nama kasir (misal: kopi sachet, tambal ban, bensin, token listrik)..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full h-11 pl-10 pr-9 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-cyan-600 transition-all"
+            />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-3 top-3 text-slate-400 hover:text-slate-600 cursor-pointer"
+                aria-label="Hapus pencarian"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -370,11 +346,10 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
           <p>
             Ditemukan <strong>{filteredExpenses.length}</strong> catatan pengeluaran.
           </p>
-          {(categoryFilter !== 'all' || searchQuery || periodFilter !== 'today') && (
+          {(searchQuery || periodFilter !== 'today') && (
             <button
               onClick={() => {
                 setPeriodFilter('today');
-                setCategoryFilter('all');
                 setSearchQuery('');
               }}
               className="text-xs text-cyan-700 hover:text-cyan-900 font-semibold underline cursor-pointer"
@@ -404,8 +379,8 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
             <thead>
               <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
                 <th className="py-3.5 px-4">Tanggal & Jam</th>
-                <th className="py-3.5 px-4">Kategori</th>
-                <th className="py-3.5 px-4">Keterangan / Catatan</th>
+                <th className="py-3.5 px-4">Jenis Pengeluaran</th>
+                <th className="py-3.5 px-4">Catatan Tambahan</th>
                 <th className="py-3.5 px-4 text-right">Nominal (Rp)</th>
                 <th className="py-3.5 px-4">Dicatat Oleh</th>
                 <th className="py-3.5 px-4 text-center">Aksi</th>
@@ -443,13 +418,15 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
                       </div>
                     </td>
 
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      {getCategoryBadge(expense.category, expense.categoryName)}
+                    <td className="py-3.5 px-4">
+                      <div className="font-bold text-slate-900 text-xs sm:text-sm">
+                        {getExpenseLabel(expense)}
+                      </div>
                     </td>
 
                     <td className="py-3.5 px-4">
-                      <div className="font-medium text-slate-800 max-w-md">
-                        {expense.notes || <span className="text-slate-400 italic">Tanpa catatan</span>}
+                      <div className="font-normal text-slate-600 max-w-md text-xs">
+                        {expense.notes || <span className="text-slate-300 italic">-</span>}
                       </div>
                     </td>
 
@@ -522,7 +499,7 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
             <div className="text-center space-y-1">
               <h3 className="font-bold text-base text-slate-900">Hapus Catatan Pengeluaran?</h3>
               <p className="text-xs text-slate-500">
-                Pengeluaran sebesar <strong>{formatRupiah(expenseToDelete.amount)}</strong> ({expenseToDelete.categoryName || expenseToDelete.category}) akan dihapus dari pembukuan.
+                Pengeluaran sebesar <strong>{formatRupiah(expenseToDelete.amount)}</strong> ({getExpenseLabel(expenseToDelete)}) akan dihapus dari pembukuan.
               </p>
             </div>
 
