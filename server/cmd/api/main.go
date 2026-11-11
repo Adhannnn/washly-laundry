@@ -157,6 +157,7 @@ func main() {
 		protected.Post("/api/customers", customerHandler.CreateCustomer)
 		protected.Get("/api/customers/{id}", customerHandler.GetCustomer)
 		protected.Put("/api/customers/{id}", customerHandler.UpdateCustomer)
+		protected.With(appMiddleware.RequireRole("owner")).Delete("/api/customers/{id}", customerHandler.DeleteCustomer)
 
 		// Daily Expenses (Kas Keluar Operasional Outlet)
 		protected.Get("/api/expenses", expenseHandler.GetExpenses)

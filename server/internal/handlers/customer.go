@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/Adhannnn/washly-laundry/server/internal/database"
 	"github.com/Adhannnn/washly-laundry/server/internal/models"
@@ -21,19 +22,20 @@ func NewCustomerHandler(db *database.DB) *CustomerHandler {
 }
 
 func (h *CustomerHandler) GetCustomers(w http.ResponseWriter, r *http.Request) {
-	searchQuery := r.URL.Query().Get("q")
+	searchQuery := strings.TrimSpace(r.URL.Query().Get("q"))
 	var rows pgx.Rows
 	var err error
 
 	if searchQuery != "" {
 		param := "%" + searchQuery + "%"
+		cleanParam := "%" + strings.ReplaceAll(strings.ReplaceAll(searchQuery, "-", ""), " ", "") + "%"
 		rows, err = h.DB.Pool.Query(r.Context(), `
 			SELECT id, name, phone, address, notes, total_orders, total_spent, created_at, updated_at
 			FROM customers
-			WHERE name ILIKE $1 OR phone ILIKE $1
+			WHERE name ILIKE $1 OR phone ILIKE $1 OR phone ILIKE $2
 			ORDER BY total_orders DESC, name ASC
 			LIMIT 50
-		`, param)
+		`, param, cleanParam)
 	} else {
 		rows, err = h.DB.Pool.Query(r.Context(), `
 			SELECT id, name, phone, address, notes, total_orders, total_spent, created_at, updated_at
@@ -81,13 +83,20 @@ func (h *CustomerHandler) CreateCustomer(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	cleanPhone := strings.ReplaceAll(strings.ReplaceAll(req.Phone, "-", ""), " ", "")
+	cleanPhone = strings.TrimSpace(cleanPhone)
+	if cleanPhone == "" {
+		utils.RespondError(w, http.StatusBadRequest, "Nomor telepon tidak valid.")
+		return
+	}
+
 	id := uuid.New().String()
 	_, err := h.DB.Pool.Exec(r.Context(), `
 		INSERT INTO customers (id, name, phone, address, notes)
 		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (phone) DO UPDATE 
 		SET name = EXCLUDED.name, address = COALESCE(EXCLUDED.address, customers.address), updated_at = NOW()
-	`, id, req.Name, req.Phone, req.Address, req.Notes)
+	`, id, req.Name, cleanPhone, req.Address, req.Notes)
 
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal menyimpan data pelanggan.")
@@ -97,7 +106,7 @@ func (h *CustomerHandler) CreateCustomer(w http.ResponseWriter, r *http.Request)
 	utils.RespondJSON(w, http.StatusCreated, utils.JSONResponse{
 		"id":      id,
 		"name":    req.Name,
-		"phone":   req.Phone,
+		"phone":   cleanPhone,
 		"address": req.Address,
 		"notes":   req.Notes,
 	})
@@ -163,14 +172,18 @@ func (h *CustomerHandler) UpdateCustomer(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	cleanPhone := strings.ReplaceAll(strings.ReplaceAll(req.Phone, "-", ""), " ", "")
+	cleanPhone = strings.TrimSpace(cleanPhone)
+
 	_, err := h.DB.Pool.Exec(r.Context(), `
 		UPDATE customers 
 		SET name = COALESCE(NULLIF($1, ''), name),
-		    address = COALESCE($2, address),
-		    notes = COALESCE($3, notes),
+		    phone = COALESCE(NULLIF($2, ''), phone),
+		    address = COALESCE($3, address),
+		    notes = COALESCE($4, notes),
 		    updated_at = NOW()
-		WHERE id = $4
-	`, req.Name, req.Address, req.Notes, id)
+		WHERE id = $5
+	`, req.Name, cleanPhone, req.Address, req.Notes, id)
 
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui data pelanggan.")
@@ -178,4 +191,15 @@ func (h *CustomerHandler) UpdateCustomer(w http.ResponseWriter, r *http.Request)
 	}
 
 	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{"message": "Data pelanggan berhasil diperbarui."})
+}
+
+func (h *CustomerHandler) DeleteCustomer(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	_, err := h.DB.Pool.Exec(r.Context(), `DELETE FROM customers WHERE id = $1`, id)
+	if err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal menghapus data pelanggan.")
+		return
+	}
+
+	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{"message": "Data pelanggan berhasil dihapus."})
 }
