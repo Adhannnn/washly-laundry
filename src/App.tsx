@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import {
   Navbar,
@@ -13,12 +13,17 @@ import { CustomerListTab } from './components/Customers/CustomerListTab';
 import { InventoryTab } from './components/Inventory/InventoryTab';
 import { FinancialReportsTab } from './components/Reports/FinancialReportsTab';
 import { SettingsTab } from './components/Settings/SettingsTab';
+import { DailyExpensesTab } from './components/Expenses/DailyExpensesTab';
+import { ExpenseModal } from './components/Expenses/ExpenseModal';
 import { LoginPage } from './components/Auth/LoginPage';
 import { OrderTrackingModal } from './components/Tracking/OrderTrackingModal';
 import { OrderTrackingPage } from './components/Tracking/OrderTrackingPage';
+import { NotificationBanner } from './components/common/NotificationBanner';
 
 import { storage } from './services/storage';
 import { api } from './services/api';
+import { notify } from './services/notification';
+import { toLocalDateString } from './utils/formatters';
 import {
   LaundryOrder,
   InventoryItem,
@@ -31,6 +36,11 @@ import {
   PaymentMethod,
   OrderItemRetail,
   UserSession,
+  LaundryService,
+  DailyExpense,
+  SettingsSubTab,
+  ProductCategoryItem,
+  ServiceCategoryItem,
 } from './types';
 
 export function App() {
@@ -42,6 +52,7 @@ export function App() {
     const session = storage.getUserSession();
     return session?.role === 'cashier' ? 'laundry_pos' : 'dashboard';
   });
+  const [settingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>('pricing');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -69,6 +80,12 @@ export function App() {
   const [inventory, setInventory] = useState<InventoryItem[]>(storage.getInventory());
   const [movements, setMovements] = useState<StockMovement[]>(storage.getStockMovements());
   const [summary, setSummary] = useState<DashboardSummary>(storage.getDashboardSummary());
+  const [services, setServices] = useState<LaundryService[]>(() => storage.getServices());
+  const [serviceCategories, setServiceCategories] = useState<ServiceCategoryItem[]>(() => storage.getServiceCategories());
+  const [productCategories, setProductCategories] = useState<ProductCategoryItem[]>(() => storage.getProductCategories());
+  const [expenses, setExpenses] = useState<DailyExpense[]>(() => storage.getExpenses());
+  const [isExpenseModalOpen, setIsExpenseModalOpen] = useState<boolean>(false);
+  const [editingExpense, setEditingExpense] = useState<DailyExpense | null>(null);
 
   // Receipt / Laundry Tag Modal State
   const [receiptOrder, setReceiptOrder] = useState<LaundryOrder | null>(null);
@@ -128,39 +145,229 @@ export function App() {
     }
   }, []);
 
-  // Sync state whenever underlying data updates
-  const refreshAll = async () => {
-    try {
-      const [p, pr, o, inv, mov, sum] = await Promise.all([
-        api.getStoreProfile(),
-        api.getPricingConfig(),
-        api.getOrders(),
-        api.getInventory(),
-        api.getStockMovements(),
-        api.getDashboardSummary(),
-      ]);
-      setStoreProfile(p);
-      setPricingConfig(pr);
-      setOrders(o);
-      setInventory(inv);
-      setMovements(mov);
-      setSummary(sum);
-    } catch {
-      // Fallback to local
-      setStoreProfile(storage.getStoreProfile());
-      setPricingConfig(storage.getPricingConfig());
-      setOrders(storage.getOrders());
-      setInventory(storage.getInventory());
-      setMovements(storage.getStockMovements());
-      setSummary(storage.getDashboardSummary());
-    }
-  };
+  // On-demand caching tracker (TTL: 60 seconds)
+  const CACHE_TTL_MS = 60 * 1000;
+  const lastFetchedRef = useRef<Record<string, number>>({});
+  const isFetchingRef = useRef<Record<string, boolean>>({});
 
-  useEffect(() => {
-    if (currentUser) {
-      refreshAll();
+  const refreshStoreProfile = useCallback(async (force = false) => {
+    if (!force && Date.now() - (lastFetchedRef.current['storeProfile'] || 0) < CACHE_TTL_MS) {
+      return;
     }
-  }, [currentUser]);
+    if (isFetchingRef.current['storeProfile']) return;
+    isFetchingRef.current['storeProfile'] = true;
+    try {
+      const p = await api.getStoreProfile();
+      setStoreProfile(p);
+      lastFetchedRef.current['storeProfile'] = Date.now();
+    } catch {
+      setStoreProfile(storage.getStoreProfile());
+    } finally {
+      isFetchingRef.current['storeProfile'] = false;
+    }
+  }, []);
+
+  const refreshPricingAndServices = useCallback(async (force = false) => {
+    if (!force && Date.now() - (lastFetchedRef.current['pricingAndServices'] || 0) < CACHE_TTL_MS) {
+      return;
+    }
+    if (isFetchingRef.current['pricingAndServices']) return;
+    isFetchingRef.current['pricingAndServices'] = true;
+    try {
+      const [pr, srv, srvCats, prodCats] = await Promise.all([
+        api.getPricingConfig(),
+        api.getServices(),
+        api.getServiceCategories(),
+        api.getProductCategories(),
+      ]);
+      setPricingConfig(pr);
+      if (srv && srv.length > 0) setServices(srv);
+      if (srvCats && srvCats.length > 0) setServiceCategories(srvCats);
+      if (prodCats && prodCats.length > 0) setProductCategories(prodCats);
+      lastFetchedRef.current['pricingAndServices'] = Date.now();
+    } catch {
+      setPricingConfig(storage.getPricingConfig());
+      setServices(storage.getServices());
+      setServiceCategories(storage.getServiceCategories());
+      setProductCategories(storage.getProductCategories());
+    } finally {
+      isFetchingRef.current['pricingAndServices'] = false;
+    }
+  }, []);
+
+  const refreshOrders = useCallback(async (force = false) => {
+    if (!force && Date.now() - (lastFetchedRef.current['orders'] || 0) < CACHE_TTL_MS) {
+      return;
+    }
+    if (isFetchingRef.current['orders']) return;
+    isFetchingRef.current['orders'] = true;
+    try {
+      const o = await api.getOrders();
+      setOrders(o);
+      lastFetchedRef.current['orders'] = Date.now();
+    } catch {
+      setOrders(storage.getOrders());
+    } finally {
+      isFetchingRef.current['orders'] = false;
+    }
+  }, []);
+
+  const refreshInventory = useCallback(async (force = false) => {
+    if (!force && Date.now() - (lastFetchedRef.current['inventory'] || 0) < CACHE_TTL_MS) {
+      return;
+    }
+    if (isFetchingRef.current['inventory']) return;
+    isFetchingRef.current['inventory'] = true;
+    try {
+      const [inv, cats] = await Promise.all([
+        api.getInventory(),
+        api.getProductCategories(),
+      ]);
+      setInventory(inv);
+      if (cats && cats.length > 0) setProductCategories(cats);
+      lastFetchedRef.current['inventory'] = Date.now();
+    } catch {
+      setInventory(storage.getInventory());
+      setProductCategories(storage.getProductCategories());
+    } finally {
+      isFetchingRef.current['inventory'] = false;
+    }
+  }, []);
+
+  const refreshMovements = useCallback(async (force = false) => {
+    if (!force && Date.now() - (lastFetchedRef.current['movements'] || 0) < CACHE_TTL_MS) {
+      return;
+    }
+    if (isFetchingRef.current['movements']) return;
+    isFetchingRef.current['movements'] = true;
+    try {
+      const mov = await api.getStockMovements();
+      setMovements(mov);
+      lastFetchedRef.current['movements'] = Date.now();
+    } catch {
+      setMovements(storage.getStockMovements());
+    } finally {
+      isFetchingRef.current['movements'] = false;
+    }
+  }, []);
+
+  const refreshSummary = useCallback(async (force = false) => {
+    if (!force && Date.now() - (lastFetchedRef.current['summary'] || 0) < CACHE_TTL_MS) {
+      return;
+    }
+    if (isFetchingRef.current['summary']) return;
+    isFetchingRef.current['summary'] = true;
+    try {
+      const sum = await api.getDashboardSummary();
+      setSummary(sum);
+      lastFetchedRef.current['summary'] = Date.now();
+    } catch {
+      setSummary(storage.getDashboardSummary());
+    } finally {
+      isFetchingRef.current['summary'] = false;
+    }
+  }, []);
+
+  const refreshExpenses = useCallback(async (force = false) => {
+    if (!force && Date.now() - (lastFetchedRef.current['expenses'] || 0) < CACHE_TTL_MS) {
+      return;
+    }
+    if (isFetchingRef.current['expenses']) return;
+    isFetchingRef.current['expenses'] = true;
+    try {
+      const exp = await api.getExpenses();
+      if (exp) setExpenses(exp);
+      lastFetchedRef.current['expenses'] = Date.now();
+    } catch {
+      setExpenses(storage.getExpenses());
+    } finally {
+      isFetchingRef.current['expenses'] = false;
+    }
+  }, []);
+
+  // Full refresh helper (used for demo reset / full backup import)
+  const refreshAll = useCallback(async (force = true) => {
+    await Promise.all([
+      refreshStoreProfile(force),
+      refreshPricingAndServices(force),
+      refreshOrders(force),
+      refreshInventory(force),
+      refreshMovements(force),
+      refreshSummary(force),
+      refreshExpenses(force),
+    ]);
+  }, [
+    refreshStoreProfile,
+    refreshPricingAndServices,
+    refreshOrders,
+    refreshInventory,
+    refreshMovements,
+    refreshSummary,
+    refreshExpenses,
+  ]);
+
+  // Lazy fetch on-demand based on active tab and user role
+  useEffect(() => {
+    if (!currentUser) return;
+
+    // 1. Always ensure storeProfile is up-to-date
+    refreshStoreProfile();
+
+    // 2. Fetch specific tab dependencies on-demand
+    switch (activeTab) {
+      case 'dashboard':
+        refreshSummary();
+        refreshOrders();
+        refreshExpenses();
+        break;
+
+      case 'laundry_pos':
+        refreshPricingAndServices();
+        refreshInventory();
+        break;
+
+      case 'retail_pos':
+        refreshInventory();
+        break;
+
+      case 'orders':
+      case 'customers':
+        refreshOrders();
+        break;
+
+      case 'inventory':
+        refreshInventory();
+        refreshMovements();
+        break;
+
+      case 'expenses':
+        refreshExpenses();
+        break;
+
+      case 'reports':
+        refreshExpenses();
+        refreshOrders();
+        refreshInventory();
+        break;
+
+      case 'settings':
+        refreshPricingAndServices();
+        break;
+
+      default:
+        break;
+    }
+  }, [
+    currentUser,
+    activeTab,
+    refreshStoreProfile,
+    refreshSummary,
+    refreshOrders,
+    refreshExpenses,
+    refreshPricingAndServices,
+    refreshInventory,
+    refreshMovements,
+  ]);
 
   // Handle successful login
   const handleLoginSuccess = (session: UserSession) => {
@@ -200,20 +407,39 @@ export function App() {
   const handleCreateLaundryOrder = async (
     orderData: Omit<LaundryOrder, 'id' | 'invoiceNo' | 'createdAt'>
   ) => {
-    const created = await api.createOrder(orderData);
-    await refreshAll();
-    setReceiptOrder(created);
-
-    // Festive confetti animation for successful order
     try {
-      confetti({
-        particleCount: 70,
-        spread: 60,
-        origin: { y: 0.6 },
-        colors: ['#06b6d4', '#3b82f6', '#10b981', '#f59e0b'],
-      });
-    } catch (e) {
-      // Ignore if canvas is unavailable
+      const created = await api.createOrder(orderData);
+      await Promise.all([
+        refreshOrders(true),
+        refreshSummary(true),
+        ...(orderData.retailItems && orderData.retailItems.length > 0 ? [refreshInventory(true)] : []),
+      ]);
+      setReceiptOrder(created);
+      notify(
+        'success',
+        'Pesanan Laundry Berhasil Dibuat',
+        `Nota #${created.invoiceNo} tersimpan ke database.`
+      );
+
+      // Festive confetti animation for successful order
+      try {
+        confetti({
+          particleCount: 70,
+          spread: 60,
+          origin: { y: 0.6 },
+          colors: ['#06b6d4', '#3b82f6', '#10b981', '#f59e0b'],
+        });
+      } catch (e) {
+        // Ignore if canvas is unavailable
+      }
+    } catch (err: any) {
+      console.error('[Create Order Error]:', err);
+      notify(
+        'error',
+        'Gagal Membuat Pesanan Laundry',
+        err.message || 'Terjadi kesalahan saat menyimpan pesanan ke server database.'
+      );
+      throw err;
     }
   };
 
@@ -227,54 +453,100 @@ export function App() {
   ) => {
     const change = Math.max(0, amountPaid - totalAmount);
 
-    // Create retail order entry
-    const order = await api.createOrder({
-      customerName: customerName || 'Pelanggan Retail',
-      customerPhone: storeProfile.phone,
-      serviceType: 'custom',
-      serviceName: 'Penjualan Retail / Minuman',
-      weightKg: 0,
-      unitPrice: 0,
-      baseAmount: 0,
-      isExpress: false,
-      expressFee: 0,
-      dropOffType: 'customer_drop',
-      dropOffFee: 0,
-      soapOption: 'bring_own',
-      soapFee: 0,
-      perfumeOption: 'none',
-      perfumeFee: 0,
-      ironOption: false,
-      retailItems: items,
-      retailTotal: totalAmount,
-      subtotal: totalAmount,
-      discount: 0,
-      totalAmount,
-      paymentMethod,
-      paymentStatus: 'paid',
-      amountPaid,
-      change,
-      status: 'completed',
-      estimatedCompletionAt: new Date().toISOString(),
-      completedAt: new Date().toISOString(),
-    });
-
-    await refreshAll();
-    setReceiptOrder(order);
-
     try {
-      confetti({
-        particleCount: 50,
-        spread: 50,
-        origin: { y: 0.6 },
+      // Create retail order entry
+      const order = await api.createOrder({
+        customerName: customerName || 'Pelanggan Retail',
+        customerPhone: storeProfile.phone,
+        serviceType: 'custom',
+        serviceName: 'Penjualan Retail / Minuman',
+        weightKg: 0,
+        unitPrice: 0,
+        baseAmount: 0,
+        isExpress: false,
+        expressFee: 0,
+        dropOffType: 'customer_drop',
+        dropOffFee: 0,
+        soapOption: 'bring_own',
+        soapFee: 0,
+        perfumeOption: 'none',
+        perfumeFee: 0,
+        ironOption: false,
+        retailItems: items,
+        retailTotal: totalAmount,
+        subtotal: totalAmount,
+        discount: 0,
+        totalAmount,
+        paymentMethod,
+        paymentStatus: 'paid',
+        amountPaid,
+        change,
+        status: 'completed',
+        estimatedCompletionAt: new Date().toISOString(),
+        completedAt: new Date().toISOString(),
       });
-    } catch {}
+
+      await Promise.all([
+        refreshInventory(true),
+        refreshSummary(true),
+        refreshMovements(true),
+      ]);
+      setReceiptOrder(order);
+      notify(
+        'success',
+        'Transaksi Retail Berhasil',
+        `Nota #${order.invoiceNo} berhasil tersimpan ke database.`
+      );
+
+      try {
+        confetti({
+          particleCount: 50,
+          spread: 50,
+          origin: { y: 0.6 },
+        });
+      } catch {}
+    } catch (err: any) {
+      console.error('[Retail Sale Error]:', err);
+      notify(
+        'error',
+        'Gagal Menyimpan Transaksi Retail',
+        err.message || 'Terjadi kesalahan saat menyimpan transaksi retail.'
+      );
+      throw err;
+    }
   };
 
   // 3. Update Order Status
   const handleUpdateOrderStatus = async (orderId: string, newStatus: OrderStatus) => {
-    await api.updateOrderStatus(orderId, newStatus);
-    await refreshAll();
+    try {
+      await api.updateOrderStatus(orderId, newStatus);
+      await Promise.all([
+        refreshOrders(true),
+        refreshSummary(true),
+      ]);
+      const statusLabels: Record<OrderStatus, string> = {
+        received: 'Antrean Masuk',
+        washing: 'Sedang Dicuci',
+        drying: 'Sedang Dikeringkan',
+        ironing: 'Sedang Disetrika',
+        ready: 'Siap Diambil',
+        completed: 'Selesai',
+        canceled: 'Dibatalkan',
+      };
+      notify(
+        'success',
+        'Status Pesanan Diperbarui',
+        `Status cucian kini: ${statusLabels[newStatus] || newStatus}.`
+      );
+    } catch (err: any) {
+      console.error('[Update Order Status Error]:', err);
+      notify(
+        'error',
+        'Gagal Memperbarui Status Pesanan',
+        err.message || 'Gagal menyimpan perubahan status ke database.'
+      );
+      throw err;
+    }
   };
 
   // 4. Update Payment Settle
@@ -284,20 +556,62 @@ export function App() {
     amount: number,
     method: PaymentMethod
   ) => {
-    await api.updateOrderPayment(orderId, status, amount, method);
-    await refreshAll();
+    try {
+      await api.updateOrderPayment(orderId, status, amount, method);
+      await Promise.all([
+        refreshOrders(true),
+        refreshSummary(true),
+      ]);
+      notify('success', 'Pelunasan Pembayaran Berhasil', 'Data pembayaran nota berhasil diperbarui.');
+    } catch (err: any) {
+      console.error('[Update Order Payment Error]:', err);
+      notify(
+        'error',
+        'Gagal Memperbarui Pembayaran',
+        err.message || 'Gagal menyimpan pembayaran ke database.'
+      );
+      throw err;
+    }
   };
 
   // 5. Delete Order
   const handleDeleteOrder = async (orderId: string) => {
-    await api.deleteOrder(orderId);
-    await refreshAll();
+    try {
+      await api.deleteOrder(orderId);
+      await Promise.all([
+        refreshOrders(true),
+        refreshSummary(true),
+      ]);
+      notify('success', 'Pesanan Dihapus', 'Data pesanan telah dihapus dari database.');
+    } catch (err: any) {
+      console.error('[Delete Order Error]:', err);
+      notify(
+        'error',
+        'Gagal Menghapus Pesanan',
+        err.message || 'Gagal menghapus data dari database.'
+      );
+      throw err;
+    }
   };
 
   // 6. Inventory actions
   const handleAddInventoryItem = async (item: Omit<InventoryItem, 'id' | 'updatedAt'>) => {
-    await api.addInventoryItem(item);
-    await refreshAll();
+    try {
+      await api.addInventoryItem(item);
+      await Promise.all([
+        refreshInventory(true),
+        refreshMovements(true),
+      ]);
+      notify('success', 'Barang Baru Ditambahkan', `${item.name} berhasil tersimpan ke inventaris.`);
+    } catch (err: any) {
+      console.error('[Add Inventory Item Error]:', err);
+      notify(
+        'error',
+        'Gagal Menambahkan Barang',
+        err.message || 'Gagal menyimpan barang ke database.'
+      );
+      throw err;
+    }
   };
 
   const handleAdjustStock = async (
@@ -306,29 +620,91 @@ export function App() {
     type: 'in' | 'out_sale' | 'out_wash' | 'adjustment',
     notes: string
   ) => {
-    await api.adjustStock(itemId, delta, type, notes);
-    await refreshAll();
+    try {
+      await api.adjustStock(itemId, delta, type, notes);
+      await Promise.all([
+        refreshInventory(true),
+        refreshMovements(true),
+      ]);
+      notify('success', 'Stok Disesuaikan', 'Perubahan kuantitas stok telah dicatat.');
+    } catch (err: any) {
+      console.error('[Adjust Stock Error]:', err);
+      notify(
+        'error',
+        'Gagal Menyesuaikan Stok',
+        err.message || 'Gagal memperbarui stok di database.'
+      );
+      throw err;
+    }
   };
 
   const handleDeleteInventoryItem = async (itemId: string) => {
-    await api.deleteInventoryItem(itemId);
-    await refreshAll();
+    try {
+      await api.deleteInventoryItem(itemId);
+      await Promise.all([
+        refreshInventory(true),
+        refreshMovements(true),
+      ]);
+      notify('success', 'Barang Dihapus', 'Item produk telah dihapus dari database.');
+    } catch (err: any) {
+      console.error('[Delete Inventory Item Error]:', err);
+      notify(
+        'error',
+        'Gagal Menghapus Barang',
+        err.message || 'Gagal menghapus item dari database.'
+      );
+      throw err;
+    }
   };
 
   const handleUpdateInventoryItem = async (itemId: string, updates: Partial<InventoryItem>) => {
-    await api.updateInventoryItem(itemId, updates);
-    await refreshAll();
+    try {
+      await api.updateInventoryItem(itemId, updates);
+      await refreshInventory(true);
+      notify('success', 'Data Barang Diperbarui', 'Perubahan produk berhasil disimpan.');
+    } catch (err: any) {
+      console.error('[Update Inventory Item Error]:', err);
+      notify(
+        'error',
+        'Gagal Memperbarui Barang',
+        err.message || 'Gagal menyimpan perubahan ke database.'
+      );
+      throw err;
+    }
   };
 
   // 7. Settings actions
   const handleSavePricing = async (config: PricingConfig) => {
-    await api.savePricingConfig(config);
-    await refreshAll();
+    try {
+      await api.savePricingConfig(config);
+      await refreshPricingAndServices(true);
+      notify('success', 'Tarif Layanan Disimpan', 'Konfigurasi harga laundry berhasil diperbarui.');
+    } catch (err: any) {
+      console.error('[Save Pricing Error]:', err);
+      notify(
+        'error',
+        'Gagal Menyimpan Tarif',
+        err.message || 'Gagal menyimpan harga ke database.'
+      );
+      throw err;
+    }
   };
 
   const handleSaveStoreProfile = async (profile: StoreProfile) => {
-    await api.saveStoreProfile(profile);
-    await refreshAll();
+    try {
+      await api.saveStoreProfile(profile);
+      setStoreProfile(profile);
+      await refreshStoreProfile(true);
+      notify('success', 'Profil Outlet Disimpan', 'Informasi outlet laundry berhasil diperbarui.');
+    } catch (err: any) {
+      console.error('[Save Store Profile Error]:', err);
+      notify(
+        'error',
+        'Gagal Menyimpan Profil',
+        err.message || 'Gagal menyimpan profil ke database.'
+      );
+      throw err;
+    }
   };
 
   const handleExportBackup = () => {
@@ -337,42 +713,230 @@ export function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `backup_washly_laundry_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `backup_washly_laundry_${toLocalDateString()}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
   const handleImportBackup = (jsonString: string): boolean => {
     const ok = storage.importDataFromJson(jsonString);
-    if (ok) refreshAll();
+    if (ok) refreshAll(true);
     return ok;
   };
 
   const handleResetDemoData = () => {
     storage.resetToDemoData();
-    refreshAll();
+    refreshAll(true);
+  };
+
+  // 8. Service catalog actions
+  const handleSaveService = async (service: LaundryService) => {
+    try {
+      if (service.id && services.some((s) => s.id === service.id)) {
+        await api.updateService(service.id, service);
+        notify('success', 'Layanan Diperbarui', `${service.name} berhasil diperbarui.`);
+      } else {
+        const created = await api.createService(service);
+        notify('success', 'Layanan Baru Dibuat', `${created.name} berhasil ditambahkan.`);
+      }
+      await refreshPricingAndServices(true);
+    } catch (err: any) {
+      console.error('[Save Service Error]:', err);
+      notify(
+        'error',
+        'Gagal Menyimpan Layanan',
+        err.message || 'Gagal menyimpan layanan ke server database.'
+      );
+      throw err;
+    }
+  };
+
+  const handleDeleteService = async (id: string) => {
+    try {
+      await api.deleteService(id);
+      await refreshPricingAndServices(true);
+      notify('success', 'Layanan Dihapus', 'Layanan laundry telah dihapus dari database.');
+    } catch (err: any) {
+      console.error('[Delete Service Error]:', err);
+      notify(
+        'error',
+        'Gagal Menghapus Layanan',
+        err.message || 'Gagal menghapus layanan dari database.'
+      );
+      throw err;
+    }
+  };
+
+  // Service Category Actions (Configurable)
+  const handleSaveServiceCategory = async (category: ServiceCategoryItem) => {
+    try {
+      if (category.id && serviceCategories.some((c) => c.id === category.id)) {
+        await api.updateServiceCategory(category.id, category);
+        notify('success', 'Kategori Layanan Diperbarui', `Kategori ${category.name} berhasil diperbarui.`);
+      } else {
+        const created = await api.createServiceCategory(category);
+        notify('success', 'Kategori Layanan Dibuat', `Kategori ${created.name} berhasil ditambahkan.`);
+      }
+      await refreshPricingAndServices(true);
+    } catch (err: any) {
+      console.error('[Save Service Category Error]:', err);
+      notify('error', 'Gagal Menyimpan Kategori', err.message || 'Gagal menyimpan kategori layanan.');
+      throw err;
+    }
+  };
+
+  const handleDeleteServiceCategory = async (id: string) => {
+    try {
+      await api.deleteServiceCategory(id);
+      notify('success', 'Kategori Layanan Dihapus', 'Kategori layanan telah berhasil dihapus.');
+      await refreshPricingAndServices(true);
+    } catch (err: any) {
+      console.error('[Delete Service Category Error]:', err);
+      notify('error', 'Gagal Menghapus Kategori', err.message || 'Gagal menghapus kategori layanan.');
+      throw err;
+    }
+  };
+
+  // Product Category Actions (Configurable Retail & Inventory)
+  const handleSaveProductCategory = async (category: ProductCategoryItem) => {
+    try {
+      if (category.id && productCategories.some((c) => c.id === category.id)) {
+        await api.updateProductCategory(category.id, category);
+        notify('success', 'Kategori Produk Diperbarui', `Kategori ${category.name} berhasil diperbarui.`);
+      } else {
+        const created = await api.createProductCategory(category);
+        notify('success', 'Kategori Produk Dibuat', `Kategori ${created.name} berhasil ditambahkan.`);
+      }
+      await Promise.all([
+        refreshInventory(true),
+        refreshPricingAndServices(true),
+      ]);
+    } catch (err: any) {
+      console.error('[Save Product Category Error]:', err);
+      notify('error', 'Gagal Menyimpan Kategori Produk', err.message || 'Gagal menyimpan kategori produk.');
+      throw err;
+    }
+  };
+
+  const handleDeleteProductCategory = async (id: string) => {
+    try {
+      await api.deleteProductCategory(id);
+      notify('success', 'Kategori Produk Dihapus', 'Kategori produk telah berhasil dihapus.');
+      await Promise.all([
+        refreshInventory(true),
+        refreshPricingAndServices(true),
+      ]);
+    } catch (err: any) {
+      console.error('[Delete Product Category Error]:', err);
+      notify('error', 'Gagal Menghapus Kategori Produk', err.message || 'Gagal menghapus kategori produk.');
+      throw err;
+    }
+  };
+
+  // 9. Daily Expense actions
+  const handleSaveExpense = async (
+    expenseData: Omit<DailyExpense, 'id' | 'createdAt'>,
+    editId?: string
+  ) => {
+    try {
+      if (editId) {
+        await api.updateExpense(editId, expenseData);
+        notify('success', 'Pengeluaran Diperbarui', 'Data pengeluaran operasional berhasil diperbarui.');
+      } else {
+        await api.addExpense(expenseData);
+        notify('success', 'Pengeluaran Dicatat', 'Pengeluaran operasional baru berhasil disimpan ke database.');
+      }
+      await Promise.all([
+        refreshExpenses(true),
+        refreshSummary(true),
+      ]);
+      setIsExpenseModalOpen(false);
+      setEditingExpense(null);
+    } catch (err: any) {
+      console.error('[Save Expense Error]:', err);
+      notify(
+        'error',
+        'Gagal Menyimpan Pengeluaran',
+        err.message || 'Gagal menyimpan pengeluaran ke database.'
+      );
+      throw err;
+    }
+  };
+
+  const handleDeleteExpense = async (id: string) => {
+    try {
+      await api.deleteExpense(id);
+      await Promise.all([
+        refreshExpenses(true),
+        refreshSummary(true),
+      ]);
+      notify('success', 'Pengeluaran Dihapus', 'Catatan pengeluaran berhasil dihapus dari database.');
+    } catch (err: any) {
+      console.error('[Delete Expense Error]:', err);
+      notify(
+        'error',
+        'Gagal Menghapus Pengeluaran',
+        err.message || 'Gagal menghapus catatan pengeluaran dari database.'
+      );
+      throw err;
+    }
+  };
+
+  const handleOpenAddExpense = () => {
+    setEditingExpense(null);
+    setIsExpenseModalOpen(true);
+  };
+
+  const handleOpenEditExpense = (exp: DailyExpense) => {
+    setEditingExpense(exp);
+    setIsExpenseModalOpen(true);
+  };
+
+  const handleToggleServiceActive = async (id: string, active: boolean) => {
+    try {
+      await api.updateService(id, { is_active: active });
+      await refreshPricingAndServices(true);
+      notify(
+        'success',
+        'Status Layanan Diubah',
+        `Layanan laundry kini ${active ? 'aktif' : 'dinonaktifkan'}.`
+      );
+    } catch (err: any) {
+      console.error('[Toggle Service Error]:', err);
+      notify(
+        'error',
+        'Gagal Mengubah Status Layanan',
+        err.message || 'Gagal memperbarui status ke database.'
+      );
+      throw err;
+    }
   };
 
   // Dedicated Public Tracking Page View (No login required - strictly public)
   if (isTrackingView) {
     return (
-      <OrderTrackingPage
-        initialInvoiceNo={trackingInvoice}
-      />
+      <>
+        <NotificationBanner />
+        <OrderTrackingPage initialInvoiceNo={trackingInvoice} />
+      </>
     );
   }
 
   if (!currentUser) {
     return (
-      <LoginPage
-        onLoginSuccess={handleLoginSuccess}
-        onOpenTracking={() => setIsTrackingView(true)}
-      />
+      <>
+        <NotificationBanner />
+        <LoginPage
+          onLoginSuccess={handleLoginSuccess}
+          onOpenTracking={() => setIsTrackingView(true)}
+        />
+      </>
     );
   }
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col antialiased">
+      <NotificationBanner />
       {/* Top Navbar */}
       <Navbar
         storeProfile={storeProfile}
@@ -380,7 +944,9 @@ export function App() {
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         onOpenQuickPOS={() => setActiveTab('laundry_pos')}
+        onOpenExpenseModal={handleOpenAddExpense}
         onOpenTracking={() => setIsTrackingView(true)}
+
         isMobileMenuOpen={isMobileMenuOpen}
         setIsMobileMenuOpen={setIsMobileMenuOpen}
         isSidebarCollapsed={isSidebarCollapsed}
@@ -395,6 +961,8 @@ export function App() {
         <Sidebar
           activeTab={activeTab}
           setActiveTab={setActiveTab}
+          settingsSubTab={settingsSubTab}
+          setSettingsSubTab={setSettingsSubTab}
           summary={summary}
           isMobileMenuOpen={isMobileMenuOpen}
           setIsMobileMenuOpen={setIsMobileMenuOpen}
@@ -428,16 +996,25 @@ export function App() {
                 storeProfile={storeProfile}
                 onNavigateTab={setActiveTab}
                 onUpdateOrderStatus={handleUpdateOrderStatus}
+
+                onOpenExpenseModal={handleOpenAddExpense}
+                expenses={expenses}
                 onSelectOrder={handleOpenReceipt}
+
+
               />
             )}
 
             {activeTab === 'laundry_pos' && (
               <LaundryPOSTab
                 onSwitchTab={setActiveTab}
+                services={services}
+                serviceCategories={serviceCategories}
+                productCategories={productCategories}
                 pricingConfig={pricingConfig}
                 storeProfile={storeProfile}
                 inventory={inventory}
+
                 recentCustomers={recentCustomers}
                 initialCustomer={prefilledCustomer}
                 onSubmitOrder={async (order) => {
@@ -451,6 +1028,11 @@ export function App() {
               <RetailPOSTab
                 onSwitchTab={setActiveTab}
                 inventory={inventory}
+                productCategories={productCategories}
+                onNavigateToSettings={(subTab) => {
+                  setActiveTab('settings');
+                  setSettingsSubTab(subTab || 'pricing');
+                }}
                 onCompleteRetailSale={handleCompleteRetailSale}
                 onAddItem={handleAddInventoryItem}
               />
@@ -464,6 +1046,8 @@ export function App() {
                 onUpdatePayment={handleUpdateOrderPayment}
                 onDeleteOrder={handleDeleteOrder}
                 onSelectOrder={handleOpenReceipt}
+
+
               />
             )}
 
@@ -472,6 +1056,8 @@ export function App() {
                 orders={orders}
                 storeProfile={storeProfile}
                 onSelectOrder={handleOpenReceipt}
+
+
                 onNewOrderForCustomer={(cust) => {
                   setPrefilledCustomer(cust);
                   setActiveTab('laundry_pos');
@@ -482,6 +1068,11 @@ export function App() {
             {activeTab === 'inventory' && currentUser.role !== 'cashier' && (
               <InventoryTab
                 inventory={inventory}
+                productCategories={productCategories}
+                onNavigateToSettings={(subTab) => {
+                  setActiveTab('settings');
+                  setSettingsSubTab(subTab || 'pricing');
+                }}
                 movements={movements}
                 onAddItem={handleAddInventoryItem}
                 onUpdateItem={handleUpdateInventoryItem}
@@ -490,17 +1081,45 @@ export function App() {
               />
             )}
 
+            {/* Catat Pengeluaran Harian (Expense Tracking) - Kasir & Owner */}
+            {activeTab === 'expenses' && (
+              <DailyExpensesTab
+                expenses={expenses}
+                storeProfile={storeProfile}
+                currentUser={currentUser}
+                onOpenAddModal={handleOpenAddExpense}
+                onOpenEditModal={handleOpenEditExpense}
+                onDeleteExpense={handleDeleteExpense}
+              />
+            )}
+
             {activeTab === 'reports' && currentUser.role !== 'cashier' && (
               <FinancialReportsTab
+                expenses={expenses}
                 orders={orders}
                 inventory={inventory}
+
                 storeProfile={storeProfile}
                 onSelectOrder={handleOpenReceipt}
+
+
               />
             )}
 
             {activeTab === 'settings' && currentUser.role !== 'cashier' && (
               <SettingsTab
+                activeSubTab={settingsSubTab}
+                onSubTabChange={setSettingsSubTab}
+                services={services}
+                serviceCategories={serviceCategories}
+                onSaveServiceCategory={handleSaveServiceCategory}
+                onDeleteServiceCategory={handleDeleteServiceCategory}
+                productCategories={productCategories}
+                onSaveProductCategory={handleSaveProductCategory}
+                onDeleteProductCategory={handleDeleteProductCategory}
+                onSaveService={handleSaveService}
+                onDeleteService={handleDeleteService}
+                onToggleServiceActive={handleToggleServiceActive}
                 pricingConfig={pricingConfig}
                 storeProfile={storeProfile}
                 onSavePricing={handleSavePricing}
@@ -522,6 +1141,18 @@ export function App() {
         storeProfile={storeProfile}
         initialMode={receiptMode}
         onClose={() => setReceiptOrder(null)}
+      />
+
+      {/* Daily Expense Modal (Catat & Edit Pengeluaran Kas) */}
+      <ExpenseModal
+        isOpen={isExpenseModalOpen}
+        onClose={() => {
+          setIsExpenseModalOpen(false);
+          setEditingExpense(null);
+        }}
+        onSave={handleSaveExpense}
+        initialData={editingExpense}
+        currentUser={currentUser}
       />
 
       {/* Customer Order Tracking Modal (Real-time timeline progress) */}

@@ -23,6 +23,8 @@ import {
   Search,
   X,
   Building,
+  Wallet,
+  TrendingDown,
 } from 'lucide-react';
 import {
   LaundryOrder,
@@ -31,11 +33,13 @@ import {
   OrderStatus,
   PaymentMethod,
   PaymentStatus,
+  DailyExpense,
 } from '../../types';
 import {
   formatRupiah,
   formatDate,
   formatDateTime,
+  toLocalDateString,
 } from '../../utils/formatters';
 
 interface FinancialReportsTabProps {
@@ -43,6 +47,7 @@ interface FinancialReportsTabProps {
   inventory: InventoryItem[];
   storeProfile: StoreProfile;
   onSelectOrder: (order: LaundryOrder) => void;
+  expenses?: DailyExpense[];
 }
 
 type PeriodPreset = 'today' | 'yesterday' | 'last7days' | 'thisMonth' | 'lastMonth' | 'custom';
@@ -52,16 +57,17 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
   inventory,
   storeProfile,
   onSelectOrder,
+  expenses = [],
 }) => {
   // Period filter states
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset>('thisMonth');
   const [customStartDate, setCustomStartDate] = useState<string>(() => {
     const now = new Date();
     const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
-    return firstDay.toISOString().slice(0, 10);
+    return toLocalDateString(firstDay);
   });
   const [customEndDate, setCustomEndDate] = useState<string>(() => {
-    return new Date().toISOString().slice(0, 10);
+    return toLocalDateString();
   });
 
   // Additional filter states
@@ -175,6 +181,14 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
     searchQuery,
   ]);
 
+  // Filter Expenses in Period
+  const filteredExpenses = useMemo(() => {
+    return expenses.filter((exp) => {
+      const expDate = new Date(exp.date ? `${exp.date}T00:00:00` : exp.createdAt);
+      return expDate >= dateStart && expDate <= dateEnd;
+    });
+  }, [expenses, dateStart, dateEnd]);
+
   // Calculate High-level Financial Metrics
   const metrics = useMemo(() => {
     let totalGrossRevenue = 0;      // Total nilai tagihan
@@ -249,6 +263,14 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
       }
     });
 
+    let totalPeriodExpenses = 0;
+    filteredExpenses.forEach((e) => {
+      totalPeriodExpenses += e.amount;
+    });
+
+    const netProfit = totalGrossRevenue - totalPeriodExpenses;
+    const netCashIn = totalRealCashIn - totalPeriodExpenses;
+
     // Estimate Gross Profit
     const estimatedGrossProfit = Math.max(0, totalGrossRevenue - estimatedHppTotal);
 
@@ -272,8 +294,11 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
       estimatedHppTotal,
       estimatedGrossProfit,
       serviceBreakdown,
+      totalPeriodExpenses,
+      netProfit,
+      netCashIn,
     };
-  }, [filteredOrders, inventory]);
+  }, [filteredOrders, inventory, filteredExpenses]);
 
   // Export to Excel / CSV with UTF-8 BOM
   const handleExportCSV = () => {
@@ -376,7 +401,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
     const link = document.createElement('a');
     link.href = url;
     const cleanPeriod = periodLabel.replace(/[/\\?%*:|"<>]/g, '-').slice(0, 30);
-    link.download = `Rekap_Keuangan_Washly_${cleanPeriod}_${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `Rekap_Keuangan_Washly_${cleanPeriod}_${toLocalDateString()}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -712,7 +737,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
       </div>
 
       {/* KPI Cards: Executive Financial Summary */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {/* Total Omzet Kotor */}
         <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs relative overflow-hidden">
           <div className="flex items-center justify-between">
@@ -728,6 +753,46 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
             <span>Laundry: {formatRupiah(metrics.totalLaundryRevenue)}</span>
             <span>Retail: {formatRupiah(metrics.totalRetailRevenue)}</span>
           </div>
+        </div>
+
+        {/* Total Pengeluaran Operasional */}
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs relative overflow-hidden">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-rose-600 uppercase tracking-wider">Pengeluaran Kas</span>
+            <div className="p-2 bg-rose-50 rounded-xl text-rose-600">
+              <Wallet className="w-4 h-4" />
+            </div>
+          </div>
+          <p className="text-2xl font-black text-rose-600 mt-2 tracking-tight tabular-nums">
+            {formatRupiah(metrics.totalPeriodExpenses)}
+          </p>
+          <p className="mt-2 text-xs text-slate-500">
+            Dari <strong>{filteredExpenses.length}</strong> catatan pengeluaran operasional
+          </p>
+        </div>
+
+        {/* Pendapatan Bersih (Net Profit) */}
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs relative overflow-hidden">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Pendapatan Bersih</span>
+            <div
+              className={`p-2 rounded-xl ${
+                metrics.netProfit >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+              }`}
+            >
+              <TrendingUp className="w-4 h-4" />
+            </div>
+          </div>
+          <p
+            className={`text-2xl font-black mt-2 tracking-tight tabular-nums ${
+              metrics.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+            }`}
+          >
+            {formatRupiah(metrics.netProfit)}
+          </p>
+          <p className="mt-2 text-xs text-slate-500">
+            Omzet dikurangi pengeluaran operasional
+          </p>
         </div>
 
         {/* Total Uang Masuk (Cash In / Lunas) */}
@@ -1126,6 +1191,14 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
                   <span>{formatRupiah(metrics.totalRealCashIn)}</span>
                 </div>
                 <div className="flex justify-between text-amber-700">
+                  <span>PENGELUARAN KAS:</span>
+                  <span>-{formatRupiah(metrics.totalPeriodExpenses)}</span>
+                </div>
+                <div className="flex justify-between font-bold text-slate-900 border-t border-dashed border-slate-200 pt-0.5">
+                  <span>PENDAPATAN BERSIH:</span>
+                  <span>{formatRupiah(metrics.netProfit)}</span>
+                </div>
+                <div className="flex justify-between text-amber-700">
                   <span>PIUTANG TERTUNDA:</span>
                   <span>{formatRupiah(metrics.totalUnpaidReceivables)}</span>
                 </div>
@@ -1145,6 +1218,15 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
                 <div className="flex justify-between text-slate-600">
                   <span>3. Transfer Bank:</span>
                   <span>{formatRupiah(metrics.transferAmount)}</span>
+                </div>
+                <div className="flex justify-between text-rose-600 font-semibold border-t border-slate-200 pt-1">
+                  <span>4. Pengeluaran Kas Tunai:</span>
+                  <span>-{formatRupiah(metrics.totalPeriodExpenses)}</span>
+                </div>
+                <div className="flex justify-between font-bold text-emerald-800">
+                  <span>Sisa Kas Fisik Laci:</span>
+                  <span>{formatRupiah(Math.max(0, metrics.cashAmount - metrics.totalPeriodExpenses))}</span>
+
                 </div>
               </div>
 

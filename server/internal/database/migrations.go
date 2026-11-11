@@ -56,9 +56,14 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		category VARCHAR(50) NOT NULL,
 		unit VARCHAR(20) NOT NULL,
 		base_price NUMERIC(12, 2) NOT NULL,
-		est_duration_hours INT NOT NULL DEFAULT 48,
+		est_duration_hours INT NOT NULL DEFAULT 24,
+		est_duration_minutes INT NOT NULL DEFAULT 1440,
+		requires_ironing BOOLEAN DEFAULT FALSE,
+		pricing_model VARCHAR(20) DEFAULT 'per_unit',
+		description TEXT DEFAULT '',
 		is_active BOOLEAN DEFAULT TRUE,
 		sort_order INT DEFAULT 0,
+		deleted_at TIMESTAMPTZ,
 		created_at TIMESTAMPTZ DEFAULT NOW(),
 		updated_at TIMESTAMPTZ DEFAULT NOW()
 	);
@@ -217,17 +222,92 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		min_weight_kg NUMERIC NOT NULL DEFAULT 2,
 		updated_at TIMESTAMPTZ DEFAULT NOW()
 	);
+
+	-- 13. Configurable Notification Templates Table (WhatsApp Status Stepper)
+	CREATE TABLE IF NOT EXISTS notification_templates (
+		id VARCHAR(50) PRIMARY KEY,
+		status VARCHAR(50) UNIQUE NOT NULL,
+		title VARCHAR(100) NOT NULL,
+		template TEXT NOT NULL,
+		is_active BOOLEAN NOT NULL DEFAULT TRUE,
+		sort_order INT NOT NULL DEFAULT 0,
+		created_at TIMESTAMPTZ DEFAULT NOW(),
+		updated_at TIMESTAMPTZ DEFAULT NOW()
+	);
+
+	-- 14. Daily Expenses Table (Kas Keluar Operasional Outlet)
+	CREATE TABLE IF NOT EXISTS expenses (
+		id VARCHAR(50) PRIMARY KEY,
+		date DATE NOT NULL DEFAULT CURRENT_DATE,
+		category VARCHAR(50) NOT NULL,
+		amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+		notes TEXT DEFAULT '',
+		recorded_by VARCHAR(100) DEFAULT '',
+		created_at TIMESTAMPTZ DEFAULT NOW(),
+		updated_at TIMESTAMPTZ DEFAULT NOW()
+	);
+
+	-- 15. Configurable Product Categories Table (Retail & Inventory)
+	CREATE TABLE IF NOT EXISTS product_categories (
+		id VARCHAR(50) PRIMARY KEY,
+		name VARCHAR(100) NOT NULL,
+		icon VARCHAR(20) NOT NULL DEFAULT '📦',
+		description VARCHAR(255) DEFAULT '',
+		sort_order INT DEFAULT 0,
+		is_active BOOLEAN DEFAULT TRUE,
+		created_at TIMESTAMPTZ DEFAULT NOW(),
+		updated_at TIMESTAMPTZ DEFAULT NOW()
+	);
+
+	-- 16. Configurable Service Categories Table (Laundry Services)
+	CREATE TABLE IF NOT EXISTS service_categories (
+		id VARCHAR(50) PRIMARY KEY,
+		name VARCHAR(100) NOT NULL,
+		icon VARCHAR(20) NOT NULL DEFAULT '✨',
+		description VARCHAR(255) DEFAULT '',
+		sort_order INT DEFAULT 0,
+		is_active BOOLEAN DEFAULT TRUE,
+		created_at TIMESTAMPTZ DEFAULT NOW(),
+		updated_at TIMESTAMPTZ DEFAULT NOW()
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(date);
+	CREATE INDEX IF NOT EXISTS idx_expenses_category ON expenses(category);
+	CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
+	CREATE INDEX IF NOT EXISTS idx_order_payments_order_id ON order_payments(order_id);
+	CREATE INDEX IF NOT EXISTS idx_order_payments_paid_at ON order_payments(paid_at);
+	CREATE INDEX IF NOT EXISTS idx_customers_name_lower ON customers(LOWER(name));
+	CREATE INDEX IF NOT EXISTS idx_stock_mutations_product_id ON stock_mutations(product_id);
+	CREATE INDEX IF NOT EXISTS idx_orders_payment_status ON orders(payment_status);
+	CREATE INDEX IF NOT EXISTS idx_product_categories_sort ON product_categories(sort_order);
+	CREATE INDEX IF NOT EXISTS idx_service_categories_sort ON service_categories(sort_order);
 	`
 
 	if _, err := pool.Exec(ctx, ddl); err != nil {
 		return fmt.Errorf("failed executing database migration DDL: %w", err)
 	}
 
+	// Backfill indexes and columns for existing databases
+	_, _ = pool.Exec(ctx, `
+		CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
+		CREATE INDEX IF NOT EXISTS idx_order_payments_order_id ON order_payments(order_id);
+		CREATE INDEX IF NOT EXISTS idx_order_payments_paid_at ON order_payments(paid_at);
+		CREATE INDEX IF NOT EXISTS idx_customers_name_lower ON customers(LOWER(name));
+		CREATE INDEX IF NOT EXISTS idx_stock_mutations_product_id ON stock_mutations(product_id);
+		CREATE INDEX IF NOT EXISTS idx_orders_payment_status ON orders(payment_status);
+	`)
+
 	// Backfill user fields for existing databases
 	_, _ = pool.Exec(ctx, `
 		UPDATE users SET full_name = COALESCE(NULLIF(full_name, ''), name, username) WHERE full_name IS NULL OR full_name = '';
 		UPDATE users SET name = COALESCE(NULLIF(name, ''), full_name, username) WHERE name IS NULL OR name = '';
 		UPDATE users SET is_active = TRUE WHERE is_active IS NULL;
+		ALTER TABLE services ADD COLUMN IF NOT EXISTS requires_ironing BOOLEAN DEFAULT FALSE;
+		ALTER TABLE services ADD COLUMN IF NOT EXISTS pricing_model VARCHAR(20) DEFAULT 'per_unit';
+		ALTER TABLE services ADD COLUMN IF NOT EXISTS description TEXT DEFAULT '';
+		ALTER TABLE services ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+		ALTER TABLE services ADD COLUMN IF NOT EXISTS est_duration_minutes INT DEFAULT 1440;
+		UPDATE services SET est_duration_minutes = COALESCE(NULLIF(est_duration_hours * 60, 0), 1440) WHERE est_duration_minutes IS NULL OR est_duration_minutes = 0;
 	`)
 
 	// Seed default users if empty
@@ -261,17 +341,17 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 	var serviceCount int
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM services").Scan(&serviceCount); err == nil && serviceCount == 0 {
 		_, _ = pool.Exec(ctx, `
-			INSERT INTO services (id, code, name, category, unit, base_price, est_duration_hours, sort_order)
+			INSERT INTO services (id, code, name, category, unit, base_price, est_duration_hours, est_duration_minutes, requires_ironing, pricing_model, description, sort_order)
 			VALUES 
-			  ('srv_cuci_setrika', 'KILO_WASH_IRON', 'Cuci Komplit (Cuci + Setrika)', 'kiloan', 'kg', 7000, 48, 1),
-			  ('srv_cuci_kering', 'KILO_WASH_DRY', 'Cuci Kering Lipat', 'kiloan', 'kg', 5000, 48, 2),
-			  ('srv_cuci_basah', 'KILO_WASH_WET', 'Cuci Basah', 'kiloan', 'kg', 4000, 24, 3),
-			  ('srv_setrika_aja', 'KILO_IRON_ONLY', 'Setrika Saja', 'kiloan', 'kg', 4000, 24, 4),
-			  ('srv_bedcover_sm', 'SATUAN_BC_SM', 'Bedcover Kecil / Single', 'satuan', 'pcs', 15000, 48, 5),
-			  ('srv_bedcover_lg', 'SATUAN_BC_LG', 'Bedcover Besar / King', 'satuan', 'pcs', 25000, 48, 6),
-			  ('srv_selimut', 'SATUAN_BLANKET', 'Selimut Tebal', 'satuan', 'pcs', 12000, 48, 7),
-			  ('srv_sepatu', 'SATUAN_SHOES', 'Cuci Sepatu Deep Clean', 'sepatu', 'pcs', 30000, 72, 8),
-			  ('srv_karpet', 'SATUAN_CARPET', 'Cuci Karpet', 'karpet', 'meter', 15000, 72, 9)
+			  ('srv_cuci_setrika', 'KILO_WASH_IRON', 'Cuci Komplit (Cuci + Setrika)', 'kiloan', 'kg', 7000, 48, 2880, TRUE, 'per_kg', 'Pakaian dicuci bersih, dikeringkan, dan disetrika rapi wangi', 1),
+			  ('srv_cuci_kering', 'KILO_WASH_DRY', 'Cuci Kering Lipat', 'kiloan', 'kg', 5000, 48, 2880, FALSE, 'per_kg', 'Dicuci bersih dan dikeringkan 100%, siap lipat rapi', 2),
+			  ('srv_cuci_basah', 'KILO_WASH_WET', 'Cuci Basah', 'kiloan', 'kg', 4000, 24, 1440, FALSE, 'per_kg', 'Dicuci mesin bersih & diperas, dijemur mandiri', 3),
+			  ('srv_setrika_aja', 'KILO_IRON_ONLY', 'Setrika Saja (Gosok)', 'kiloan', 'kg', 4000, 24, 1440, TRUE, 'per_kg', 'Pakaian bersih dari rumah disetrika rapi & wangi parfum', 4),
+			  ('srv_bedcover_sm', 'SATUAN_BC_SM', 'Bedcover Kecil / Single', 'satuan', 'pcs', 15000, 48, 2880, FALSE, 'per_pcs', 'Pencucian bedcover ukuran single/anak bersih & wangi', 5),
+			  ('srv_bedcover_lg', 'SATUAN_BC_LG', 'Bedcover Besar / King', 'satuan', 'pcs', 25000, 48, 2880, FALSE, 'per_pcs', 'Pencucian bedcover ukuran double/king besar bersih higienis', 6),
+			  ('srv_selimut', 'SATUAN_BLANKET', 'Selimut Tebal', 'satuan', 'pcs', 12000, 48, 2880, FALSE, 'per_pcs', 'Pencucian selimut tebal/fleece lembut & wangi', 7),
+			  ('srv_sepatu', 'SATUAN_SHOES', 'Cuci Sepatu Deep Clean', 'sepatu', 'pasang', 30000, 72, 4320, FALSE, 'per_pcs', 'Treatment deep cleaning sepatu segala jenis bahan', 8),
+			  ('srv_karpet', 'SATUAN_CARPET', 'Cuci Karpet', 'karpet', 'meter', 15000, 72, 4320, FALSE, 'per_unit', 'Pembersihan karpet rumah / masjid per meter persegi', 9)
 		`)
 		log.Println("🌱 Seeded configurable laundry services")
 	}
@@ -315,6 +395,58 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 			VALUES ('default', 7000, 5000, 4000, 4000, 15000, 25000, 12000, 3000, 1000, 1000, 5000, 2)
 		`)
 		log.Println("🌱 Seeded compatibility pricing config")
+	}
+
+	// Seed default notification templates if empty
+	var templateCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM notification_templates").Scan(&templateCount); err == nil && templateCount == 0 {
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO notification_templates (id, status, title, template, is_active, sort_order)
+			VALUES 
+			  ('tmpl_received', 'received', 'Pesanan Masuk / Diterima', '🧺 *{store_name}* - Pesanan Diterima\n\nHalo Kak *{customer_name}*,\nPesanan laundry Anda dengan No. Nota *#{invoice_no}* telah kami terima dan masuk antrean proses.\n\n📋 *Layanan:* {service_name}\n📦 *Rincian:* {items}\n💰 *Total:* Rp {total_amount} ({payment_status})\n\n📍 *Lacak Status Cucian:*\n{tracking_url}\n\nTerima kasih telah mempercayakan pakaian Anda di {store_name}! 🙏', TRUE, 1),
+			  ('tmpl_washing', 'washing', 'Proses Pencucian (Washing)', '🧼 *{store_name}* - Pakaian Sedang Dicuci\n\nHalo Kak *{customer_name}*,\nPakaian Anda untuk No. Nota *#{invoice_no}* sedang dalam proses pencucian bersih dan higienis.\n\n📋 *Layanan:* {service_name}\n📍 *Lacak Status:*\n{tracking_url}', TRUE, 2),
+			  ('tmpl_drying', 'drying', 'Proses Pengeringan (Drying)', '💨 *{store_name}* - Pakaian Sedang Dikeringkan\n\nHalo Kak *{customer_name}*,\nPakaian Anda (Nota *#{invoice_no}*) sedang dalam proses pengeringan mesin agar kering tuntas & higienis.\n\n📋 *Layanan:* {service_name}\n📍 *Lacak Status:*\n{tracking_url}', TRUE, 3),
+			  ('tmpl_ironing', 'ironing', 'Proses Setrika / Gosok', '✨ *{store_name}* - Pakaian Sedang Disetrika\n\nHalo Kak *{customer_name}*,\nPakaian Anda (Nota *#{invoice_no}*) sedang disetrika rapi dan disemprot parfum wangi tahan lama.\n\n📋 *Layanan:* {service_name}\n📍 *Lacak Status:*\n{tracking_url}', TRUE, 4),
+			  ('tmpl_ready', 'ready', 'Cucian Siap Diambil (Ready)', '🧺 *{store_name}* - Cucian Selesai & Siap Diambil! ✨\n\nHalo Kak *{customer_name}*,\nKabar gembira! Pesanan laundry Anda dengan No. Nota *#{invoice_no}* sudah selesai diproses, rapi, dan siap diambil.\n\n📋 *Layanan:* {service_name}\n📦 *Rincian Cucian:* {items}\n💰 *Total Tagihan:* Rp {total_amount}\n💳 *Status Pembayaran:* {payment_status}{rack_location}\n\n📍 *Lokasi Pengambilan:*\n{store_address}\nWhatsApp Toko: {store_phone}\n\nSilakan tunjukkan nomor nota #{invoice_no} kepada kasir saat pengambilan. Terima kasih! 🙏', TRUE, 5),
+			  ('tmpl_completed', 'completed', 'Pesanan Selesai / Diambil', '🎉 *{store_name}* - Pesanan Telah Diambil\n\nHalo Kak *{customer_name}*,\nTerima kasih telah mengambil cucian Anda dengan No. Nota *#{invoice_no}*.\nSemoga puas dengan hasil cucian dan pelayanan kami. Sampai jumpa di cucian berikutnya! ✨🙏', TRUE, 6),
+			  ('tmpl_canceled', 'canceled', 'Pesanan Dibatalkan', '⚠️ *{store_name}* - Pesanan Dibatalkan\n\nHalo Kak *{customer_name}*,\nPesanan laundry Anda dengan No. Nota *#{invoice_no}* telah dibatalkan.\nJika ada pertanyaan lebih lanjut, silakan hubungi kami di {store_phone}. Terima kasih.', FALSE, 7)
+		`)
+		log.Println("🌱 Seeded default notification templates")
+	}
+
+	// Seed default product categories if empty
+	var prodCatCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM product_categories").Scan(&prodCatCount); err == nil && prodCatCount == 0 {
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO product_categories (id, name, icon, description, sort_order)
+			VALUES 
+			  ('soap', 'Sabun & Deterjen', '🫧', 'Deterjen sachet/botol, pewangi, pelicin pakaian', 1),
+			  ('beverage', 'Minuman', '🥤', 'Kopi, teh kemasan, air mineral dingin', 2),
+			  ('snack', 'Makanan / Snack', '🍪', 'Camilan ringan, roti, biskuit', 3),
+			  ('supplies', 'Plastik & Perlengkapan', '📦', 'Kantong plastik, kresek laundry, hanger', 4),
+			  ('other', 'Lain-lain', '🏷️', 'Barang retail lainnya', 5)
+			ON CONFLICT (id) DO NOTHING
+		`)
+		log.Println("🌱 Seeded configurable product categories")
+	}
+
+	// Seed default service categories if empty
+	var srvCatCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM service_categories").Scan(&srvCatCount); err == nil && srvCatCount == 0 {
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO service_categories (id, name, icon, description, sort_order)
+			VALUES 
+			  ('kiloan', 'Kiloan', '🧺', 'Layanan cuci harian dihitung per kilogram', 1),
+			  ('satuan', 'Satuan', '🛏️', 'Pakaian formal, jas, gaun, dan bedcover per potong', 2),
+			  ('bedcover', 'Bedcover & Selimut', '🛏️', 'Perawatan cuci khusus bedcover dan selimut tebal', 3),
+			  ('sepatu', 'Sepatu & Sandal', '👟', 'Treatment cuci sepatu segala jenis bahan', 4),
+			  ('karpet', 'Karpet & Permadani', '🏠', 'Cuci karpet rumah dan masjid dihitung per m²', 5),
+			  ('helm', 'Helm', '🪖', 'Pencucian helm full face & half face anti bakteri', 6),
+			  ('gorden', 'Gorden', '🪟', 'Cuci gorden & vitrase rumah atau kantor', 7),
+			  ('other', 'Lainnya', '✨', 'Layanan khusus lainnya', 8)
+			ON CONFLICT (id) DO NOTHING
+		`)
+		log.Println("🌱 Seeded configurable service categories")
 	}
 
 	// Migrate legacy tables if they exist (backward compatibility & zero data loss)

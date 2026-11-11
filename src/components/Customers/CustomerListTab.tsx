@@ -17,6 +17,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { LaundryOrder, CustomerSummary, StoreProfile } from '../../types';
+import { normalizeWhatsApp } from '../../utils/formatters';
 
 interface CustomerListTabProps {
   orders: LaundryOrder[];
@@ -148,14 +149,6 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
     }
   };
 
-  const getCleanPhone = (phone: string) => {
-    let clean = phone.replace(/\D/g, '');
-    if (clean.startsWith('0')) {
-      clean = '62' + clean.slice(1);
-    }
-    return clean;
-  };
-
   const getCustomerInitials = (name: string) => {
     if (!name) return 'PL';
     const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -170,7 +163,7 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
   };
 
   const handleOpenWhatsApp = (cust: CustomerSummary) => {
-    const clean = getCleanPhone(cust.phone);
+    const clean = normalizeWhatsApp(cust.phone);
     if (!clean || clean.length < 9) {
       alert('Nomor telepon tidak valid untuk WhatsApp.');
       return;

@@ -22,22 +22,24 @@
     visibility: hidden;
   }
   #thermal-receipt, #thermal-receipt *,
-  #thermal-laundry-tag, #thermal-laundry-tag *,
   #thermal-closing-slip, #thermal-closing-slip *,
   #printable-report, #printable-report * {
     visibility: visible;
   }
-  #thermal-receipt, #thermal-closing-slip, #thermal-laundry-tag {
+  #thermal-receipt, #thermal-closing-slip {
     position: absolute;
     left: 0;
     top: 0;
-    width: 80mm;
+    width: 48mm;
+    max-width: 48mm;
     margin: 0;
-    padding: 10px;
+    padding: 0;
     background: #ffffff;
     color: #000000;
-    font-size: 12px;
+    font-size: 11px;
     line-height: 1.25;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    word-break: break-word;
   }
   #printable-report {
     display: block !important;
@@ -51,8 +53,8 @@
     color: #000000;
   }
   @page {
-    size: auto;
-    margin: 4mm;
+    size: 58mm auto;
+    margin: 0;
   }
 }
 

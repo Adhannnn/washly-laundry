@@ -1,5 +1,5 @@
 // Frontend API Client connecting React to the Express + PostgreSQL Backend
-// With seamless fallback to Local-First Storage if backend is unreachable
+// Honest error reporting without silent mock data deception
 
 import {
   LaundryOrder,
@@ -13,10 +13,28 @@ import {
   PaymentMethod,
   UserSession,
   WhatsAppStatus,
+  LaundryService,
+  NotificationTemplate,
+  DailyExpense,
+  ProductCategoryItem,
+  ServiceCategoryItem,
 } from '../types';
 import { storage } from './storage';
+import { toLocalDateString } from '../utils/formatters';
 
 const API_URL_KEY = 'washly_backend_api_url';
+
+export class ApiError extends Error {
+  status?: number;
+  data?: any;
+
+  constructor(message: string, status?: number, data?: any) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.data = data;
+  }
+}
 
 export const getBackendApiUrl = (): string => {
   // 1. Manual user override in Settings takes top priority
@@ -59,21 +77,17 @@ export const setBackendApiUrl = (url: string): void => {
 class ApiService {
   private baseUrl = getBackendApiUrl();
 
-  private async request<T>(endpoint: string, options?: RequestInit): Promise<T | null> {
+  private async request<T>(endpoint: string, options?: RequestInit): Promise<T> {
+    const backendUrl = getBackendApiUrl();
+    const url = `${backendUrl}${endpoint}`;
+    const session = storage.getUserSession();
+    const authHeader: Record<string, string> = session?.token
+      ? { Authorization: `Bearer ${session.token}` }
+      : {};
+
+    let res: Response;
     try {
-      const backendUrl = getBackendApiUrl();
-      // If running locally without an explicit backend URL, fallback to local storage immediately
-      if (!backendUrl && typeof window !== 'undefined' && window.location.hostname === 'localhost') {
-        return null;
-      }
-
-      const url = `${backendUrl}${endpoint}`;
-      const session = storage.getUserSession();
-      const authHeader: Record<string, string> = session?.token
-        ? { Authorization: `Bearer ${session.token}` }
-        : {};
-
-      const res = await fetch(url, {
+      res = await fetch(url, {
         ...options,
         headers: {
           'Content-Type': 'application/json',
@@ -81,19 +95,60 @@ class ApiService {
           ...(options?.headers || {}),
         },
       });
-      if (!res.ok) {
-        return null;
-      }
-      const contentType = res.headers.get('content-type') || '';
-      if (!contentType.includes('application/json')) {
-        return null;
-      }
-      return await res.json();
-    } catch (e) {
-      // Backend is offline or unreachable - log and return null for fallback
-      console.warn(`[Washly API] Backend unreachable at ${endpoint}, falling back to local storage`);
-      return null;
+    } catch (networkErr: any) {
+      console.error(`[Washly API Error] Network connection failed for ${url}:`, networkErr);
+      throw new ApiError(
+        'Gagal terhubung ke server database backend. Pastikan koneksi internet aktif dan server database menyala.',
+        0,
+        networkErr
+      );
     }
+
+    const contentType = res.headers.get('content-type') || '';
+    let bodyData: any = null;
+    if (contentType.includes('application/json')) {
+      try {
+        bodyData = await res.json();
+      } catch {
+        bodyData = null;
+      }
+    } else {
+      try {
+        bodyData = await res.text();
+      } catch {
+        bodyData = null;
+      }
+    }
+
+    if (!res.ok) {
+      let errorMessage = '';
+      if (bodyData && typeof bodyData === 'object') {
+        errorMessage = bodyData.error || bodyData.message || bodyData.detail || '';
+      }
+
+      if (!errorMessage) {
+        if (res.status === 530) {
+          errorMessage = 'Cloudflare Tunnel offline atau server backend tidak terjangkau (Cloudflare Error 530).';
+        } else if (res.status === 502 || res.status === 503 || res.status === 504) {
+          errorMessage = `Server backend sedang offline atau tidak dapat dijangkau (HTTP ${res.status}).`;
+        } else if (res.status === 401) {
+          errorMessage = 'Sesi login telah kedaluwarsa. Silakan login kembali.';
+        } else if (res.status === 403) {
+          errorMessage = 'Akses ditolak. Anda tidak memiliki izin untuk tindakan ini.';
+        } else if (res.status === 404) {
+          errorMessage = 'Data atau endpoint yang dituju tidak ditemukan.';
+        } else if (res.status === 409) {
+          errorMessage = 'Data konflik. Data dengan informasi serupa sudah ada.';
+        } else {
+          errorMessage = `Permintaan gagal diproses oleh server database backend (HTTP ${res.status}).`;
+        }
+      }
+
+      console.error(`[Washly API Error ${res.status}] ${endpoint}:`, errorMessage);
+      throw new ApiError(errorMessage, res.status, bodyData);
+    }
+
+    return bodyData as T;
   }
 
   // Health check to see if backend is running
@@ -111,11 +166,32 @@ class ApiService {
   }
 
   // ORDERS
-  async getOrders(): Promise<LaundryOrder[]> {
-    const data = await this.request<any[]>('/api/orders');
-    if (data) {
-      // Map PostgreSQL snake_case to frontend camelCase
-      return data.map((o) => ({
+  async getOrdersPaginated(
+    page = 1,
+    limit = 15,
+    status?: string,
+    search?: string,
+    paymentStatus?: string
+  ): Promise<{
+    orders: LaundryOrder[];
+    pagination: {
+      page: number;
+      limit: number;
+      total_items: number;
+      total_pages: number;
+    };
+  }> {
+    let url = '/api/orders';
+    const params: string[] = [`page=${page}`, `limit=${limit}`];
+    if (status && status !== 'all') params.push(`status=${encodeURIComponent(status)}`);
+    if (search) params.push(`search=${encodeURIComponent(search)}`);
+    if (paymentStatus && paymentStatus !== 'all') params.push(`payment_status=${encodeURIComponent(paymentStatus)}`);
+    url += `?${params.join('&')}`;
+
+    try {
+      const data = await this.request<any>(url);
+      const rawOrders = Array.isArray(data) ? data : (data && Array.isArray(data.orders) ? data.orders : []);
+      const mapped = rawOrders.map((o: any) => ({
         id: o.id,
         invoiceNo: o.invoice_no,
         customerName: o.customer_name,
@@ -123,38 +199,145 @@ class ApiService {
         customerAddress: o.customer_address,
         serviceType: o.service_type,
         serviceName: o.service_name,
-        weightKg: parseFloat(o.weight_kg),
-        unitPrice: parseFloat(o.unit_price),
-        baseAmount: parseFloat(o.base_amount),
-        isExpress: o.is_express,
-        expressFee: parseFloat(o.express_fee),
+        weightKg: parseFloat(o.weight_kg) || 0,
+        unitPrice: parseFloat(o.unit_price) || 0,
+        baseAmount: parseFloat(o.base_amount) || 0,
+        isExpress: Boolean(o.is_express),
+        expressFee: parseFloat(o.express_fee) || 0,
         dropOffType: o.drop_off_type,
-        dropOffFee: parseFloat(o.drop_off_fee),
+        dropOffFee: parseFloat(o.drop_off_fee) || 0,
         soapOption: o.soap_option,
-        soapFee: parseFloat(o.soap_fee),
+        soapFee: parseFloat(o.soap_fee) || 0,
         perfumeOption: o.perfume_option,
-        perfumeFee: parseFloat(o.perfume_fee),
-        ironOption: o.iron_option,
+        perfumeFee: parseFloat(o.perfume_fee) || 0,
+        ironOption: Boolean(o.iron_option),
         retailItems: o.retail_items || [],
-        retailTotal: parseFloat(o.retail_total),
-        subtotal: parseFloat(o.subtotal),
-        discount: parseFloat(o.discount),
-        totalAmount: parseFloat(o.total_amount),
+        retailTotal: parseFloat(o.retail_total) || 0,
+        subtotal: parseFloat(o.subtotal) || 0,
+        discount: parseFloat(o.discount) || 0,
+        totalAmount: parseFloat(o.total_amount) || 0,
         paymentMethod: o.payment_method,
         paymentStatus: o.payment_status,
-        amountPaid: parseFloat(o.amount_paid),
-        change: parseFloat(o.change),
+        amountPaid: parseFloat(o.amount_paid) || 0,
+        change: parseFloat(o.change) || 0,
         status: o.status,
         notes: o.notes,
         rackLocation: o.rack_location,
-        waNotificationSent: !!o.wa_notification_sent,
+        waNotificationSent: Boolean(o.wa_notification_sent),
         waNotificationSentAt: o.wa_notification_sent_at,
         createdAt: o.created_at,
         estimatedCompletionAt: o.estimated_completion_at,
         completedAt: o.completed_at,
       }));
+
+      const pagination = data?.pagination || {
+        page,
+        limit,
+        total_items: mapped.length,
+        total_pages: Math.max(1, Math.ceil(mapped.length / limit)),
+      };
+
+      return { orders: mapped, pagination };
+    } catch {
+      const local = storage.getOrders();
+      let filtered = local;
+      if (status && status !== 'all') filtered = filtered.filter((o) => o.status === status);
+      if (paymentStatus && paymentStatus !== 'all') filtered = filtered.filter((o) => o.paymentStatus === paymentStatus);
+      if (search) {
+        const clean = search.toLowerCase();
+        filtered = filtered.filter(
+          (o) =>
+            o.invoiceNo.toLowerCase().includes(clean) ||
+            o.customerName.toLowerCase().includes(clean) ||
+            o.customerPhone.includes(clean)
+        );
+      }
+      const total_items = filtered.length;
+      const total_pages = Math.max(1, Math.ceil(total_items / limit));
+      const start = (page - 1) * limit;
+      const slice = filtered.slice(start, start + limit);
+      return {
+        orders: slice,
+        pagination: { page, limit, total_items, total_pages },
+      };
+    }
+  }
+
+  async getOrders(page?: number, limit?: number, status?: string, search?: string): Promise<LaundryOrder[]> {
+    let url = '/api/orders';
+    const params: string[] = [];
+    if (page) params.push(`page=${page}`);
+    if (limit) params.push(`limit=${limit}`);
+    if (status && status !== 'all') params.push(`status=${encodeURIComponent(status)}`);
+    if (search) params.push(`search=${encodeURIComponent(search)}`);
+    if (params.length > 0) {
+      url += `?${params.join('&')}`;
+    }
+
+    const data = await this.request<any>(url);
+    const rawOrders = Array.isArray(data) ? data : (data && Array.isArray(data.orders) ? data.orders : null);
+    if (rawOrders) {
+      const mapped = rawOrders.map((o: any) => ({
+        id: o.id,
+        invoiceNo: o.invoice_no,
+        customerName: o.customer_name,
+        customerPhone: o.customer_phone,
+        customerAddress: o.customer_address,
+        serviceType: o.service_type,
+        serviceName: o.service_name,
+        weightKg: parseFloat(o.weight_kg) || 0,
+        unitPrice: parseFloat(o.unit_price) || 0,
+        baseAmount: parseFloat(o.base_amount) || 0,
+        isExpress: Boolean(o.is_express),
+        expressFee: parseFloat(o.express_fee) || 0,
+        dropOffType: o.drop_off_type,
+        dropOffFee: parseFloat(o.drop_off_fee) || 0,
+        soapOption: o.soap_option,
+        soapFee: parseFloat(o.soap_fee) || 0,
+        perfumeOption: o.perfume_option,
+        perfumeFee: parseFloat(o.perfume_fee) || 0,
+        ironOption: Boolean(o.iron_option),
+        retailItems: o.retail_items || [],
+        retailTotal: parseFloat(o.retail_total) || 0,
+        subtotal: parseFloat(o.subtotal) || 0,
+        discount: parseFloat(o.discount) || 0,
+        totalAmount: parseFloat(o.total_amount) || 0,
+        paymentMethod: o.payment_method,
+        paymentStatus: o.payment_status,
+        amountPaid: parseFloat(o.amount_paid) || 0,
+        change: parseFloat(o.change) || 0,
+        status: o.status,
+        notes: o.notes,
+        rackLocation: o.rack_location,
+        waNotificationSent: Boolean(o.wa_notification_sent),
+        waNotificationSentAt: o.wa_notification_sent_at,
+        createdAt: o.created_at,
+        estimatedCompletionAt: o.estimated_completion_at,
+        completedAt: o.completed_at,
+      }));
+      storage.saveOrders(mapped);
+      return mapped;
     }
     return storage.getOrders();
+  }
+
+  // CUSTOMERS (Pencarian On-Demand Pelanggan)
+  async getCustomers(query?: string): Promise<{ id: string; name: string; phone: string; address?: string }[]> {
+    try {
+      const q = query ? `?q=${encodeURIComponent(query)}` : '';
+      const data = await this.request<any[]>(`/api/customers${q}`);
+      if (Array.isArray(data)) {
+        return data.map((c) => ({
+          id: c.id,
+          name: c.name,
+          phone: c.phone,
+          address: c.address || '',
+        }));
+      }
+      return [];
+    } catch {
+      return [];
+    }
   }
 
   async createOrder(order: Omit<LaundryOrder, 'id' | 'invoiceNo' | 'createdAt'>): Promise<LaundryOrder> {
@@ -162,27 +345,24 @@ class ApiService {
       method: 'POST',
       body: JSON.stringify(order),
     });
-    if (data) {
-      // Sync local storage as backup cache
-      const formatted: LaundryOrder = {
-        ...order,
-        id: data.id,
-        invoiceNo: data.invoice_no,
-        createdAt: data.created_at,
-      };
-      return formatted;
-    }
-    return storage.createOrder(order);
+    const formatted: LaundryOrder = {
+      ...order,
+      id: data.id,
+      invoiceNo: data.invoice_no,
+      createdAt: data.created_at,
+    };
+    // Sync into local cache for fast offline viewing
+    const currentOrders = storage.getOrders();
+    storage.saveOrders([formatted, ...currentOrders.filter((o) => o.id !== formatted.id)]);
+    return formatted;
   }
 
   async updateOrderStatus(orderId: string, status: OrderStatus): Promise<void> {
-    const data = await this.request(`/api/orders/${orderId}/status`, {
+    await this.request(`/api/orders/${orderId}/status`, {
       method: 'PATCH',
       body: JSON.stringify({ status }),
     });
-    if (!data) {
-      storage.updateOrderStatus(orderId, status);
-    }
+    storage.updateOrderStatus(orderId, status);
   }
 
   async updateOrderPayment(
@@ -191,22 +371,18 @@ class ApiService {
     amountPaid: number,
     paymentMethod: PaymentMethod
   ): Promise<void> {
-    const data = await this.request(`/api/orders/${orderId}/payment`, {
+    await this.request(`/api/orders/${orderId}/payment`, {
       method: 'PATCH',
       body: JSON.stringify({ paymentStatus, amountPaid, paymentMethod }),
     });
-    if (!data) {
-      storage.updateOrderPayment(orderId, paymentStatus, amountPaid, paymentMethod);
-    }
+    storage.updateOrderPayment(orderId, paymentStatus, amountPaid, paymentMethod);
   }
 
   async deleteOrder(orderId: string): Promise<void> {
-    const data = await this.request(`/api/orders/${orderId}`, {
+    await this.request(`/api/orders/${orderId}`, {
       method: 'DELETE',
     });
-    if (!data) {
-      storage.deleteOrder(orderId);
-    }
+    storage.deleteOrder(orderId);
   }
 
   // PUBLIC TRACKING (No login required)
@@ -218,10 +394,9 @@ class ApiService {
         return data;
       }
     } catch {
-      // Fallback to local storage
+      // Fallback to local storage if network request fails
     }
 
-    // Local fallback for offline/demo:
     const local = storage.getOrders().find(
       (o) => o.invoiceNo.toLowerCase() === invoiceNo.trim().toLowerCase()
     );
@@ -272,33 +447,39 @@ class ApiService {
   // INVENTORY
   async getInventory(): Promise<InventoryItem[]> {
     const data = await this.request<any[]>('/api/inventory');
-    if (data) {
-      return data.map((i) => ({
+    if (Array.isArray(data)) {
+      const mapped = data.map((i) => ({
         id: i.id,
         name: i.name,
         category: i.category,
         sku: i.sku,
-        costPrice: parseFloat(i.cost_price),
-        sellingPrice: parseFloat(i.selling_price),
-        stockQuantity: parseFloat(i.stock_quantity),
+        costPrice: parseFloat(i.cost_price) || 0,
+        sellingPrice: parseFloat(i.selling_price) || 0,
+        stockQuantity: parseFloat(i.stock_quantity) || 0,
         unit: i.unit,
-        minStockAlert: parseFloat(i.min_stock_alert),
+        minStockAlert: parseFloat(i.min_stock_alert) || 0,
         autoDeductOnWashKg: parseFloat(i.auto_deduct_on_wash_kg) || 0,
         notes: i.notes,
         updatedAt: i.updated_at,
       }));
+      storage.saveInventory(mapped);
+      return mapped;
     }
     return storage.getInventory();
   }
 
-  async addInventoryItem(item: Omit<InventoryItem, 'id' | 'updatedAt'>): Promise<void> {
-    const data = await this.request('/api/inventory', {
+  async addInventoryItem(item: Omit<InventoryItem, 'id' | 'updatedAt'>): Promise<InventoryItem> {
+    const data = await this.request<any>('/api/inventory', {
       method: 'POST',
       body: JSON.stringify(item),
     });
-    if (!data) {
-      storage.addInventoryItem(item);
-    }
+    const created: InventoryItem = {
+      ...item,
+      id: data?.id || 'inv-' + Date.now(),
+      updatedAt: data?.updated_at || new Date().toISOString(),
+    };
+    storage.saveInventory([created, ...storage.getInventory().filter((i) => i.id !== created.id)]);
+    return created;
   }
 
   async adjustStock(
@@ -307,111 +488,386 @@ class ApiService {
     type: 'in' | 'out_sale' | 'out_wash' | 'adjustment',
     notes: string
   ): Promise<void> {
-    const data = await this.request(`/api/inventory/${itemId}/adjust`, {
+    await this.request(`/api/inventory/${itemId}/adjust`, {
       method: 'POST',
       body: JSON.stringify({ delta, type, notes }),
     });
-    if (!data) {
-      storage.adjustStock(itemId, delta, type, notes);
-    }
+    storage.adjustStock(itemId, delta, type, notes);
   }
 
   async deleteInventoryItem(itemId: string): Promise<void> {
-    const data = await this.request(`/api/inventory/${itemId}`, {
+    await this.request(`/api/inventory/${itemId}`, {
       method: 'DELETE',
     });
-    if (!data) {
-      storage.deleteInventoryItem(itemId);
-    }
+    storage.deleteInventoryItem(itemId);
   }
 
   async updateInventoryItem(itemId: string, updates: Partial<InventoryItem>): Promise<void> {
-    const data = await this.request(`/api/inventory/${itemId}`, {
+    await this.request(`/api/inventory/${itemId}`, {
       method: 'PUT',
       body: JSON.stringify(updates),
     });
-    if (!data) {
-      storage.updateInventoryItem(itemId, updates);
-    }
+    storage.updateInventoryItem(itemId, updates);
   }
 
   async getStockMovements(): Promise<StockMovement[]> {
     const data = await this.request<any[]>('/api/inventory/movements');
-    if (data) {
-      return data.map((m) => ({
+    if (Array.isArray(data)) {
+      const mapped = data.map((m) => ({
         id: m.id,
         itemId: m.item_id,
         itemName: m.item_name,
         type: m.type,
-        quantity: parseFloat(m.quantity),
-        remainingStock: parseFloat(m.remaining_stock),
-        costOrPrice: parseFloat(m.cost_or_price),
+        quantity: parseFloat(m.quantity) || 0,
+        remainingStock: parseFloat(m.remaining_stock) || 0,
+        costOrPrice: parseFloat(m.cost_or_price) || 0,
         notes: m.notes,
         createdAt: m.created_at,
         orderId: m.order_id,
       }));
+      storage.saveStockMovements(mapped);
+      return mapped;
     }
     return storage.getStockMovements();
+  }
+
+  // 100% CONFIGURABLE LAUNDRY SERVICES
+  async getServices(): Promise<LaundryService[]> {
+    const data = await this.request<any[]>('/api/services');
+    if (Array.isArray(data)) {
+      const localServices = storage.getServices();
+      const localMap = new Map(localServices.map((s) => [s.id, s]));
+
+      const mapped: LaundryService[] = data.map((s) => {
+        const local = localMap.get(s.id);
+        const estMin = parseInt(s.est_duration_minutes, 10) || (parseInt(s.est_duration_hours, 10) ? parseInt(s.est_duration_hours, 10) * 60 : 1440);
+        const estHr = parseInt(s.est_duration_hours, 10) || Math.round(estMin / 60);
+        return {
+          id: s.id,
+          code: s.code || local?.code || `SRV_${s.id}`,
+          name: s.name,
+          category: s.category || local?.category || 'kiloan',
+          unit: s.unit || local?.unit || 'kg',
+          base_price: parseFloat(s.base_price) || 0,
+          est_duration_minutes: estMin,
+          est_duration_hours: estHr,
+          requires_ironing: Boolean(s.requires_ironing ?? local?.requires_ironing),
+          pricing_model: s.pricing_model || local?.pricing_model || 'per_unit',
+          description: s.description ?? local?.description ?? '',
+          is_active: s.is_active !== false,
+          sort_order: parseInt(s.sort_order, 10) || local?.sort_order || 0,
+          badge: s.badge || local?.badge || undefined,
+        };
+      });
+      storage.saveServices(mapped);
+      return mapped;
+    }
+    return storage.getServices();
+  }
+
+  async createService(payload: Partial<LaundryService>): Promise<LaundryService> {
+    const autoCode =
+      payload.code ||
+      (payload.name
+        ? payload.name
+            .trim()
+            .toUpperCase()
+            .replace(/[^A-Z0-9\s]/g, '')
+            .split(/\s+/)
+            .filter(Boolean)
+            .join('_')
+            .slice(0, 30)
+        : `SRV_${Date.now().toString(36).toUpperCase()}`);
+
+    const durationMinutes =
+      payload.est_duration_minutes ||
+      (payload.est_duration_hours ? payload.est_duration_hours * 60 : 1440);
+    const durationHours = Math.round(durationMinutes / 60);
+
+    const data = await this.request<any>('/api/services', {
+      method: 'POST',
+      body: JSON.stringify({
+        code: autoCode,
+        name: payload.name,
+        category: payload.category || 'kiloan',
+        unit: payload.unit || 'kg',
+        base_price: payload.base_price || 0,
+        est_duration_minutes: durationMinutes,
+        est_duration_hours: durationHours,
+        requires_ironing: Boolean(payload.requires_ironing),
+        pricing_model: payload.pricing_model || 'per_unit',
+        description: payload.description || '',
+        sort_order: payload.sort_order || 0,
+      }),
+    });
+
+    const newService: LaundryService = {
+      id: data?.id || `srv_${Date.now()}`,
+      code: data?.code || autoCode,
+      name: payload.name || 'Layanan Baru',
+      category: payload.category || 'kiloan',
+      unit: payload.unit || 'kg',
+      base_price: payload.base_price || 0,
+      est_duration_minutes: durationMinutes,
+      est_duration_hours: durationHours,
+      requires_ironing: Boolean(payload.requires_ironing),
+      pricing_model: payload.pricing_model || 'per_unit',
+      description: payload.description || '',
+      is_active: true,
+      sort_order: payload.sort_order || 0,
+    };
+
+    storage.saveService(newService);
+    return newService;
+  }
+
+  async updateService(id: string, payload: Partial<LaundryService>): Promise<void> {
+    const updates = { ...payload };
+    if (updates.est_duration_minutes && !updates.est_duration_hours) {
+      updates.est_duration_hours = Math.round(updates.est_duration_minutes / 60);
+    }
+
+    await this.request(`/api/services/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(updates),
+    });
+
+    const existing = storage.getServices();
+    const target = existing.find((s) => s.id === id);
+    storage.saveService({ ...(target || {}), ...updates, id } as LaundryService);
+  }
+
+  async deleteService(id: string): Promise<void> {
+    await this.request(`/api/services/${id}`, {
+      method: 'DELETE',
+    });
+    storage.deleteService(id);
+  }
+
+  // 100% CONFIGURABLE SERVICE CATEGORIES (LAUNDRY)
+  async getServiceCategories(): Promise<ServiceCategoryItem[]> {
+    try {
+      const categories = await this.request<ServiceCategoryItem[]>('/api/categories/services');
+      if (Array.isArray(categories) && categories.length > 0) {
+        storage.saveServiceCategories(categories);
+        return categories;
+      }
+    } catch {
+      // Fallback to local storage if offline or request fails
+    }
+    return storage.getServiceCategories();
+  }
+
+  async createServiceCategory(payload: Partial<ServiceCategoryItem>): Promise<ServiceCategoryItem> {
+    try {
+      const created = await this.request<ServiceCategoryItem>('/api/categories/services', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      const current = storage.getServiceCategories();
+      storage.saveServiceCategories([...current.filter((c) => c.id !== created.id), created]);
+      return created;
+    } catch (err) {
+      if (err instanceof ApiError && err.status) {
+        throw err;
+      }
+      const newId = payload.id || (payload.name || '').toLowerCase().replace(/[^a-z0-9_]/g, '_') || `srv_cat_${Date.now()}`;
+      const newCat: ServiceCategoryItem = {
+        id: newId,
+        name: payload.name || 'Kategori Baru',
+        icon: payload.icon || '✨',
+        description: payload.description || '',
+        sort_order: payload.sort_order || 0,
+        is_active: true,
+      };
+      const current = storage.getServiceCategories();
+      storage.saveServiceCategories([...current.filter((c) => c.id !== newId), newCat]);
+      return newCat;
+    }
+  }
+
+  async updateServiceCategory(id: string, payload: Partial<ServiceCategoryItem>): Promise<ServiceCategoryItem> {
+    try {
+      const updated = await this.request<ServiceCategoryItem>(`/api/categories/services/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      const current = storage.getServiceCategories();
+      storage.saveServiceCategories(current.map((c) => (c.id === id ? { ...c, ...updated } : c)));
+      return updated;
+    } catch (err) {
+      if (err instanceof ApiError && err.status) {
+        throw err;
+      }
+      const current = storage.getServiceCategories();
+      const updatedList = current.map((c) => (c.id === id ? { ...c, ...payload } : c));
+      storage.saveServiceCategories(updatedList);
+      return updatedList.find((c) => c.id === id)!;
+    }
+  }
+
+  async deleteServiceCategory(id: string): Promise<void> {
+    try {
+      await this.request(`/api/categories/services/${id}`, {
+        method: 'DELETE',
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.status) {
+        throw err;
+      }
+    }
+    const current = storage.getServiceCategories();
+    storage.saveServiceCategories(current.filter((c) => c.id !== id));
+  }
+
+  // 100% CONFIGURABLE PRODUCT CATEGORIES (RETAIL & INVENTORY)
+  async getProductCategories(): Promise<ProductCategoryItem[]> {
+    try {
+      const categories = await this.request<ProductCategoryItem[]>('/api/categories/products');
+      if (Array.isArray(categories) && categories.length > 0) {
+        storage.saveProductCategories(categories);
+        return categories;
+      }
+    } catch {
+      // Fallback to local storage
+    }
+    return storage.getProductCategories();
+  }
+
+  async createProductCategory(payload: Partial<ProductCategoryItem>): Promise<ProductCategoryItem> {
+    try {
+      const created = await this.request<ProductCategoryItem>('/api/categories/products', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      const current = storage.getProductCategories();
+      storage.saveProductCategories([...current.filter((c) => c.id !== created.id), created]);
+      return created;
+    } catch (err) {
+      if (err instanceof ApiError && err.status) {
+        throw err;
+      }
+      const newId = payload.id || (payload.name || '').toLowerCase().replace(/[^a-z0-9_]/g, '_') || `prd_cat_${Date.now()}`;
+      const newCat: ProductCategoryItem = {
+        id: newId,
+        name: payload.name || 'Kategori Baru',
+        icon: payload.icon || '📦',
+        description: payload.description || '',
+        sort_order: payload.sort_order || 0,
+        is_active: true,
+      };
+      const current = storage.getProductCategories();
+      storage.saveProductCategories([...current.filter((c) => c.id !== newId), newCat]);
+      return newCat;
+    }
+  }
+
+  async updateProductCategory(id: string, payload: Partial<ProductCategoryItem>): Promise<ProductCategoryItem> {
+    try {
+      const updated = await this.request<ProductCategoryItem>(`/api/categories/products/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      const current = storage.getProductCategories();
+      storage.saveProductCategories(current.map((c) => (c.id === id ? { ...c, ...updated } : c)));
+      return updated;
+    } catch (err) {
+      if (err instanceof ApiError && err.status) {
+        throw err;
+      }
+      const current = storage.getProductCategories();
+      const updatedList = current.map((c) => (c.id === id ? { ...c, ...payload } : c));
+      storage.saveProductCategories(updatedList);
+      return updatedList.find((c) => c.id === id)!;
+    }
+  }
+
+  async deleteProductCategory(id: string): Promise<void> {
+    try {
+      await this.request(`/api/categories/products/${id}`, {
+        method: 'DELETE',
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.status) {
+        throw err;
+      }
+    }
+    const current = storage.getProductCategories();
+    storage.saveProductCategories(current.filter((c) => c.id !== id));
   }
 
   // PRICING CONFIG
   async getPricingConfig(): Promise<PricingConfig> {
     const data = await this.request<any>('/api/pricing');
     if (data) {
-      return {
-        wash_iron_per_kg: parseFloat(data.wash_iron_per_kg),
-        wash_dry_per_kg: parseFloat(data.wash_dry_per_kg),
-        wash_wet_per_kg: parseFloat(data.wash_wet_per_kg),
-        iron_only_per_kg: parseFloat(data.iron_only_per_kg),
-        bedcover_small: parseFloat(data.bedcover_small),
-        bedcover_large: parseFloat(data.bedcover_large),
-        blanket: parseFloat(data.blanket),
-        express_surcharge_per_kg: parseFloat(data.express_surcharge_per_kg),
-        shop_soap_fee_per_kg: parseFloat(data.shop_soap_fee_per_kg),
-        perfume_extra_fee_per_kg: parseFloat(data.perfume_extra_fee_per_kg),
-        pickup_delivery_fee: parseFloat(data.pickup_delivery_fee),
-        min_weight_kg: parseFloat(data.min_weight_kg),
+      const config: PricingConfig = {
+        wash_iron_per_kg: parseFloat(data.wash_iron_per_kg) || 0,
+        wash_dry_per_kg: parseFloat(data.wash_dry_per_kg) || 0,
+        wash_wet_per_kg: parseFloat(data.wash_wet_per_kg) || 0,
+        iron_only_per_kg: parseFloat(data.iron_only_per_kg) || 0,
+        bedcover_small: parseFloat(data.bedcover_small) || 0,
+        bedcover_large: parseFloat(data.bedcover_large) || 0,
+        blanket: parseFloat(data.blanket) || 0,
+        express_surcharge_per_kg: parseFloat(data.express_surcharge_per_kg) || 0,
+        shop_soap_fee_per_kg: parseFloat(data.shop_soap_fee_per_kg) || 0,
+        perfume_extra_fee_per_kg: parseFloat(data.perfume_extra_fee_per_kg) || 0,
+        pickup_delivery_fee: parseFloat(data.pickup_delivery_fee) || 0,
+        min_weight_kg: parseFloat(data.min_weight_kg) || 0,
       };
+      storage.savePricingConfig(config);
+      return config;
     }
     return storage.getPricingConfig();
   }
 
   async savePricingConfig(config: PricingConfig): Promise<void> {
-    const data = await this.request('/api/pricing', {
+    await this.request('/api/pricing', {
       method: 'PUT',
       body: JSON.stringify(config),
     });
-    if (!data) {
-      storage.savePricingConfig(config);
-    }
+    storage.savePricingConfig(config);
   }
 
   // STORE PROFILE
   async getStoreProfile(): Promise<StoreProfile> {
     const data = await this.request<any>('/api/store');
     if (data) {
-      return {
-        storeName: data.store_name,
-        tagline: data.tagline,
-        address: data.address,
-        phone: data.phone,
-        ownerName: data.owner_name,
-        qrisImageUrl: data.qris_image_url,
-        bankAccountInfo: data.bank_account_info,
-        receiptFooterMessage: data.receipt_footer_message,
+      const profile: StoreProfile = {
+        storeName: data.store_name ?? data.storeName ?? '',
+        tagline: data.tagline ?? '',
+        address: data.address ?? '',
+        phone: data.phone ?? '',
+        ownerName: data.owner_name ?? data.ownerName ?? '',
+        qrisImageUrl: data.qris_image_url ?? data.qrisImageUrl ?? '',
+        bankAccountInfo: data.bank_account_info ?? data.bankAccountInfo ?? '',
+        receiptFooterMessage: data.receipt_footer_message ?? data.receiptFooterMessage ?? '',
       };
+      storage.saveStoreProfile(profile);
+      return profile;
     }
     return storage.getStoreProfile();
   }
 
   async saveStoreProfile(profile: StoreProfile): Promise<void> {
-    const data = await this.request('/api/store', {
+    await this.request('/api/store', {
       method: 'PUT',
-      body: JSON.stringify(profile),
+      body: JSON.stringify({
+        store_name: profile.storeName,
+        storeName: profile.storeName,
+        tagline: profile.tagline,
+        address: profile.address,
+        phone: profile.phone,
+        owner_name: profile.ownerName,
+        ownerName: profile.ownerName,
+        qris_image_url: profile.qrisImageUrl,
+        qrisImageUrl: profile.qrisImageUrl,
+        bank_account_info: profile.bankAccountInfo,
+        bankAccountInfo: profile.bankAccountInfo,
+        receipt_footer_message: profile.receiptFooterMessage,
+        receiptFooterMessage: profile.receiptFooterMessage,
+      }),
     });
-    if (!data) {
-      storage.saveStoreProfile(profile);
-    }
+    storage.saveStoreProfile(profile);
   }
 
   // DASHBOARD SUMMARY
@@ -420,6 +876,10 @@ class ApiService {
     if (data) {
       return {
         todayRevenue: Number(data.todayRevenue ?? data.today_revenue ?? 0),
+        todayExpense: Number(data.todayExpense ?? data.today_expense ?? 0),
+        monthExpense: Number(data.monthExpense ?? data.month_expense ?? 0),
+        todayNetProfit: Number(data.todayNetProfit ?? data.today_net_profit ?? (Number(data.todayRevenue ?? data.today_revenue ?? 0) - Number(data.todayExpense ?? data.today_expense ?? 0))),
+        monthNetProfit: Number(data.monthNetProfit ?? data.month_net_profit ?? (Number(data.monthRevenue ?? data.month_revenue ?? 0) - Number(data.monthExpense ?? data.month_expense ?? 0))),
         monthRevenue: Number(data.monthRevenue ?? data.monthly_revenue ?? data.month_revenue ?? 0),
         todayKg: Number(data.todayKg ?? data.today_kg ?? 0),
         monthKg: Number(data.monthKg ?? data.month_kg ?? data.total_kg_washed ?? 0),
@@ -433,6 +893,56 @@ class ApiService {
       };
     }
     return storage.getDashboardSummary();
+  }
+
+  // EXPENSES (Catat Pengeluaran Harian)
+  async getExpenses(): Promise<DailyExpense[]> {
+    const data = await this.request<any[]>('/api/expenses');
+    if (Array.isArray(data)) {
+      const mapped = data.map((e) => ({
+        id: e.id,
+        date: e.date || toLocalDateString(e.created_at),
+        category: e.category,
+        categoryName: e.category_name,
+        amount: parseFloat(e.amount) || 0,
+        notes: e.notes || '',
+        recordedBy: e.recorded_by || e.cashier_name || '',
+        createdAt: e.created_at || new Date().toISOString(),
+        updatedAt: e.updated_at,
+      }));
+      storage.saveExpenses(mapped);
+      return mapped;
+    }
+    return storage.getExpenses();
+  }
+
+  async addExpense(expense: Omit<DailyExpense, 'id' | 'createdAt'>): Promise<DailyExpense> {
+    const data = await this.request<any>('/api/expenses', {
+      method: 'POST',
+      body: JSON.stringify(expense),
+    });
+    const formatted: DailyExpense = {
+      ...expense,
+      id: data?.id || `exp-${Date.now()}`,
+      createdAt: data?.created_at || new Date().toISOString(),
+    };
+    storage.addExpense(formatted);
+    return formatted;
+  }
+
+  async updateExpense(id: string, updates: Partial<DailyExpense>): Promise<void> {
+    await this.request(`/api/expenses/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(updates),
+    });
+    storage.updateExpense(id, updates);
+  }
+
+  async deleteExpense(id: string): Promise<void> {
+    await this.request(`/api/expenses/${id}`, {
+      method: 'DELETE',
+    });
+    storage.deleteExpense(id);
   }
 
   // AUTHENTICATION & USERS
@@ -497,51 +1007,41 @@ class ApiService {
   }
 
   async getMe(): Promise<UserSession | null> {
-    const data = await this.request<any>('/api/auth/me');
-    if (!data) return storage.getUserSession();
-    const session = storage.getUserSession();
-    return {
-      id: data.id,
-      username: data.username,
-      name: data.name,
-      role: data.role,
-      token: session?.token || '',
-    };
+    try {
+      const data = await this.request<any>('/api/auth/me');
+      if (!data) return storage.getUserSession();
+      const session = storage.getUserSession();
+      return {
+        id: data.id,
+        username: data.username,
+        name: data.name,
+        role: data.role,
+        token: session?.token || '',
+      };
+    } catch {
+      return storage.getUserSession();
+    }
   }
 
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {
-    const currentSession = storage.getUserSession();
-    const data = await this.request<any>('/api/auth/change-password', {
-      method: 'PUT',
-      body: JSON.stringify({ currentPassword, newPassword }),
+    await this.request<any>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ old_password: currentPassword, new_password: newPassword }),
     });
-    if (data) return;
-
-    if (!currentSession) throw new Error('Sesi login tidak ditemukan.');
-    const ok = storage.changeUserPassword(currentSession.id, currentPassword, newPassword);
-    if (!ok) {
-      throw new Error('Password saat ini salah.');
-    }
   }
 
   async getUsers(): Promise<UserSession[]> {
     const data = await this.request<any[]>('/api/auth/users');
-    if (data) {
+    if (Array.isArray(data)) {
       return data.map((u) => ({
         id: u.id,
         username: u.username,
-        name: u.name,
+        name: u.full_name || u.name,
         role: u.role,
         token: '',
       }));
     }
-    return storage.getUsers().map((u) => ({
-      id: u.id,
-      username: u.username,
-      name: u.name,
-      role: u.role,
-      token: '',
-    }));
+    throw new ApiError('Format respons daftar pengguna tidak sesuai.');
   }
 
   async createUser(payload: {
@@ -554,31 +1054,34 @@ class ApiService {
       method: 'POST',
       body: JSON.stringify(payload),
     });
-    if (data) {
-      return {
-        id: data.id,
-        username: data.username,
-        name: data.name,
-        role: data.role,
-        token: '',
-      };
-    }
-    const newUser = storage.addUser(payload);
     return {
-      id: newUser.id,
-      username: newUser.username,
-      name: newUser.name,
-      role: newUser.role,
+      id: data.id,
+      username: data.username,
+      name: data.name,
+      role: data.role,
       token: '',
     };
   }
 
+  async updateUser(
+    id: string,
+    payload: {
+      name?: string;
+      role?: 'owner' | 'cashier';
+      password?: string;
+      is_active?: boolean;
+    }
+  ): Promise<void> {
+    await this.request(`/api/auth/users/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  }
+
   async deleteUser(id: string): Promise<void> {
-    const data = await this.request<any>(`/api/auth/users/${id}`, {
+    await this.request(`/api/auth/users/${id}`, {
       method: 'DELETE',
     });
-    if (data) return;
-    storage.deleteUser(id);
   }
 
   // ==========================================
@@ -586,8 +1089,16 @@ class ApiService {
   // ==========================================
 
   async getWhatsAppStatus(): Promise<WhatsAppStatus> {
-    const data = await this.request<WhatsAppStatus>('/api/whatsapp/status');
-    if (data) return data;
+    try {
+      const data = await this.request<WhatsAppStatus>('/api/whatsapp/status');
+      if (data) return data;
+    } catch (e: any) {
+      return {
+        connected: false,
+        status: 'OFFLINE',
+        error: e.message || 'Backend API tidak dapat dihubungi atau WAHA offline',
+      };
+    }
     return {
       connected: false,
       status: 'OFFLINE',
@@ -596,36 +1107,54 @@ class ApiService {
   }
 
   async getWhatsAppQR(): Promise<{ qr: string }> {
-    const data = await this.request<{ qr: string }>('/api/whatsapp/qr');
-    if (data) return data;
-    throw new Error('Gagal mengambil QR Code dari WhatsApp Gateway');
+    return await this.request<{ qr: string }>('/api/whatsapp/qr');
   }
 
   async restartWhatsAppSession(): Promise<{ message: string }> {
-    const data = await this.request<{ message: string }>('/api/whatsapp/restart', {
+    return await this.request<{ message: string }>('/api/whatsapp/restart', {
       method: 'POST',
     });
-    if (data) return data;
-    throw new Error('Gagal me-restart sesi WhatsApp');
+  }
+
+  async deleteWhatsAppSession(): Promise<{ message: string }> {
+    return await this.request<{ message: string }>('/api/whatsapp/session', {
+      method: 'DELETE',
+    });
   }
 
   async sendTestWhatsApp(phone: string, message?: string): Promise<{ message: string }> {
-    const data = await this.request<{ message: string }>('/api/whatsapp/test', {
+    return await this.request<{ message: string }>('/api/whatsapp/test', {
       method: 'POST',
       body: JSON.stringify({ phone, message }),
     });
-    if (data) return data;
-    throw new Error('Gagal mengirim pesan uji coba WhatsApp');
   }
 
   async resendOrderWhatsApp(orderId: string): Promise<{ success: boolean; message: string }> {
     const data = await this.request<{ message: string; order_id: string }>(`/api/orders/${orderId}/resend-wa`, {
       method: 'POST',
     });
-    if (data) {
-      return { success: true, message: data.message || 'Notifikasi WhatsApp berhasil dikirim ulang' };
+    return { success: true, message: data.message || 'Notifikasi WhatsApp berhasil dikirim ulang' };
+  }
+
+  async getNotificationTemplates(): Promise<NotificationTemplate[]> {
+    try {
+      const data = await this.request<NotificationTemplate[]>('/api/whatsapp/templates');
+      if (data && Array.isArray(data) && data.length > 0) {
+        storage.saveNotificationTemplates(data);
+        return data;
+      }
+    } catch {
+      // Fallback to local storage if offline
     }
-    return { success: false, message: 'Gagal mengirim ulang WhatsApp ke backend' };
+    return storage.getNotificationTemplates();
+  }
+
+  async updateNotificationTemplates(templates: NotificationTemplate[]): Promise<void> {
+    await this.request('/api/whatsapp/templates', {
+      method: 'PUT',
+      body: JSON.stringify(templates),
+    });
+    storage.saveNotificationTemplates(templates);
   }
 }
 

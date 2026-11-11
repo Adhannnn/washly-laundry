@@ -58,6 +58,8 @@ func main() {
 	inventoryHandler := handlers.NewInventoryHandler(db)
 	pricingHandler := handlers.NewPricingHandler(db)
 	storeHandler := handlers.NewStoreHandler(db)
+	expenseHandler := handlers.NewExpenseHandler(db)
+	categoryHandler := handlers.NewCategoryHandler(db)
 
 	// Setup Chi Router
 	r := chi.NewRouter()
@@ -120,7 +122,10 @@ func main() {
 		protected.Get("/api/whatsapp/status", waHandler.GetStatus)
 		protected.Get("/api/whatsapp/qr", waHandler.GetQR)
 		protected.Post("/api/whatsapp/restart", waHandler.RestartSession)
+		protected.With(appMiddleware.RequireRole("owner")).Delete("/api/whatsapp/session", waHandler.DeleteSession)
 		protected.Post("/api/whatsapp/test", waHandler.SendTestMessage)
+		protected.Get("/api/whatsapp/templates", waHandler.GetTemplates)
+		protected.With(appMiddleware.RequireRole("owner")).Put("/api/whatsapp/templates", waHandler.UpdateTemplates)
 
 		// Inventory & Retail Products
 		protected.Get("/api/inventory", inventoryHandler.GetProducts)
@@ -152,6 +157,23 @@ func main() {
 		protected.Post("/api/customers", customerHandler.CreateCustomer)
 		protected.Get("/api/customers/{id}", customerHandler.GetCustomer)
 		protected.Put("/api/customers/{id}", customerHandler.UpdateCustomer)
+
+		// Daily Expenses (Kas Keluar Operasional Outlet)
+		protected.Get("/api/expenses", expenseHandler.GetExpenses)
+		protected.Post("/api/expenses", expenseHandler.CreateExpense)
+		protected.Put("/api/expenses/{id}", expenseHandler.UpdateExpense)
+		protected.With(appMiddleware.RequireRole("owner")).Delete("/api/expenses/{id}", expenseHandler.DeleteExpense)
+
+		// Configurable Categories (Products & Services)
+		protected.Get("/api/categories/products", categoryHandler.GetProductCategories)
+		protected.With(appMiddleware.RequireRole("owner")).Post("/api/categories/products", categoryHandler.CreateProductCategory)
+		protected.With(appMiddleware.RequireRole("owner")).Put("/api/categories/products/{id}", categoryHandler.UpdateProductCategory)
+		protected.With(appMiddleware.RequireRole("owner")).Delete("/api/categories/products/{id}", categoryHandler.DeleteProductCategory)
+
+		protected.Get("/api/categories/services", categoryHandler.GetServiceCategories)
+		protected.With(appMiddleware.RequireRole("owner")).Post("/api/categories/services", categoryHandler.CreateServiceCategory)
+		protected.With(appMiddleware.RequireRole("owner")).Put("/api/categories/services/{id}", categoryHandler.UpdateServiceCategory)
+		protected.With(appMiddleware.RequireRole("owner")).Delete("/api/categories/services/{id}", categoryHandler.DeleteServiceCategory)
 	})
 
 	// Server Configuration & Graceful Shutdown

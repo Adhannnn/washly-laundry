@@ -31,17 +31,22 @@ type Customer struct {
 
 // Service representation (100% Configurable laundry service)
 type Service struct {
-	ID               string    `json:"id"`
-	Code             string    `json:"code"`
-	Name             string    `json:"name"`
-	Category         string    `json:"category"`
-	Unit             string    `json:"unit"`
-	BasePrice        float64   `json:"base_price"`
-	EstDurationHours int       `json:"est_duration_hours"`
-	IsActive         bool      `json:"is_active"`
-	SortOrder        int       `json:"sort_order"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ID                 string     `json:"id"`
+	Code               string     `json:"code"`
+	Name               string     `json:"name"`
+	Category           string     `json:"category"`
+	Unit               string     `json:"unit"`
+	BasePrice          float64    `json:"base_price"`
+	EstDurationHours   int        `json:"est_duration_hours"`
+	EstDurationMinutes int        `json:"est_duration_minutes"`
+	RequiresIroning    bool       `json:"requires_ironing"`
+	PricingModel       string     `json:"pricing_model"`
+	Description        string     `json:"description"`
+	IsActive           bool       `json:"is_active"`
+	SortOrder          int        `json:"sort_order"`
+	DeletedAt          *time.Time `json:"deleted_at,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
 }
 
 // ServiceAddon representation (Parfum, Sabun, Express)
@@ -229,4 +234,59 @@ type DashboardSummary struct {
 	CashRevenueSnake   float64 `json:"cash_revenue"`
 	QrisRevenue        float64 `json:"qrisRevenue"`
 	QrisRevenueSnake   float64 `json:"qris_revenue"`
+	TodayExpense       float64 `json:"todayExpense"`
+	TodayExpenseSnake  float64 `json:"today_expense"`
+	MonthExpense       float64 `json:"monthExpense"`
+	MonthExpenseSnake  float64 `json:"month_expense"`
+	TodayNetProfit     float64 `json:"todayNetProfit"`
+	TodayNetProfitSnake float64 `json:"today_net_profit"`
+}
+
+// DailyExpense representation for operational outlet expenses
+type DailyExpense struct {
+	ID           string    `json:"id"`
+	Date         string    `json:"date"`
+	Category     string    `json:"category"`
+	CategoryName string    `json:"category_name,omitempty"`
+	Amount       float64   `json:"amount"`
+	Notes        string    `json:"notes"`
+	RecordedBy   string    `json:"recorded_by"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// NotificationTemplate representation for configurable WhatsApp notifications
+type NotificationTemplate struct {
+	ID        string    `json:"id"`
+	Status    string    `json:"status"`
+	Title     string    `json:"title"`
+	Template  string    `json:"template"`
+	IsActive  bool      `json:"is_active"`
+	SortOrder int       `json:"sort_order"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// ProductCategory representation for configurable retail goods & supplies categories
+type ProductCategory struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Icon        string    `json:"icon"`
+	Description string    `json:"description"`
+	SortOrder   int       `json:"sort_order"`
+	IsActive    bool      `json:"is_active"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// ServiceCategory representation for configurable laundry service categories
+type ServiceCategory struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Icon        string    `json:"icon"`
+	Description string    `json:"description"`
+	SortOrder   int       `json:"sort_order"`
+	IsActive    bool      `json:"is_active"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }

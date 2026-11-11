@@ -14,17 +14,21 @@ import {
   ChevronRight,
   TrendingUp,
   Loader2,
+  Wallet,
+  TrendingDown,
 } from 'lucide-react';
 import {
   LaundryOrder,
   DashboardSummary,
   StoreProfile,
   OrderStatus,
+  DailyExpense,
 } from '../../types';
 import {
   formatRupiah,
   generateReadyWhatsAppUrl,
   generateWhatsAppReceiptUrl,
+  toLocalDateString,
 } from '../../utils/formatters';
 import { getNextOrderStatus, needsIroning } from '../../utils/orderWorkflow';
 
@@ -35,6 +39,8 @@ interface OverviewTabProps {
   onNavigateTab: (tab: string) => void;
   onUpdateOrderStatus: (orderId: string, newStatus: OrderStatus) => Promise<void> | void;
   onSelectOrder: (order: LaundryOrder) => void;
+  expenses?: DailyExpense[];
+  onOpenExpenseModal?: () => void;
 }
 
 export const OverviewTab: React.FC<OverviewTabProps> = ({
@@ -44,6 +50,8 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   onNavigateTab,
   onUpdateOrderStatus,
   onSelectOrder,
+  expenses = [],
+  onOpenExpenseModal,
 }) => {
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
 
@@ -60,11 +68,17 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   };
 
   // Filter active and ready orders for pipeline
-  const activeOrders = orders.filter(o =>
+  const activeOrders = orders.filter((o) =>
     ['received', 'washing', 'drying', 'ironing'].includes(o.status)
   );
-  const readyOrders = orders.filter(o => o.status === 'ready');
+  const readyOrders = orders.filter((o) => o.status === 'ready');
   const recentOrders = orders.slice(0, 6);
+
+  // Filter today's expenses
+  const todayDateStr = toLocalDateString();
+  const todayExpenses = expenses.filter(
+    (e) => (e.date || toLocalDateString(e.createdAt)) === todayDateStr
+  );
 
   const getStatusBadge = (status: OrderStatus) => {
     switch (status) {
@@ -87,7 +101,8 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     }
   };
 
-
+  const netProfitToday =
+    summary?.todayNetProfit ?? ((summary?.todayRevenue || 0) - (summary?.todayExpense || 0));
 
   return (
     <div className="space-y-6">
@@ -99,54 +114,145 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
               {storeProfile.storeName || 'Washly Laundry'}
             </h1>
+            <p className="text-xs text-cyan-200 mt-1">
+              Ringkasan performa omset, pengeluaran kas operasional, dan antrean cucian
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               onClick={() => onNavigateTab('laundry_pos')}
-              className="flex items-center gap-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold px-4 py-2.5 rounded-xl shadow-md transition-all active:scale-95 text-sm"
+              className="flex items-center gap-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold px-4 py-2.5 rounded-xl shadow-md transition-all active:scale-95 text-sm cursor-pointer"
             >
               <Plus size={18} />
               <span>Kasir Laundry Baru</span>
             </button>
             <button
               onClick={() => onNavigateTab('retail_pos')}
-              className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white font-medium px-4 py-2.5 rounded-xl border border-white/20 transition-all text-sm backdrop-blur-xs"
+              className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white font-medium px-4 py-2.5 rounded-xl border border-white/20 transition-all text-sm backdrop-blur-xs cursor-pointer"
             >
               <Boxes size={18} />
               <span>Jual Retail Minuman/Sabun</span>
+            </button>
+            <button
+              onClick={() => {
+                if (onOpenExpenseModal) onOpenExpenseModal();
+                else onNavigateTab('expenses');
+              }}
+              className="flex items-center gap-2 bg-rose-500/25 hover:bg-rose-500/40 text-rose-200 font-semibold px-4 py-2.5 rounded-xl border border-rose-400/40 transition-all text-sm backdrop-blur-xs cursor-pointer"
+            >
+              <Wallet size={18} className="text-rose-300" />
+              <span>Catat Pengeluaran</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* Primary KPI Metrics */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Omset Hari Ini */}
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Omset Hari Ini
-            </span>
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
-              <DollarSign size={20} />
+      {/* 1. Ringkasan Finansial Hari Ini (Omset, Pengeluaran & Pendapatan Bersih) */}
+      <div>
+        <div className="flex items-center justify-between mb-2.5">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            Kinerja Finansial Hari Ini
+          </h2>
+          <button
+            onClick={() => onNavigateTab('expenses')}
+            className="text-xs font-bold text-cyan-700 hover:text-cyan-800 flex items-center gap-1 cursor-pointer"
+          >
+            Buku Kas Pengeluaran <ChevronRight size={14} />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {/* Omset Hari Ini */}
+          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-shadow">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Pemasukan Kotor (Omset)
+              </span>
+              <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center font-bold">
+                <DollarSign size={20} />
+              </div>
+            </div>
+            <div className="mt-3">
+              <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
+                {formatRupiah(summary?.todayRevenue || 0)}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 mt-2 text-xs text-slate-500">
+                <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md font-semibold">
+                  <Banknote size={12} /> Cash: {formatRupiah(summary?.cashRevenue || 0)}
+                </span>
+                <span className="inline-flex items-center gap-1 text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-md font-semibold">
+                  <CreditCard size={12} /> QRIS: {formatRupiah(summary?.qrisRevenue || 0)}
+                </span>
+              </div>
             </div>
           </div>
-          <div className="mt-3">
-            <div className="text-2xl font-extrabold text-slate-900">
-              {formatRupiah(summary?.todayRevenue || 0)}
+
+          {/* Pengeluaran Kas Hari Ini */}
+          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-shadow">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-rose-600">
+                Pengeluaran Kas Hari Ini
+              </span>
+              <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold">
+                <Wallet size={20} />
+              </div>
             </div>
-            <div className="flex items-center gap-3 mt-2 text-xs text-slate-500">
-              <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md font-semibold">
-                <Banknote size={12} /> Cash: {formatRupiah(summary?.cashRevenue || 0)}
+            <div className="mt-3">
+              <div className="text-2xl font-extrabold text-rose-600 tabular-nums">
+                {formatRupiah(summary?.todayExpense || 0)}
+              </div>
+              <div className="flex items-center justify-between mt-2 text-xs text-slate-500">
+                <span>Biaya operasional outlet keluar</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onOpenExpenseModal) onOpenExpenseModal();
+                    else onNavigateTab('expenses');
+                  }}
+                  className="inline-flex items-center gap-1 font-bold text-rose-600 hover:text-rose-700 underline cursor-pointer"
+                >
+                  <Plus size={13} />
+                  <span>Catat</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Pendapatan Bersih (Net Profit) */}
+          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-shadow sm:col-span-2 lg:col-span-1">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Pendapatan Bersih (Net Profit)
               </span>
-              <span className="inline-flex items-center gap-1 text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-md font-semibold">
-                <CreditCard size={12} /> QRIS: {formatRupiah(summary?.qrisRevenue || 0)}
-              </span>
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold ${
+                  netProfitToday >= 0
+                    ? 'bg-emerald-50 text-emerald-600'
+                    : 'bg-rose-50 text-rose-600'
+                }`}
+              >
+                {netProfitToday >= 0 ? <TrendingUp size={20} /> : <TrendingDown size={20} />}
+              </div>
+            </div>
+            <div className="mt-3">
+              <div
+                className={`text-2xl font-extrabold tabular-nums ${
+                  netProfitToday >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                }`}
+              >
+                {formatRupiah(netProfitToday)}
+              </div>
+              <p className="text-xs text-slate-500 mt-2">
+                Pemasukan kotor dikurangi pengeluaran harian
+              </p>
             </div>
           </div>
         </div>
+      </div>
 
+      {/* 2. Status Operasional Cucian */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {/* Total Kg Dicuci */}
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
@@ -158,7 +264,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             </div>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-extrabold text-slate-900">
+            <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
               {(summary?.todayKg || 0).toFixed(1)} <span className="text-base font-medium text-slate-500">kg</span>
             </div>
             <p className="text-xs text-slate-500 mt-2 flex items-center gap-1">
@@ -179,7 +285,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             </div>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-extrabold text-slate-900">
+            <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
               {summary?.activeOrdersCount || 0} <span className="text-base font-medium text-slate-500">pesanan</span>
             </div>
             <p className="text-xs text-slate-500 mt-2">
@@ -199,7 +305,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             </div>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-extrabold text-slate-900">
+            <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
               {summary?.readyOrdersCount || 0} <span className="text-base font-medium text-slate-500">paket</span>
             </div>
             <p className="text-xs text-purple-700 font-medium mt-2 flex items-center gap-1">
@@ -229,7 +335,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               </div>
               <button
                 onClick={() => onNavigateTab('orders')}
-                className="px-3 py-1.5 bg-amber-200 hover:bg-amber-300 text-amber-900 rounded-xl text-xs font-bold transition-colors"
+                className="px-3 py-1.5 bg-amber-200 hover:bg-amber-300 text-amber-900 rounded-xl text-xs font-bold transition-colors cursor-pointer"
               >
                 Lihat Tagihan
               </button>
@@ -253,7 +359,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               </div>
               <button
                 onClick={() => onNavigateTab('inventory')}
-                className="px-3 py-1.5 bg-rose-200 hover:bg-rose-300 text-rose-900 rounded-xl text-xs font-bold transition-colors"
+                className="px-3 py-1.5 bg-rose-200 hover:bg-rose-300 text-rose-900 rounded-xl text-xs font-bold transition-colors cursor-pointer"
               >
                 Restock Sekarang
               </button>
@@ -261,6 +367,74 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           )}
         </div>
       )}
+
+      {/* 3. Pengeluaran Hari Ini (Ringkasan Kas Keluar) */}
+      <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2.5 bg-rose-50 rounded-xl text-rose-600 border border-rose-100">
+              <Wallet size={18} />
+            </div>
+            <div>
+              <h3 className="font-bold text-slate-900 text-sm sm:text-base">
+                Pengeluaran Kas Keluar Hari Ini ({todayExpenses.length})
+              </h3>
+              <p className="text-xs text-slate-500">
+                Biaya deterjen, token listrik, galon air, dan operasional hari ini
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={() => onNavigateTab('expenses')}
+            className="text-xs font-bold text-cyan-700 hover:text-cyan-800 flex items-center gap-1 cursor-pointer"
+          >
+            Lihat Riwayat <ChevronRight size={14} />
+          </button>
+        </div>
+
+        {todayExpenses.length === 0 ? (
+          <div className="p-5 bg-slate-50/70 rounded-xl border border-dashed border-slate-200 text-center">
+            <p className="text-xs font-medium text-slate-500">
+              Belum ada catatan pengeluaran kas keluar untuk hari ini.
+            </p>
+            <button
+              onClick={() => {
+                if (onOpenExpenseModal) onOpenExpenseModal();
+                else onNavigateTab('expenses');
+              }}
+              className="inline-flex items-center gap-1.5 mt-2 text-xs font-bold text-cyan-700 hover:underline cursor-pointer"
+            >
+              <Plus size={14} />
+              <span>Catat Pengeluaran Pertama Hari Ini</span>
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {todayExpenses.slice(0, 6).map((exp) => (
+              <div
+                key={exp.id}
+                className="p-3.5 bg-slate-50/70 hover:bg-white rounded-xl border border-slate-200 transition-colors flex justify-between items-start"
+              >
+                <div className="min-w-0 pr-2">
+                  <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                    {exp.categoryName || exp.category}
+                  </span>
+                  <p className="text-xs font-semibold text-slate-800 mt-1 truncate">
+                    {exp.notes || 'Pengeluaran operasional'}
+                  </p>
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    Dicatat oleh: {exp.recordedBy || 'Kasir'}
+                  </p>
+                </div>
+                <span className="text-xs font-bold text-rose-600 tabular-nums shrink-0">
+                  {formatRupiah(exp.amount)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Ready Orders: Quick WhatsApp notification dispatch */}
       {readyOrders.length > 0 && (
@@ -281,7 +455,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             </div>
             <button
               onClick={() => onNavigateTab('orders')}
-              className="text-xs font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-1"
+              className="text-xs font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-1 cursor-pointer"
             >
               Lihat Semua <ChevronRight size={14} />
             </button>
@@ -328,7 +502,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                       href={waUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2 px-3 rounded-lg flex items-center justify-center gap-1.5 transition-colors shadow-2xs"
+                      className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2 px-3 rounded-lg flex items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
                     >
                       <Send size={13} />
                       <span>Kirim WA</span>
@@ -337,7 +511,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                       type="button"
                       disabled={updatingStatusId !== null}
                       onClick={() => handleUpdateStatus(order.id, 'completed')}
-                      className="bg-slate-100 hover:bg-slate-200 disabled:opacity-60 disabled:cursor-not-allowed text-slate-700 text-xs font-semibold py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1"
+                      className="bg-slate-100 hover:bg-slate-200 disabled:opacity-60 disabled:cursor-not-allowed text-slate-700 text-xs font-semibold py-2 px-3 rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
                       title="Tandai sudah diambil oleh pelanggan"
                     >
                       {updatingStatusId === order.id ? (
@@ -370,7 +544,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           </div>
           <button
             onClick={() => onNavigateTab('orders')}
-            className="text-xs font-bold text-cyan-700 hover:text-cyan-800 flex items-center gap-1"
+            className="text-xs font-bold text-cyan-700 hover:text-cyan-800 flex items-center gap-1 cursor-pointer"
           >
             Buka Tabel Pesanan <ChevronRight size={14} />
           </button>
@@ -383,9 +557,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             <p className="text-xs text-slate-500 mt-1">Tidak ada cucian yang sedang diproses saat ini.</p>
             <button
               onClick={() => onNavigateTab('laundry_pos')}
-              className="mt-3 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-xl text-xs font-bold"
+              className="inline-flex items-center gap-1.5 mt-3 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-xl text-xs font-bold cursor-pointer"
             >
-              + Input Cucian Baru
+              <Plus size={14} />
+              <span>Input Cucian Baru</span>
             </button>
           </div>
         ) : (
@@ -442,7 +617,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                         type="button"
                         disabled={updatingStatusId !== null}
                         onClick={() => handleUpdateStatus(order.id, nextStatus)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-700 disabled:bg-cyan-800/60 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs active:scale-95 transition-all"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-700 disabled:bg-cyan-800/60 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs active:scale-95 transition-all cursor-pointer"
                       >
                         {updatingStatusId === order.id ? (
                           <>
@@ -474,7 +649,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           </div>
           <button
             onClick={() => onNavigateTab('orders')}
-            className="text-xs font-bold text-cyan-700 hover:text-cyan-800 flex items-center gap-1"
+            className="text-xs font-bold text-cyan-700 hover:text-cyan-800 flex items-center gap-1 cursor-pointer"
           >
             Lihat Semua Transaksi <ChevronRight size={14} />
           </button>
@@ -542,14 +717,14 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                           href={waUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition-colors"
+                          className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer"
                           title="Kirim Nota via WA"
                         >
                           <Send size={15} />
                         </a>
                         <button
                           onClick={() => onSelectOrder(order)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 transition-colors"
+                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 transition-colors cursor-pointer"
                           title="Lihat Detail Nota"
                         >
                           <ChevronRight size={16} />

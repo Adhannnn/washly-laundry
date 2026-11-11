@@ -11,23 +11,39 @@ import {
   PaymentMethod,
   DashboardSummary,
   UserSession,
+  LaundryService,
+  NotificationTemplate,
+  DailyExpense,
+  ProductCategoryItem,
+  ServiceCategoryItem,
 } from '../types';
+import { toLocalDateString, toLocalMonthString } from '../utils/formatters';
 import {
   defaultStoreProfile,
   defaultPricingConfig,
   defaultInventory,
   defaultStockMovements,
   defaultOrders,
+  defaultServices,
+  defaultNotificationTemplates,
+  defaultExpenses,
+  defaultProductCategories,
+  defaultServiceCategories,
 } from './sampleData';
 
 const KEYS = {
   STORE_PROFILE: 'washly_store_profile',
   PRICING_CONFIG: 'washly_pricing_config',
+  SERVICES: 'washly_services',
+  SERVICE_CATEGORIES: 'washly_service_categories',
+  PRODUCT_CATEGORIES: 'washly_product_categories',
   INVENTORY: 'washly_inventory',
   STOCK_MOVEMENTS: 'washly_stock_movements',
   ORDERS: 'washly_orders',
+  EXPENSES: 'washly_daily_expenses',
   SESSION: 'washly_user_session',
   USERS: 'washly_users',
+  NOTIFICATION_TEMPLATES: 'washly_notification_templates',
 };
 
 export interface StoredUser {
@@ -98,6 +114,158 @@ class StorageService {
 
   savePricingConfig(config: PricingConfig): void {
     localStorage.setItem(KEYS.PRICING_CONFIG, JSON.stringify(config));
+  }
+
+  // 100% CONFIGURABLE LAUNDRY SERVICES
+  getServices(): LaundryService[] {
+    try {
+      const data = localStorage.getItem(KEYS.SERVICES);
+      if (!data) {
+        this.saveServices(defaultServices);
+        return defaultServices;
+      }
+      const parsed = JSON.parse(data);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed
+          .filter((s: LaundryService) => !s.deleted_at)
+          .map((s: LaundryService) => ({
+            ...s,
+            est_duration_minutes:
+              s.est_duration_minutes ||
+              (s.est_duration_hours ? s.est_duration_hours * 60 : 1440),
+            est_duration_hours:
+              s.est_duration_hours ||
+              Math.round((s.est_duration_minutes || 1440) / 60),
+          }));
+      }
+      this.saveServices(defaultServices);
+      return defaultServices;
+    } catch {
+      return defaultServices;
+    }
+  }
+
+  saveServices(services: LaundryService[]): void {
+    localStorage.setItem(KEYS.SERVICES, JSON.stringify(services));
+  }
+
+  saveService(service: LaundryService): void {
+    try {
+      const data = localStorage.getItem(KEYS.SERVICES);
+      let list: LaundryService[] = [];
+      if (data) {
+        list = JSON.parse(data);
+      }
+      if (!Array.isArray(list) || list.length === 0) {
+        list = [...defaultServices];
+      }
+      const idx = list.findIndex((s) => s.id === service.id);
+      if (idx >= 0) {
+        list[idx] = { ...list[idx], ...service };
+      } else {
+        list.push(service);
+      }
+      this.saveServices(list);
+    } catch {
+      const services = this.getServices();
+      const idx = services.findIndex((s) => s.id === service.id);
+      if (idx >= 0) {
+        services[idx] = { ...services[idx], ...service };
+      } else {
+        services.push(service);
+      }
+      this.saveServices(services);
+    }
+  }
+
+  deleteService(id: string): void {
+    try {
+      const data = localStorage.getItem(KEYS.SERVICES);
+      let list: LaundryService[] = [];
+      if (data) {
+        list = JSON.parse(data);
+      }
+      if (!Array.isArray(list) || list.length === 0) {
+        list = [...defaultServices];
+      }
+      const target = list.find((s) => s.id === id);
+      if (target) {
+        target.deleted_at = new Date().toISOString();
+        target.is_active = false;
+      }
+      this.saveServices(list);
+    } catch {
+      const services = this.getServices();
+      const target = services.find((s) => s.id === id);
+      if (target) {
+        target.deleted_at = new Date().toISOString();
+        target.is_active = false;
+        this.saveServices(services);
+      } else {
+        this.saveServices(services.filter((s) => s.id !== id));
+      }
+    }
+  }
+
+  // CONFIGURABLE SERVICE CATEGORIES
+  getServiceCategories(): ServiceCategoryItem[] {
+    try {
+      const data = localStorage.getItem(KEYS.SERVICE_CATEGORIES);
+      if (!data) {
+        this.saveServiceCategories(defaultServiceCategories);
+        return defaultServiceCategories;
+      }
+      const parsed = JSON.parse(data);
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed : defaultServiceCategories;
+    } catch {
+      return defaultServiceCategories;
+    }
+  }
+
+  saveServiceCategories(categories: ServiceCategoryItem[]): void {
+    localStorage.setItem(KEYS.SERVICE_CATEGORIES, JSON.stringify(categories));
+  }
+
+  // CONFIGURABLE PRODUCT CATEGORIES (RETAIL & INVENTORY)
+  getProductCategories(): ProductCategoryItem[] {
+    try {
+      const data = localStorage.getItem(KEYS.PRODUCT_CATEGORIES);
+      if (!data) {
+        this.saveProductCategories(defaultProductCategories);
+        return defaultProductCategories;
+      }
+      const parsed = JSON.parse(data);
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed : defaultProductCategories;
+    } catch {
+      return defaultProductCategories;
+    }
+  }
+
+  saveProductCategories(categories: ProductCategoryItem[]): void {
+    localStorage.setItem(KEYS.PRODUCT_CATEGORIES, JSON.stringify(categories));
+  }
+
+  // 100% CONFIGURABLE WHATSAPP NOTIFICATION TEMPLATES
+  getNotificationTemplates(): NotificationTemplate[] {
+    try {
+      const data = localStorage.getItem(KEYS.NOTIFICATION_TEMPLATES);
+      if (!data) {
+        this.saveNotificationTemplates(defaultNotificationTemplates);
+        return defaultNotificationTemplates;
+      }
+      const parsed = JSON.parse(data);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+      this.saveNotificationTemplates(defaultNotificationTemplates);
+      return defaultNotificationTemplates;
+    } catch {
+      return defaultNotificationTemplates;
+    }
+  }
+
+  saveNotificationTemplates(templates: NotificationTemplate[]): void {
+    localStorage.setItem(KEYS.NOTIFICATION_TEMPLATES, JSON.stringify(templates));
   }
 
   // INVENTORY
@@ -316,7 +484,9 @@ class StorageService {
 
     // Auto deduct shop soap if customer used shop soap
     if (newOrder.soapOption === 'shop_soap' && newOrder.weightKg > 0) {
+      // Auto soap deduction
       const inventory = this.getInventory();
+
       const detergent = inventory.find(
         i => i.category === 'soap' && (i.autoDeductOnWashKg || 0) > 0
       );
@@ -387,13 +557,72 @@ class StorageService {
     return false;
   }
 
+  // EXPENSES (Pencatatan Pengeluaran Kas Harian)
+  getExpenses(): DailyExpense[] {
+    try {
+      const data = localStorage.getItem(KEYS.EXPENSES);
+      if (!data) {
+        this.saveExpenses(defaultExpenses);
+        return defaultExpenses;
+      }
+      return JSON.parse(data);
+    } catch {
+      return defaultExpenses;
+    }
+  }
+
+  saveExpenses(expenses: DailyExpense[]): void {
+    localStorage.setItem(KEYS.EXPENSES, JSON.stringify(expenses));
+  }
+
+  addExpense(expense: Omit<DailyExpense, 'id' | 'createdAt'>): DailyExpense {
+    const expenses = this.getExpenses();
+
+    const newExpense: DailyExpense = {
+      ...expense,
+      id: 'exp-' + Date.now(),
+      createdAt: new Date().toISOString(),
+    };
+    expenses.unshift(newExpense);
+    this.saveExpenses(expenses);
+    return newExpense;
+  }
+
+  updateExpense(id: string, updates: Partial<DailyExpense>): DailyExpense | null {
+    const expenses = this.getExpenses();
+
+    const idx = expenses.findIndex(e => e.id === id);
+    if (idx === -1) return null;
+
+    const updated: DailyExpense = {
+      ...expenses[idx],
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    };
+    expenses[idx] = updated;
+    this.saveExpenses(expenses);
+    return updated;
+  }
+
+  deleteExpense(id: string): boolean {
+    const expenses = this.getExpenses();
+
+    const filtered = expenses.filter(e => e.id !== id);
+    if (filtered.length !== expenses.length) {
+      this.saveExpenses(filtered);
+      return true;
+    }
+    return false;
+  }
+
   // DASHBOARD SUMMARY
   getDashboardSummary(): DashboardSummary {
     const orders = this.getOrders();
     const inventory = this.getInventory();
 
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const monthStr = new Date().toISOString().slice(0, 7);
+
+    const todayStr = toLocalDateString();
+    const monthStr = toLocalMonthString();
 
     let todayRevenue = 0;
     let monthRevenue = 0;
@@ -409,8 +638,8 @@ class StorageService {
     orders.forEach(order => {
       if (order.status === 'canceled') return;
 
-      const orderDate = order.createdAt.slice(0, 10);
-      const orderMonth = order.createdAt.slice(0, 7);
+      const orderDate = toLocalDateString(order.createdAt);
+      const orderMonth = toLocalMonthString(order.createdAt);
 
       // Revenue calculation (only if paid)
       if (order.paymentStatus === 'paid') {
@@ -441,12 +670,33 @@ class StorageService {
       }
     });
 
+    let todayExpense = 0;
+    let monthExpense = 0;
+    const currentExpenses = this.getExpenses();
+    currentExpenses.forEach(exp => {
+      const expDate = exp.date || exp.createdAt.slice(0, 10);
+      const expMonth = expDate.slice(0, 7);
+      if (expDate === todayStr) {
+        todayExpense += exp.amount;
+      }
+      if (expMonth === monthStr) {
+        monthExpense += exp.amount;
+      }
+    });
+
+    const todayNetProfit = todayRevenue - todayExpense;
+    const monthNetProfit = monthRevenue - monthExpense;
+
     const lowStockItemsCount = inventory.filter(
       item => item.stockQuantity <= item.minStockAlert
     ).length;
 
     return {
       todayRevenue,
+      todayExpense,
+      monthExpense,
+      todayNetProfit,
+      monthNetProfit,
       monthRevenue,
       todayKg,
       monthKg,
@@ -466,10 +716,14 @@ class StorageService {
       exportDate: new Date().toISOString(),
       storeProfile: this.getStoreProfile(),
       pricingConfig: this.getPricingConfig(),
+      services: this.getServices(),
+      serviceCategories: this.getServiceCategories(),
+      productCategories: this.getProductCategories(),
       inventory: this.getInventory(),
       stockMovements: this.getStockMovements(),
       orders: this.getOrders(),
-      version: '1.0',
+      expenses: this.getExpenses(),
+      version: '1.1',
     };
     return JSON.stringify(backup, null, 2);
   }
@@ -479,9 +733,13 @@ class StorageService {
       const data = JSON.parse(jsonStr);
       if (data.storeProfile) this.saveStoreProfile(data.storeProfile);
       if (data.pricingConfig) this.savePricingConfig(data.pricingConfig);
+      if (data.services) this.saveServices(data.services);
+      if (data.serviceCategories) this.saveServiceCategories(data.serviceCategories);
+      if (data.productCategories) this.saveProductCategories(data.productCategories);
       if (data.inventory) this.saveInventory(data.inventory);
       if (data.stockMovements) this.saveStockMovements(data.stockMovements);
       if (data.orders) this.saveOrders(data.orders);
+      if (data.expenses) this.saveExpenses(data.expenses);
       return true;
     } catch (e) {
       console.error('Failed to import data', e);
@@ -492,9 +750,13 @@ class StorageService {
   resetToDemoData(): void {
     localStorage.setItem(KEYS.STORE_PROFILE, JSON.stringify(defaultStoreProfile));
     localStorage.setItem(KEYS.PRICING_CONFIG, JSON.stringify(defaultPricingConfig));
+    localStorage.setItem(KEYS.SERVICES, JSON.stringify(defaultServices));
+    localStorage.setItem(KEYS.SERVICE_CATEGORIES, JSON.stringify(defaultServiceCategories));
+    localStorage.setItem(KEYS.PRODUCT_CATEGORIES, JSON.stringify(defaultProductCategories));
     localStorage.setItem(KEYS.INVENTORY, JSON.stringify(defaultInventory));
     localStorage.setItem(KEYS.STOCK_MOVEMENTS, JSON.stringify(defaultStockMovements));
     localStorage.setItem(KEYS.ORDERS, JSON.stringify(defaultOrders));
+    localStorage.setItem(KEYS.EXPENSES, JSON.stringify(defaultExpenses));
     localStorage.setItem(KEYS.USERS, JSON.stringify(defaultUsers));
   }
 

@@ -12,7 +12,21 @@ export const formatRupiah = (amount: number): string => {
 };
 
 export const formatNumber = (num: number): string => {
+  if (num === null || num === undefined || isNaN(num)) return '0';
   return new Intl.NumberFormat('id-ID').format(num);
+};
+
+export const formatThousand = (val: number | string | undefined | null): string => {
+  if (val === null || val === undefined || val === '') return '';
+  const num = typeof val === 'number' ? val : parseInt(val.toString().replace(/\D/g, ''), 10);
+  if (isNaN(num)) return '';
+  return formatNumber(num);
+};
+
+export const parseThousand = (val: string | undefined | null): number => {
+  if (!val) return 0;
+  const digits = val.replace(/\D/g, '');
+  return digits ? parseInt(digits, 10) : 0;
 };
 
 export const formatDate = (dateInput: string | Date): string => {
@@ -37,8 +51,63 @@ export const formatDateTime = (dateInput: string | Date): string => {
   });
 };
 
-export const normalizeWhatsApp = (phone: string): string => {
+/**
+ * Mengonversi Date object atau string tanggal ke format YYYY-MM-DD sesuai waktu lokal perangkat (WIB/local).
+ * Menghindari timezone shift bug saat menggunakan .toISOString().slice(0, 10).
+ */
+export const toLocalDateString = (dateInput?: string | Date | null): string => {
+  if (!dateInput) {
+    const d = new Date();
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
+  if (typeof dateInput === 'string') {
+    const trimmed = dateInput.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      return trimmed;
+    }
+  }
+
+  const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
+  if (isNaN(d.getTime())) return '';
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+/**
+ * Mengonversi Date object atau string tanggal ke format YYYY-MM sesuai waktu lokal perangkat (WIB/local).
+ */
+export const toLocalMonthString = (dateInput?: string | Date | null): string => {
+  if (!dateInput) {
+    const d = new Date();
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    return `${year}-${month}`;
+  }
+
+  if (typeof dateInput === 'string') {
+    const trimmed = dateInput.trim();
+    if (/^\d{4}-\d{2}/.test(trimmed)) {
+      return trimmed.slice(0, 7);
+    }
+  }
+
+  const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
+  if (isNaN(d.getTime())) return '';
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  return `${year}-${month}`;
+};
+
+export const normalizeWhatsApp = (phone?: string | null): string => {
+  if (!phone) return '';
   let cleaned = phone.replace(/\D/g, '');
+  if (!cleaned) return '';
   if (cleaned.startsWith('0')) {
     cleaned = '62' + cleaned.slice(1);
   } else if (!cleaned.startsWith('62')) {

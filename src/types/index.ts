@@ -1,20 +1,26 @@
 // Type definitions for Washly Laundry Dashboard
 
-export type ServiceType = 
-  | 'wash_iron' 
-  | 'wash_dry' 
-  | 'wash_wet' 
-  | 'dry_only'
-  | 'iron_only' 
-  | 'iron_regular'
-  | 'iron_express'
-  | 'drop_off_wash'
-  | 'drop_off_dry'
-  | 'drop_off_wash_dry'
-  | 'bedcover_small' 
-  | 'bedcover_large' 
-  | 'blanket' 
-  | 'custom';
+// 100% Configurable Laundry Service Model
+export interface LaundryService {
+  id: string;
+  code: string;
+  name: string;
+  category: string; // e.g. 'kiloan', 'satuan', 'sepatu', 'karpet', dll
+  unit: string;     // e.g. 'kg', 'pcs', 'meter', 'pasang', 'mesin'
+  base_price: number;
+  est_duration_minutes: number; // Primary unit: durasi estimasi selesai dalam Menit
+  est_duration_hours?: number;  // Optional legacy backward compatibility
+  requires_ironing?: boolean;
+  pricing_model?: 'per_unit' | 'per_mesin' | 'per_kg' | 'per_pcs';
+  description?: string;
+  is_active: boolean;
+  sort_order?: number;
+  badge?: string;
+  deleted_at?: string | null;
+}
+
+// Dynamic ServiceType (string ID of the service, e.g. 'srv_cuci_komplit' or custom ID)
+export type ServiceType = string;
 
 export type DropOffType = 'customer_drop' | 'courier_pickup' | 'delivery_home';
 
@@ -35,7 +41,54 @@ export type OrderStatus =
   | 'completed'    // Selesai / Sudah Diambil
   | 'canceled';    // Dibatalkan
 
-export type ProductCategory = 'soap' | 'beverage' | 'snack' | 'food' | 'supplies' | 'other';
+export type ProductCategory = 'soap' | 'beverage' | 'snack' | 'food' | 'supplies' | 'other' | string;
+
+// Configurable Product Category (Retail Goods & Inventory)
+export interface ProductCategoryItem {
+  id: string;
+  name: string;
+  icon: string;
+  description?: string;
+  sort_order?: number;
+  is_active?: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+// Configurable Laundry Service Category (Kiloan, Satuan, Sepatu, dll)
+export interface ServiceCategoryItem {
+  id: string;
+  name: string;
+  icon: string;
+  description?: string;
+  sort_order?: number;
+  is_active?: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+// Kategori Pengeluaran Operasional Harian
+export type ExpenseCategory =
+  | 'detergent_chemical'  // Beli Deterjen / Sabun / Kimia
+  | 'gas'                 // Beli Gas (LPG) / Boiler
+  | 'electricity'         // Token Listrik
+  | 'water'               // Air PDAM / Galon
+  | 'salary'              // Gaji Karyawan / Uang Makan
+  | 'maintenance'         // Servis Mesin / Perawatan
+  | 'packaging'           // Plastik & Kresek / Hanger
+  | 'other';              // Lain-lain
+
+export interface DailyExpense {
+  id: string;
+  date: string;               // YYYY-MM-DD
+  category: ExpenseCategory;
+  categoryName?: string;
+  amount: number;             // Nominal rupiah
+  notes?: string;             // Catatan pengeluaran (misal: "Beli sabun 5 liter")
+  recordedBy?: string;        // Kasir atau Admin yang mencatat
+  createdAt: string;
+  updatedAt?: string;
+}
 
 export interface PricingConfig {
   // Service rates per mesin (Flat maks 10 kg)
@@ -196,6 +249,10 @@ export interface RetailSale {
 }
 
 export interface DashboardSummary {
+  todayExpense: number;
+  monthExpense: number;
+  todayNetProfit: number;
+  monthNetProfit: number;
   todayRevenue: number;
   monthRevenue: number;
   todayKg: number;
@@ -239,6 +296,20 @@ export interface WhatsAppStatus {
   error?: string;
   timestamp?: string;
 }
+
+export interface NotificationTemplate {
+  id: string;
+  status: OrderStatus;
+  title: string;
+  template: string;
+  is_active: boolean;
+  sort_order: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export type SettingsSubTab = 'pricing' | 'profile' | 'printer' | 'whatsapp' | 'backup' | 'account';
+
 
 
 

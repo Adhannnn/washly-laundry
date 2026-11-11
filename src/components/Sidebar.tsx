@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   LayoutDashboard,
   Shirt,
@@ -10,12 +10,23 @@ import {
   ChevronLeft,
   PanelLeftClose,
   PanelLeftOpen,
+  Wallet,
+  Store,
+  MessageSquare,
+  Download,
+  ShieldCheck,
+  ChevronDown,
+  Printer,
 } from 'lucide-react';
-import { DashboardSummary, UserRole } from '../types';
+import { DashboardSummary, UserRole, SettingsSubTab } from '../types';
+
+export type { SettingsSubTab };
 
 interface SidebarProps {
   activeTab: string;
   setActiveTab: (tab: string) => void;
+  settingsSubTab?: SettingsSubTab;
+  setSettingsSubTab?: (subTab: SettingsSubTab) => void;
   summary: DashboardSummary;
   isMobileMenuOpen: boolean;
   setIsMobileMenuOpen: (open: boolean) => void;
@@ -27,6 +38,8 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   setActiveTab,
+  settingsSubTab = 'pricing',
+  setSettingsSubTab,
   summary,
   isMobileMenuOpen,
   setIsMobileMenuOpen,
@@ -34,66 +47,79 @@ export const Sidebar: React.FC<SidebarProps> = ({
   setIsCollapsed,
   userRole,
 }) => {
+  const [isSettingsExpanded, setIsSettingsExpanded] = useState<boolean>(() => activeTab === 'settings');
+
+  useEffect(() => {
+    if (activeTab === 'settings') {
+      setIsSettingsExpanded(true);
+    }
+  }, [activeTab]);
+
+  const settingsSubItems: { id: SettingsSubTab; label: string; icon: React.ComponentType<{ size?: number; className?: string }> }[] = [
+    { id: 'pricing', label: 'Layanan & Tarif', icon: Sliders },
+    { id: 'profile', label: 'Profil Outlet', icon: Store },
+    { id: 'printer', label: 'Printer Kasir (Eppos)', icon: Printer },
+    { id: 'whatsapp', label: 'Otomasi WhatsApp', icon: MessageSquare },
+    { id: 'backup', label: 'Cadangan Data', icon: Download },
+    { id: 'account', label: 'Akun & Keamanan', icon: ShieldCheck },
+  ];
+
   const navItems = [
     {
       id: 'dashboard',
       label: 'Ringkasan',
-      subtitle: 'Overview & metrik',
       icon: LayoutDashboard,
-      badge: null,
+      hasDot: false,
     },
     {
       id: 'laundry_pos',
       label: 'Kasir Laundry',
-      subtitle: 'Kiloan, setrika & drop-off',
       icon: Shirt,
-      badge: 'Utama',
-      badgeColor: 'bg-cyan-100 text-cyan-800',
+      hasDot: false,
     },
     {
       id: 'retail_pos',
       label: 'Kasir Retail',
-      subtitle: 'Minuman, sabun & snack',
       icon: ShoppingBag,
-      badge: null,
+      hasDot: false,
     },
     {
       id: 'orders',
       label: 'Daftar Pesanan',
-      subtitle: 'Status proses & selesai',
       icon: ClipboardList,
-      badge: (summary?.activeOrdersCount || 0) > 0 ? `${summary.activeOrdersCount} proses` : null,
-      badgeColor: 'bg-blue-100 text-blue-800',
+      hasDot: (summary?.activeOrdersCount || 0) > 0,
+      dotTitle: `${summary?.activeOrdersCount || 0} pesanan aktif`,
     },
     {
       id: 'customers',
       label: 'Data Pelanggan',
-      subtitle: 'Riwayat & loyalitas',
       icon: Users,
-      badge: null,
+      hasDot: false,
+    },
+    {
+      id: 'expenses',
+      label: 'Catat Pengeluaran',
+      icon: Wallet,
+      hasDot: false,
     },
     {
       id: 'inventory',
-      label: 'Manajemen Stok',
-      subtitle: 'Sabun, minuman & mutasi',
+      label: 'Stok',
       icon: Boxes,
-      badge: (summary?.lowStockItemsCount || 0) > 0 ? `${summary.lowStockItemsCount} tipis` : null,
-      badgeColor: 'bg-amber-100 text-amber-800',
+      hasDot: false,
     },
     {
       id: 'settings',
-      label: 'Pengaturan Tarif',
-      subtitle: 'Config harga & profil',
+      label: 'Pengaturan',
       icon: Sliders,
-      badge: 'Config',
-      badgeColor: 'bg-purple-100 text-purple-800',
+      hasDot: false,
     },
   ];
 
   const visibleNavItems = navItems.filter((item) => {
     if (userRole === 'cashier') {
       // Kasir hanya boleh mengakses transaksi POS, daftar cucian, dan data pelanggan
-      return ['laundry_pos', 'retail_pos', 'orders', 'customers'].includes(item.id);
+      return ['laundry_pos', 'retail_pos', 'orders', 'customers', 'expenses'].includes(item.id);
     }
     return true; // Owner memiliki akses penuh
   });
@@ -120,23 +146,101 @@ export const Sidebar: React.FC<SidebarProps> = ({
         } ${isCollapsed ? 'md:w-20' : 'md:w-64'}`}
       >
         <div className="flex-1 py-4 px-3 overflow-y-auto overflow-x-hidden space-y-1">
-          {/* Header text or divider */}
-          {!isCollapsed ? (
-            <div className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400 truncate whitespace-nowrap">
-              {userRole === 'cashier' ? 'Menu Kasir' : 'Menu Utama'}
-            </div>
-          ) : (
-            <div className="h-4" />
-          )}
-
           {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
+            const isSettingsItem = item.id === 'settings';
+
+            if (isSettingsItem) {
+              return (
+                <div key={item.id} className="space-y-0.5">
+                  <button
+                    onClick={() => {
+                      if (isCollapsed) {
+                        setIsCollapsed(false);
+                      }
+                      if (activeTab !== 'settings') {
+                        setActiveTab('settings');
+                        setSettingsSubTab?.(settingsSubTab || 'pricing');
+                        setIsSettingsExpanded(true);
+                      } else {
+                        setIsSettingsExpanded((prev) => !prev);
+                      }
+                    }}
+                    title={isCollapsed ? item.label : undefined}
+                    className={`w-full flex items-center rounded-xl text-left text-sm font-medium transition-all group relative cursor-pointer ${
+                      isCollapsed ? 'justify-center p-2.5' : 'justify-between px-3 py-2.5'
+                    } ${
+                      isActive
+                        ? 'bg-cyan-50 text-cyan-800 font-semibold shadow-xs border border-cyan-200/60'
+                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    <div className={`flex items-center min-w-0 ${isCollapsed ? 'justify-center' : 'gap-3'}`}>
+                      <div
+                        className={`p-2 rounded-lg transition-colors relative shrink-0 ${
+                          isActive
+                            ? 'bg-cyan-600 text-white shadow-xs'
+                            : 'bg-slate-100 text-slate-500 group-hover:bg-slate-200 group-hover:text-slate-700'
+                        }`}
+                      >
+                        <Icon size={19} />
+                      </div>
+
+                      {!isCollapsed && (
+                        <span className="truncate font-medium text-sm">{item.label}</span>
+                      )}
+                    </div>
+
+                    {!isCollapsed && (
+                      <ChevronDown
+                        size={15}
+                        className={`text-slate-400 transition-transform duration-200 shrink-0 ml-2 ${
+                          isSettingsExpanded ? 'rotate-180' : ''
+                        }`}
+                      />
+                    )}
+                  </button>
+
+                  {/* Sub-menu accordion */}
+                  {!isCollapsed && isSettingsExpanded && (
+                    <div className="ml-5 pl-3 border-l-2 border-slate-200/80 space-y-1 my-1 animate-in fade-in duration-150">
+                      {settingsSubItems.map((sub) => {
+                        const SubIcon = sub.icon;
+                        const isSubActive = isActive && settingsSubTab === sub.id;
+                        return (
+                          <button
+                            key={sub.id}
+                            onClick={() => {
+                              setActiveTab('settings');
+                              setSettingsSubTab?.(sub.id);
+                              setIsMobileMenuOpen(false);
+                            }}
+                            className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs transition-all text-left cursor-pointer ${
+                              isSubActive
+                                ? 'bg-cyan-100 text-cyan-900 font-bold shadow-2xs'
+                                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
+                            }`}
+                          >
+                            <SubIcon
+                              size={14}
+                              className={isSubActive ? 'text-cyan-700 shrink-0' : 'text-slate-400 shrink-0'}
+                            />
+                            <span className="truncate">{sub.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
             return (
               <button
                 key={item.id}
                 onClick={() => handleSelectTab(item.id)}
-                title={isCollapsed ? `${item.label} - ${item.subtitle}` : undefined}
+                title={isCollapsed ? item.label : undefined}
                 className={`w-full flex items-center rounded-xl text-left text-sm font-medium transition-all group relative cursor-pointer ${
                   isCollapsed ? 'justify-center p-2.5' : 'justify-between px-3 py-2.5'
                 } ${
@@ -155,29 +259,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     <Icon size={19} />
                     {/* Tiny badge dot when collapsed */}
-                    {isCollapsed && item.badge && (
-                      <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-cyan-600 border-2 border-white" />
+                    {isCollapsed && item.hasDot && (
+                      <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-cyan-600 border-2 border-white" />
                     )}
                   </div>
 
                   {!isCollapsed && (
-                    <div className="min-w-0 truncate whitespace-nowrap">
-                      <div className="truncate font-medium">{item.label}</div>
-                      <div className="text-[11px] font-normal text-slate-400 truncate">
-                        {item.subtitle}
-                      </div>
-                    </div>
+                    <span className="truncate font-medium text-sm">{item.label}</span>
                   )}
                 </div>
 
-                {!isCollapsed && item.badge && (
+                {!isCollapsed && item.hasDot && (
                   <span
-                    className={`ml-2 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 ${
-                      item.badgeColor || 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {item.badge}
-                  </span>
+                    className="w-2 h-2 rounded-full bg-cyan-600 ring-4 ring-cyan-100 shrink-0 ml-2"
+                    title={item.dotTitle}
+                  />
                 )}
               </button>
             );

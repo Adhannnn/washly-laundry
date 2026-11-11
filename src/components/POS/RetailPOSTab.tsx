@@ -11,17 +11,20 @@ import {
   Shirt,
   Banknote,
   QrCode,
-  Building2,
   X,
   ArrowRight,
   User,
   Loader2,
+  Tag,
 } from 'lucide-react';
-import { InventoryItem, OrderItemRetail, PaymentMethod, ProductCategory } from '../../types';
-import { formatRupiah } from '../../utils/formatters';
+import { InventoryItem, OrderItemRetail, PaymentMethod, ProductCategory, ProductCategoryItem, SettingsSubTab } from '../../types';
+import { formatRupiah, formatNumber } from '../../utils/formatters';
+import { CurrencyInput } from '../common/CurrencyInput';
 
 interface RetailPOSTabProps {
   inventory: InventoryItem[];
+  productCategories?: ProductCategoryItem[];
+  onNavigateToSettings?: (subTab?: SettingsSubTab) => void;
   onSwitchTab?: (tab: 'laundry_pos' | 'retail_pos') => void;
   onCompleteRetailSale: (
     items: OrderItemRetail[],
@@ -35,6 +38,8 @@ interface RetailPOSTabProps {
 
 export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
   inventory,
+  productCategories = [],
+  onNavigateToSettings,
   onSwitchTab,
   onCompleteRetailSale,
   onAddItem,
@@ -246,19 +251,28 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
       setAmountPaid(0);
       setIsMobileDrawerOpen(false);
     } catch (err: any) {
-      alert('Gagal menyelesaikan transaksi: ' + (err?.message || 'Terjadi kesalahan'));
+      console.error('[Retail POS] Checkout failed:', err);
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const categories = [
+  const categoriesList = React.useMemo(() => {
+    if (productCategories && productCategories.length > 0) {
+      return productCategories;
+    }
+    return [
+      { id: 'soap', name: 'Sabun & Deterjen', icon: '🫧' },
+      { id: 'beverage', name: 'Minuman', icon: '🥤' },
+      { id: 'snack', name: 'Makanan', icon: '🍪' },
+      { id: 'supplies', name: 'Perlengkapan', icon: '📦' },
+    ];
+  }, [productCategories]);
+
+  const categories = React.useMemo(() => [
     { id: 'all', label: 'Semua Produk' },
-    { id: 'snack', label: '🍪 Makanan' },
-    { id: 'beverage', label: '🥤 Minuman' },
-    { id: 'soap', label: '🫧 Sabun & Deterjen' },
-    { id: 'supplies', label: '📦 Perlengkapan' },
-  ];
+    ...categoriesList.map((c) => ({ id: c.id, label: `${c.icon} ${c.name}` })),
+  ], [categoriesList]);
 
   return (
     <div className="space-y-4 pb-24 lg:pb-8">
@@ -376,6 +390,18 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                   <span>{cat.label}</span>
                 </button>
               ))}
+
+              {onNavigateToSettings && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateToSettings('pricing')}
+                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-cyan-700 bg-cyan-50 hover:bg-cyan-100 transition-colors whitespace-nowrap flex items-center gap-1 cursor-pointer shrink-0 ml-1"
+                  title="Atur Kategori di Pengaturan"
+                >
+                  <Tag size={13} />
+                  <span>Kelola Kategori</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -407,7 +433,15 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
 
                   <div>
                     <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 mb-1">
-                      <span className="uppercase tracking-wider">{item.category}</span>
+                      {(() => {
+                        const catObj = categoriesList.find((c) => c.id.toLowerCase() === item.category?.toLowerCase());
+                        return (
+                          <span className="flex items-center gap-1 font-semibold text-slate-500">
+                            <span>{catObj?.icon || '📦'}</span>
+                            <span>{catObj?.name || 'Retail'}</span>
+                          </span>
+                        );
+                      })()}
                     </div>
 
                     <h3 className="font-bold text-slate-900 text-xs sm:text-sm leading-snug line-clamp-2">
@@ -557,11 +591,11 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
             {/* Payment Method */}
             <div className="space-y-1.5 pt-1">
               <label className="block text-xs font-bold text-slate-700">Metode Pembayaran:</label>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('cash')}
-                  className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                  className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                     paymentMethod === 'cash'
                       ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
                       : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -573,7 +607,7 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('qris')}
-                  className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                  className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                     paymentMethod === 'qris'
                       ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
                       : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -581,18 +615,6 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                 >
                   <QrCode size={14} />
                   <span>QRIS</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('transfer')}
-                  className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1 ${
-                    paymentMethod === 'transfer'
-                      ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <Building2 size={14} />
-                  <span>Transfer</span>
                 </button>
               </div>
             </div>
@@ -606,12 +628,11 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
 
                 <div className="relative">
                   <span className="absolute left-3 top-2.5 text-xs font-bold text-slate-400">Rp</span>
-                  <input
+                  <CurrencyInput
                     id={cashAmountId}
-                    type="number"
-                    placeholder={cartTotal.toString()}
-                    value={amountPaid || ''}
-                    onChange={(e) => setAmountPaid(parseFloat(e.target.value) || 0)}
+                    placeholder={formatNumber(cartTotal)}
+                    value={amountPaid}
+                    onChange={(val) => setAmountPaid(val)}
                     className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 bg-white font-mono font-black text-slate-900 text-base focus:outline-none focus:ring-2 focus:ring-cyan-600 tabular-nums"
                   />
                 </div>
@@ -787,39 +808,30 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
             {/* Payment Method */}
             <div className="space-y-1.5 pt-1">
               <label className="block text-xs font-bold text-slate-700">Metode Bayar:</label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('cash')}
-                  className={`py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  className={`py-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                     paymentMethod === 'cash'
                       ? 'bg-slate-900 text-white border-slate-900'
                       : 'bg-white text-slate-700 border-slate-200'
                   }`}
                 >
-                  💵 Tunai
+                  <Banknote size={14} />
+                  <span>Tunai</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('qris')}
-                  className={`py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  className={`py-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                     paymentMethod === 'qris'
                       ? 'bg-slate-900 text-white border-slate-900'
                       : 'bg-white text-slate-700 border-slate-200'
                   }`}
                 >
-                  📱 QRIS
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('transfer')}
-                  className={`py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                    paymentMethod === 'transfer'
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-700 border-slate-200'
-                  }`}
-                >
-                  🏦 Transfer
+                  <QrCode size={14} />
+                  <span>QRIS</span>
                 </button>
               </div>
             </div>
@@ -828,11 +840,10 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
             {paymentMethod === 'cash' && cartTotal > 0 && (
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
                 <label className="block text-xs font-bold text-slate-700">Uang Diterima:</label>
-                <input
-                  type="number"
-                  placeholder={cartTotal.toString()}
-                  value={amountPaid || ''}
-                  onChange={(e) => setAmountPaid(parseFloat(e.target.value) || 0)}
+                <CurrencyInput
+                  placeholder={formatNumber(cartTotal)}
+                  value={amountPaid}
+                  onChange={(val) => setAmountPaid(val)}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold text-slate-900 text-base tabular-nums bg-white"
                 />
 
@@ -928,12 +939,8 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
                   Kategori Barang *
                 </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { id: 'snack', label: 'Makanan', icon: '🍪', desc: 'Snack, camilan' },
-                    { id: 'beverage', label: 'Minuman', icon: '🥤', desc: 'Kopi, teh, dingin' },
-                    { id: 'soap', label: 'Sabun', icon: '🫧', desc: 'Deterjen, pewangi' },
-                  ].map((cat) => (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {categoriesList.map((cat) => (
                     <button
                       key={cat.id}
                       type="button"
@@ -946,8 +953,8 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                     >
                       <span className="text-2xl mb-1">{cat.icon}</span>
                       <div>
-                        <span className="text-xs font-bold text-slate-900 block">{cat.label}</span>
-                        <span className="text-[10px] text-slate-500 line-clamp-1">{cat.desc}</span>
+                        <span className="text-xs font-bold text-slate-900 block">{cat.name}</span>
+                        <span className="text-[10px] text-slate-500 line-clamp-1">{cat.description || cat.name}</span>
                       </div>
                     </button>
                   ))}
@@ -981,13 +988,11 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Harga Jual (Rp) *
                   </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="500"
+                  <CurrencyInput
                     required
-                    value={newItemSellingPrice || ''}
-                    onChange={(e) => setNewItemSellingPrice(Math.max(0, parseInt(e.target.value) || 0))}
+                    placeholder="0"
+                    value={newItemSellingPrice}
+                    onChange={(val) => setNewItemSellingPrice(val)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-cyan-800 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 tabular-nums"
                   />
                   <span className="text-[11px] font-semibold text-slate-500 mt-1 block">
@@ -999,13 +1004,10 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Harga Modal / Beli (Rp)
                   </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="500"
-                    value={newItemCostPrice || ''}
-                    onChange={(e) => setNewItemCostPrice(Math.max(0, parseInt(e.target.value) || 0))}
+                  <CurrencyInput
                     placeholder="0"
+                    value={newItemCostPrice}
+                    onChange={(val) => setNewItemCostPrice(val)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 tabular-nums"
                   />
                   <span className="text-[11px] font-medium text-slate-400 mt-1 block">

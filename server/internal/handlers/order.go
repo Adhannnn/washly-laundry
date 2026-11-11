@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,7 +34,65 @@ func NewOrderHandler(db *database.DB, wa *services.WhatsAppService) *OrderHandle
 }
 
 func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
-	query := `
+	pageStr := r.URL.Query().Get("page")
+	limitStr := r.URL.Query().Get("limit")
+	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	search := strings.TrimSpace(r.URL.Query().Get("search"))
+
+	isPaginated := pageStr != "" || limitStr != ""
+	page := 1
+	limit := 200
+	if isPaginated {
+		limit = 25
+		if p, err := strconv.Atoi(pageStr); err == nil && p > 0 {
+			page = p
+		}
+		if l, err := strconv.Atoi(limitStr); err == nil && l > 0 {
+			if l > 100 {
+				limit = 100
+			} else {
+				limit = l
+			}
+		}
+	}
+	offset := (page - 1) * limit
+
+	var whereClauses []string
+	var args []interface{}
+	argIdx := 1
+
+	if status != "" && status != "all" {
+		whereClauses = append(whereClauses, fmt.Sprintf("o.production_status = $%d", argIdx))
+		args = append(args, status)
+		argIdx++
+	}
+
+	if search != "" {
+		searchPattern := "%" + search + "%"
+		whereClauses = append(whereClauses, fmt.Sprintf("(o.invoice_no ILIKE $%d OR o.customer_name ILIKE $%d OR o.customer_phone ILIKE $%d)", argIdx, argIdx, argIdx))
+		args = append(args, searchPattern)
+		argIdx++
+	}
+
+	paymentStatus := strings.TrimSpace(r.URL.Query().Get("payment_status"))
+	if paymentStatus != "" && paymentStatus != "all" {
+		whereClauses = append(whereClauses, fmt.Sprintf("o.payment_status = $%d", argIdx))
+		args = append(args, paymentStatus)
+		argIdx++
+	}
+
+	whereSQL := ""
+	if len(whereClauses) > 0 {
+		whereSQL = " WHERE " + strings.Join(whereClauses, " AND ")
+	}
+
+	// 1. Get total items count for pagination
+	var totalItems int
+	countQuery := "SELECT COUNT(*) FROM orders o" + whereSQL
+	_ = h.DB.Pool.QueryRow(r.Context(), countQuery, args...).Scan(&totalItems)
+
+	// 2. Query paginated orders
+	query := fmt.Sprintf(`
 		SELECT 
 			o.id, o.invoice_no, o.customer_id, o.customer_name, o.customer_phone, 
 			COALESCE(o.customer_address, ''), COALESCE(o.cashier_id, ''), o.cashier_name,
@@ -45,10 +104,13 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 			COALESCE(o.soap_option, 'shop_soap'), COALESCE(o.perfume_option, 'standard'),
 			COALESCE(o.drop_off_type, 'customer_drop'), COALESCE(o.is_express, false)
 		FROM orders o
+		%s
 		ORDER BY o.created_at DESC
-		LIMIT 200
-	`
-	rows, err := h.DB.Pool.Query(r.Context(), query)
+		LIMIT $%d OFFSET $%d
+	`, whereSQL, argIdx, argIdx+1)
+
+	queryArgs := append(args, limit, offset)
+	rows, err := h.DB.Pool.Query(r.Context(), query, queryArgs...)
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal mengambil daftar pesanan.")
 		return
@@ -56,6 +118,9 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 
 	orders := make([]models.Order, 0)
+	orderMap := make(map[string]int)
+	orderIDs := make([]string, 0)
+
 	for rows.Next() {
 		var o models.Order
 		var custID, cashierID *string
@@ -72,60 +137,84 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 		); err == nil {
 			o.CustomerID = custID
 			o.CashierID = cashierID
+			o.Items = make([]models.OrderItem, 0)
 			o.RetailItems = make([]models.OrderItem, 0)
 
+			orderMap[o.ID] = len(orders)
+			orderIDs = append(orderIDs, o.ID)
 			orders = append(orders, o)
 		}
 	}
 
-	// Fetch items for these orders
-	for i := range orders {
+	// 3. Batch fetch all order items in ONE single query (Fix N+1 Problem!)
+	if len(orderIDs) > 0 {
 		itemRows, err := h.DB.Pool.Query(r.Context(), `
 			SELECT id, order_id, item_type, service_id, product_id, item_name, qty, unit, unit_cost_price, unit_price, subtotal, COALESCE(notes, '')
-			FROM order_items WHERE order_id = $1
-		`, orders[i].ID)
+			FROM order_items 
+			WHERE order_id = ANY($1)
+			ORDER BY created_at ASC
+		`, orderIDs)
 		if err == nil {
+			defer itemRows.Close()
 			for itemRows.Next() {
 				var it models.OrderItem
 				var sID, pID *string
 				if err := itemRows.Scan(&it.ID, &it.OrderID, &it.ItemType, &sID, &pID, &it.ItemName, &it.Qty, &it.Unit, &it.UnitCostPrice, &it.UnitPrice, &it.Subtotal, &it.Notes); err == nil {
 					it.ServiceID = sID
 					it.ProductID = pID
-					orders[i].Items = append(orders[i].Items, it)
+					if idx, exists := orderMap[it.OrderID]; exists {
+						orders[idx].Items = append(orders[idx].Items, it)
 
-					if it.ItemType == "product" {
-						orders[i].RetailItems = append(orders[i].RetailItems, it)
-						orders[i].RetailTotal += it.Subtotal
-					} else {
-						if orders[i].ServiceName == "" {
-							// Set primary service details for frontend compatibility
-							orders[i].ServiceName = it.ItemName
-							orders[i].ServiceType = it.ItemName
-							orders[i].WeightKg = it.Qty
-							orders[i].UnitPrice = it.UnitPrice
-							orders[i].BaseAmount = it.Subtotal
-						}
-
-						// Auto-correct corrupt legacy item subtotal if single item subtotal exceeds total_amount
-						if orders[i].TotalAmount > 0 && it.Subtotal > orders[i].TotalAmount {
-							it.Subtotal = orders[i].Subtotal
-							if it.Subtotal == 0 {
-								it.Subtotal = orders[i].TotalAmount
+						if it.ItemType == "product" {
+							orders[idx].RetailItems = append(orders[idx].RetailItems, it)
+							orders[idx].RetailTotal += it.Subtotal
+						} else {
+							if orders[idx].ServiceName == "" {
+								orders[idx].ServiceName = it.ItemName
+								orders[idx].ServiceType = it.ItemName
+								orders[idx].WeightKg = it.Qty
+								orders[idx].UnitPrice = it.UnitPrice
+								orders[idx].BaseAmount = it.Subtotal
 							}
-						}
 
-						// Detect ironing option if not already flagged in database
-						if !orders[i].IronOption && ShouldRequireIroning(false, it.ItemName) {
-							orders[i].IronOption = true
+							if orders[idx].TotalAmount > 0 && it.Subtotal > orders[idx].TotalAmount {
+								it.Subtotal = orders[idx].Subtotal
+								if it.Subtotal == 0 {
+									it.Subtotal = orders[idx].TotalAmount
+								}
+							}
+
+							if !orders[idx].IronOption && ShouldRequireIroning(false, it.ItemName) {
+								orders[idx].IronOption = true
+							}
 						}
 					}
 				}
 			}
-			itemRows.Close()
 		}
 	}
 
-	utils.RespondJSON(w, http.StatusOK, orders)
+	totalPages := 1
+	if limit > 0 {
+		totalPages = (totalItems + limit - 1) / limit
+		if totalPages < 1 {
+			totalPages = 1
+		}
+	}
+
+	if isPaginated {
+		utils.RespondJSON(w, http.StatusOK, map[string]interface{}{
+			"orders": orders,
+			"pagination": map[string]interface{}{
+				"page":        page,
+				"limit":       limit,
+				"total_items": totalItems,
+				"total_pages": totalPages,
+			},
+		})
+	} else {
+		utils.RespondJSON(w, http.StatusOK, orders)
+	}
 }
 
 // CreateOrder handles creating a hybrid laundry & retail invoice
@@ -540,6 +629,16 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Trigger automated WhatsApp notification worker for 'received' status
+	if h.WA != nil && customerPhone != "" {
+		newOrderID := orderID
+		utils.SafeGo("whatsapp-received-notification", func() {
+			if notifyErr := h.DispatchStatusNotification(newOrderID, "received"); notifyErr != nil {
+				log.Printf("⚠️ Background WhatsApp notification failed for order %s (received): %v", newOrderID, notifyErr)
+			}
+		})
+	}
+
 	utils.RespondJSON(w, http.StatusCreated, utils.JSONResponse{
 		"id":             orderID,
 		"invoice_no":     invoiceNo,
@@ -583,11 +682,12 @@ func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request)
 	}
 
 	// Trigger automated WhatsApp notification worker safely with panic recovery
-	if req.Status == "ready" && h.WA != nil {
+	if h.WA != nil {
 		orderID := id
-		utils.SafeGo("whatsapp-ready-notification", func() {
-			if notifyErr := h.DispatchReadyNotification(orderID); notifyErr != nil {
-				log.Printf("⚠️ Background WhatsApp notification failed for order %s: %v", orderID, notifyErr)
+		newStatus := req.Status
+		utils.SafeGo(fmt.Sprintf("whatsapp-%s-notification", newStatus), func() {
+			if notifyErr := h.DispatchStatusNotification(orderID, newStatus); notifyErr != nil {
+				log.Printf("⚠️ Background WhatsApp notification failed for order %s (%s): %v", orderID, newStatus, notifyErr)
 			}
 		})
 	}
@@ -598,7 +698,7 @@ func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-// ResendWANotification manually resends the ready WhatsApp notification for an order
+// ResendWANotification manually resends the WhatsApp notification for an order
 func (h *OrderHandler) ResendWANotification(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if id == "" {
@@ -611,7 +711,13 @@ func (h *OrderHandler) ResendWANotification(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if err := h.DispatchReadyNotification(id); err != nil {
+	var currentStatus string
+	err := h.DB.Pool.QueryRow(r.Context(), "SELECT production_status FROM orders WHERE id = $1", id).Scan(&currentStatus)
+	if err != nil || currentStatus == "" {
+		currentStatus = "ready"
+	}
+
+	if err := h.DispatchStatusNotification(id, currentStatus); err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal mengirim notifikasi WhatsApp: "+err.Error())
 		return
 	}
@@ -619,14 +725,44 @@ func (h *OrderHandler) ResendWANotification(w http.ResponseWriter, r *http.Reque
 	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{
 		"message":  "Notifikasi WhatsApp berhasil dikirim ulang ke pelanggan.",
 		"order_id": id,
+		"status":   currentStatus,
 	})
 }
 
-// DispatchReadyNotification formats and sends a ready notification via WAHA worker
+// DispatchReadyNotification formats and sends a ready notification via WAHA worker (backward compatibility)
 func (h *OrderHandler) DispatchReadyNotification(orderID string) error {
+	return h.DispatchStatusNotification(orderID, "ready")
+}
+
+// DispatchStatusNotification formats and sends a configurable status notification via WhatsApp
+func (h *OrderHandler) DispatchStatusNotification(orderID string, status string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
+	// 1. Fetch template for this status from database
+	var templateText string
+	var isActive bool
+	tmplQuery := `SELECT template, is_active FROM notification_templates WHERE status = $1`
+	err := h.DB.Pool.QueryRow(ctx, tmplQuery, status).Scan(&templateText, &isActive)
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			log.Printf("⚠️ Query notification_templates error for status %s: %v", status, err)
+		}
+		// Fallback for ready status if template table is empty
+		if status == "ready" {
+			isActive = true
+			templateText = "🧺 *{store_name}* - Cucian Selesai & Siap Diambil! ✨\n\nHalo Kak *{customer_name}*,\nKabar gembira! Pesanan laundry Anda dengan No. Nota *#{invoice_no}* sudah selesai diproses, rapi, dan siap diambil.\n\n📋 *Layanan:* {service_name}\n📦 *Rincian Cucian:* {items}\n💰 *Total Tagihan:* Rp {total_amount}\n💳 *Status Pembayaran:* {payment_status}{rack_location}\n\n📍 *Lokasi Pengambilan:*\n{store_address}\nWhatsApp Toko: {store_phone}\n\nSilakan tunjukkan nomor nota #{invoice_no} kepada kasir saat pengambilan. Terima kasih! 🙏"
+		} else {
+			return nil
+		}
+	}
+
+	if !isActive || strings.TrimSpace(templateText) == "" {
+		log.Printf("ℹ️ Notification for status '%s' is inactive, skipping WhatsApp dispatch", status)
+		return nil
+	}
+
+	// 2. Fetch order data
 	var customerName, customerPhone, invoiceNo, paymentStatus, notes, rackLocation string
 	var totalAmount float64
 	orderQuery := `
@@ -636,21 +772,21 @@ func (h *OrderHandler) DispatchReadyNotification(orderID string) error {
 		FROM orders
 		WHERE id = $1
 	`
-	err := h.DB.Pool.QueryRow(ctx, orderQuery, orderID).Scan(
+	err = h.DB.Pool.QueryRow(ctx, orderQuery, orderID).Scan(
 		&customerName, &customerPhone, &invoiceNo, &paymentStatus,
 		&totalAmount, &notes, &rackLocation,
 	)
 	if err != nil {
-		log.Printf("⚠️ DispatchReadyNotification: Order not found id=%s: %v", orderID, err)
+		log.Printf("⚠️ DispatchStatusNotification: Order not found id=%s: %v", orderID, err)
 		return err
 	}
 
 	if customerPhone == "" {
-		log.Printf("⚠️ DispatchReadyNotification: Order id=%s has no phone number", orderID)
+		log.Printf("⚠️ DispatchStatusNotification: Order id=%s has no phone number", orderID)
 		return fmt.Errorf("nomor telepon customer tidak tersedia")
 	}
 
-	// Fetch store profile with graceful fallback
+	// 3. Fetch store profile with graceful fallback
 	var storeName, storePhone, storeAddress string
 	storeQuery := `SELECT store_name, COALESCE(phone, ''), COALESCE(address, '') FROM store_profile LIMIT 1`
 	if storeErr := h.DB.Pool.QueryRow(ctx, storeQuery).Scan(&storeName, &storePhone, &storeAddress); storeErr != nil {
@@ -663,16 +799,20 @@ func (h *OrderHandler) DispatchReadyNotification(orderID string) error {
 		storeName = "Washly Laundry"
 	}
 
-	// Fetch items
+	// 4. Fetch items and detect primary service name (respecting selected service)
 	var itemsLines []string
-	rows, err := h.DB.Pool.Query(ctx, "SELECT item_name, qty, unit FROM order_items WHERE order_id = $1", orderID)
+	var primaryServiceName string
+	rows, err := h.DB.Pool.Query(ctx, "SELECT item_name, qty, unit, item_type FROM order_items WHERE order_id = $1 ORDER BY item_type DESC, id ASC", orderID)
 	if err == nil {
 		defer rows.Close()
 		for rows.Next() {
-			var name, unit string
+			var name, unit, itemType string
 			var qty float64
-			if err := rows.Scan(&name, &qty, &unit); err == nil {
+			if err := rows.Scan(&name, &qty, &unit, &itemType); err == nil {
 				itemsLines = append(itemsLines, fmt.Sprintf("• %s (%.1f %s)", name, qty, unit))
+				if primaryServiceName == "" && itemType == "service" {
+					primaryServiceName = name
+				}
 			}
 		}
 	}
@@ -680,13 +820,19 @@ func (h *OrderHandler) DispatchReadyNotification(orderID string) error {
 	itemsText := ""
 	if len(itemsLines) > 0 {
 		itemsText = "\n" + strings.Join(itemsLines, "\n")
+		if primaryServiceName == "" {
+			primaryServiceName = itemsLines[0]
+		}
 	} else {
 		itemsText = "\n• Layanan Laundry"
+		primaryServiceName = "Layanan Laundry"
 	}
 
 	paymentLabel := "⏳ Belum Lunas"
 	if paymentStatus == "paid" {
 		paymentLabel = "✅ Lunas"
+	} else if paymentStatus == "partial" {
+		paymentLabel = "⏳ Sebagian"
 	}
 
 	rackText := ""
@@ -694,30 +840,49 @@ func (h *OrderHandler) DispatchReadyNotification(orderID string) error {
 		rackText = fmt.Sprintf("\n📍 *Nomor Rak/Lemari:* %s", rackLocation)
 	}
 
-	message := fmt.Sprintf(
-		"🧺 *%s* - Cucian Selesai & Siap Diambil! ✨\n\n"+
-			"Halo Kak *%s*,\n"+
-			"Kabar gembira! Pesanan laundry Anda dengan No. Nota *#%s* sudah selesai diproses, rapi, dan siap diambil.\n\n"+
-			"📋 *Rincian Cucian:*%s\n"+
-			"• Total Tagihan: Rp %s\n"+
-			"• Status Pembayaran: %s%s\n\n"+
-			"📍 *Lokasi Pengambilan:*\n"+
-			"%s\n"+
-			"WhatsApp Toko: %s\n\n"+
-			"Silakan tunjukkan nomor nota #%s kepada kasir saat pengambilan. Terima kasih telah mempercayakan pakaian Anda di %s! 🙏",
-		storeName, customerName, invoiceNo, itemsText,
-		utils.FormatRupiah(totalAmount), paymentLabel, rackText,
-		storeAddress, storePhone, invoiceNo, storeName,
-	)
+	statusNames := map[string]string{
+		"received":  "Pesanan Masuk / Diterima",
+		"washing":   "Sedang Dicuci (Washing)",
+		"drying":    "Sedang Dikeringkan (Drying)",
+		"ironing":   "Sedang Disetrika (Ironing)",
+		"ready":     "Siap Diambil (Ready)",
+		"completed": "Selesai / Sudah Diambil",
+		"canceled":  "Dibatalkan",
+	}
+	statusLabel := statusNames[status]
+	if statusLabel == "" {
+		statusLabel = status
+	}
+
+	trackingURL := fmt.Sprintf("https://washlylaundry.my.id/track?nota=%s", invoiceNo)
+
+	// 5. Replace placeholders
+	message := FormatNotificationMessage(templateText, NotificationTemplateParams{
+		CustomerName:  customerName,
+		InvoiceNo:     invoiceNo,
+		StoreName:     storeName,
+		StorePhone:    storePhone,
+		StoreAddress:  storeAddress,
+		StatusName:    statusLabel,
+		ServiceName:   primaryServiceName,
+		ItemsText:     itemsText,
+		TotalAmount:   totalAmount,
+		PaymentStatus: paymentLabel,
+		RackLocation:  rackText,
+		TrackingURL:   trackingURL,
+		Notes:         notes,
+	})
 
 	if err := h.WA.SendTextMessage(ctx, customerPhone, message); err != nil {
-		log.Printf("⚠️ DispatchReadyNotification failed for order %s (%s): %v", orderID, customerPhone, err)
+		log.Printf("⚠️ DispatchStatusNotification failed for order %s (%s) status=%s: %v", orderID, customerPhone, status, err)
 		return err
 	}
 
-	updateQuery := `UPDATE orders SET wa_notification_sent = TRUE, wa_notification_sent_at = NOW() WHERE id = $1`
-	_, _ = h.DB.Pool.Exec(ctx, updateQuery, orderID)
-	log.Printf("✅ DispatchReadyNotification sent successfully for order %s to %s", orderID, customerPhone)
+	if status == "ready" {
+		updateQuery := `UPDATE orders SET wa_notification_sent = TRUE, wa_notification_sent_at = NOW() WHERE id = $1`
+		_, _ = h.DB.Pool.Exec(ctx, updateQuery, orderID)
+	}
+	log.Printf("✅ DispatchStatusNotification [%s] sent successfully for order %s to %s", status, orderID, customerPhone)
 	return nil
 }
 
@@ -787,6 +952,7 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 	var (
 		todayRev, monthRev, cashRev, qrisRev float64
 		todayKg, monthKg                     float64
+		todayExp, monthExp                   float64
 		activeCount, readyCount, unpaidCount int
 		unpaidTotal                          float64
 		lowStockCount                        int
@@ -838,7 +1004,11 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 				0
 			),
 			-- Low stock items count
-			(SELECT COUNT(*) FROM products WHERE is_active = TRUE AND current_stock <= min_stock_alert)
+			(SELECT COUNT(*) FROM products WHERE is_active = TRUE AND current_stock <= min_stock_alert),
+			-- Today's expenses
+			COALESCE((SELECT SUM(amount) FROM expenses WHERE date = CURRENT_DATE), 0),
+			-- Monthly expenses
+			COALESCE((SELECT SUM(amount) FROM expenses WHERE date >= DATE_TRUNC('month', CURRENT_DATE)), 0)
 	`
 
 	_ = h.DB.Pool.QueryRow(r.Context(), query).Scan(
@@ -853,6 +1023,8 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 		&unpaidCount,
 		&unpaidTotal,
 		&lowStockCount,
+		&todayExp,
+		&monthExp,
 	)
 
 	// Fallback: If cash and qris are 0 but today's revenue exists, assign to cash
@@ -885,6 +1057,12 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 		CashRevenueSnake:   cashRev,
 		QrisRevenue:        qrisRev,
 		QrisRevenueSnake:   qrisRev,
+		TodayExpense:       todayExp,
+		TodayExpenseSnake:  todayExp,
+		MonthExpense:       monthExp,
+		MonthExpenseSnake:  monthExp,
+		TodayNetProfit:     todayRev - todayExp,
+		TodayNetProfitSnake: todayRev - todayExp,
 	}
 
 	utils.RespondJSON(w, http.StatusOK, s)

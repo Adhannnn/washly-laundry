@@ -9,7 +9,6 @@ import {
   Minus,
   Banknote,
   QrCode,
-  Building2,
   Clock,
   RotateCcw,
   ArrowRight,
@@ -20,20 +19,32 @@ import {
   Trash2,
   Sparkles,
   Package,
+  UserCheck,
+  UserPlus,
+  Edit3,
+  ArrowLeft,
 } from 'lucide-react';
 import {
   PricingConfig,
   StoreProfile,
-  ServiceType,
   InventoryItem,
   OrderItemRetail,
   LaundryOrder,
   PaymentMethod,
   PaymentStatus,
+  LaundryService,
+  ServiceCategoryItem,
+  ProductCategoryItem,
 } from '../../types';
-import { formatRupiah } from '../../utils/formatters';
+import { storage } from '../../services/storage';
+import { api } from '../../services/api';
+import { formatRupiah, formatNumber } from '../../utils/formatters';
+import { CurrencyInput } from '../common/CurrencyInput';
 
 interface LaundryPOSTabProps {
+  services?: LaundryService[];
+  serviceCategories?: ServiceCategoryItem[];
+  productCategories?: ProductCategoryItem[];
   pricingConfig: PricingConfig;
   storeProfile: StoreProfile;
   inventory: InventoryItem[];
@@ -44,7 +55,10 @@ interface LaundryPOSTabProps {
 }
 
 export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
-  pricingConfig,
+  services,
+  serviceCategories: serviceCategoriesProp,
+  productCategories: productCategoriesProp,
+  pricingConfig: _pricingConfig,
   storeProfile: _storeProfile,
   inventory,
   recentCustomers,
@@ -63,35 +77,62 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   const [customerName, setCustomerName] = useState(() => initialCustomer?.name || '');
   const [customerPhone, setCustomerPhone] = useState(() => initialCustomer?.phone || '');
   const [customerAddress, setCustomerAddress] = useState(() => initialCustomer?.address || '');
+  const [customerSearchQuery, setCustomerSearchQuery] = useState<string>('');
+  const [isSearchingCustomer, setIsSearchingCustomer] = useState<boolean>(false);
+  const [remoteCustomers, setRemoteCustomers] = useState<{ name: string; phone: string; address?: string }[]>([]);
+  const [isManualCustomerMode, setIsManualCustomerMode] = useState<boolean>(false);
+  const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+
+  // Debounce customer search: shows loading animation immediately during 300ms typing pause
+  useEffect(() => {
+    const query = customerSearchQuery.trim();
+    if (!query) {
+      setIsSearchingCustomer(false);
+      setRemoteCustomers([]);
+      return;
+    }
+
+    // Immediately trigger loading spinner so user knows search is in progress
+    setIsSearchingCustomer(true);
+
+    const timer = setTimeout(async () => {
+      try {
+        const fetched = await api.getCustomers(query);
+        setRemoteCustomers(fetched);
+      } catch (err) {
+        console.error('[Customer Search Error]:', err);
+        // Fallback to local filtering
+        const clean = query.toLowerCase();
+        const digits = clean.replace(/\D/g, '');
+        const fallback = recentCustomers.filter((c) => {
+          const matchName = c.name.toLowerCase().includes(clean);
+          const matchPhone = digits ? c.phone.replace(/\D/g, '').includes(digits) : false;
+          return matchName || matchPhone;
+        });
+        setRemoteCustomers(fallback);
+      } finally {
+        setIsSearchingCustomer(false);
+      }
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [customerSearchQuery, recentCustomers]);
 
   useEffect(() => {
     if (initialCustomer) {
       setCustomerName(initialCustomer.name || '');
       setCustomerPhone(initialCustomer.phone || '');
       setCustomerAddress(initialCustomer.address || '');
+      setIsManualCustomerMode(false);
+      setCustomerSearchQuery('');
     }
   }, [initialCustomer]);
 
-  // Service Category Filter: 'kiloan' vs 'satuan'
-  const [serviceCategory, setServiceCategory] = useState<'kiloan' | 'satuan'>('kiloan');
-  // Stepper Quantity Counter per service (default 0)
-  const [serviceQuantities, setServiceQuantities] = useState<Record<ServiceType, number>>({
-    wash_wet: 0,
-    dry_only: 0,
-    wash_dry: 0,
-    iron_regular: 0,
-    iron_express: 0,
-    drop_off_wash: 0,
-    drop_off_dry: 0,
-    drop_off_wash_dry: 0,
-    bedcover_small: 0,
-    bedcover_large: 0,
-    wash_iron: 0,
-    iron_only: 0,
-    blanket: 0,
-    custom: 0,
-  });
+  // Service Category Filter: 'all' or any specific dynamic category
+  const [serviceCategory, setServiceCategory] = useState<string>('all');
+  // Stepper Quantity Counter per service (keyed by service id, default 0)
+  const [serviceQuantities, setServiceQuantities] = useState<Record<string, number>>({});
   const [weightKg, setWeightKg] = useState<number>(3.0);
   const [weightInput, setWeightInput] = useState<string>('3.0');
   const [pieceCount, setPieceCount] = useState<number>(1);
@@ -100,7 +141,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
   // Retail items added to laundry order (Sabun sachet, Minuman, Snack dsb)
   const [retailItems, setRetailItems] = useState<OrderItemRetail[]>([]);
-  const [retailCategory, setRetailCategory] = useState<'all' | 'soap' | 'beverage' | 'snack' | 'other'>('all');
+  const [retailCategory, setRetailCategory] = useState<string>('all');
   const [retailSearchQuery, setRetailSearchQuery] = useState<string>('');
 
   // Payment status & method
@@ -131,112 +172,73 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     return () => clearInterval(interval);
   }, []);
 
-  const serviceOptions: {
-    id: ServiceType;
-    category: 'kiloan' | 'satuan';
-    name: string;
-    description: string;
-    price: number;
-    pricingModel: 'per_mesin' | 'per_kg' | 'per_pcs';
-    unitLabel: string;
-    defaultIron: boolean;
-    badge?: string;
-  }[] = [
-    {
-      id: 'wash_wet',
-      category: 'kiloan',
-      name: 'Cuci (Cuci Basah)',
-      description: 'Dicuci mesin bersih & diperas, dijemur mandiri (maks. 10 kg)',
-      price: pricingConfig.wash_wet_flat ?? 10000,
-      pricingModel: 'per_mesin',
-      unitLabel: '/ 10 kg (mesin)',
-      defaultIron: false,
-    },
-    {
-      id: 'dry_only',
-      category: 'kiloan',
-      name: 'Kering (Hanya Mengeringkan)',
-      description: 'Pengeringan mesin 100% kering higienis & siap lipat (maks. 10 kg)',
-      price: pricingConfig.dry_only_flat ?? 10000,
-      pricingModel: 'per_mesin',
-      unitLabel: '/ 10 kg (mesin)',
-      defaultIron: false,
-    },
-    {
-      id: 'wash_dry',
-      category: 'kiloan',
-      name: 'Cuci + Kering',
-      description: 'Dicuci bersih & dikeringkan 100%, siap lipat rapi (maks. 10 kg)',
-      price: pricingConfig.wash_dry_flat ?? 20000,
-      pricingModel: 'per_mesin',
-      unitLabel: '/ 10 kg (mesin)',
-      defaultIron: false,
-      badge: 'Paling Laris',
-    },
-    {
-      id: 'iron_regular',
-      category: 'kiloan',
-      name: 'Gosok Reguler (2 Hari)',
-      description: 'Pakaian bersih dari rumah disetrika rapi & wangi parfum',
-      price: pricingConfig.iron_regular_per_kg ?? 5000,
-      pricingModel: 'per_kg',
-      unitLabel: '/ kg',
-      defaultIron: true,
-      badge: '2 Hari',
-    },
-    {
-      id: 'iron_express',
-      category: 'kiloan',
-      name: 'Gosok Express (1 Hari)',
-      description: 'Disetrika rapi wangi prioritas kilat selesai dalam 1 hari',
-      price: pricingConfig.iron_express_per_kg ?? 6000,
-      pricingModel: 'per_kg',
-      unitLabel: '/ kg',
-      defaultIron: true,
-      badge: '1 Hari Kilat',
-    },
-    {
-      id: 'drop_off_wash',
-      category: 'kiloan',
-      name: 'Drop Off Cuci',
-      description: 'Layanan drop off pencucian langsung ditangani staf laundry',
-      price: pricingConfig.drop_off_wash_fee ?? 3000,
-      pricingModel: 'per_mesin',
-      unitLabel: '/ mesin',
-      defaultIron: false,
-    },
-    {
-      id: 'drop_off_dry',
-      category: 'kiloan',
-      name: 'Drop Off Kering',
-      description: 'Layanan drop off pengeringan langsung ditangani staf laundry',
-      price: pricingConfig.drop_off_dry_fee ?? 3000,
-      pricingModel: 'per_mesin',
-      unitLabel: '/ mesin',
-      defaultIron: false,
-    },
-    {
-      id: 'drop_off_wash_dry',
-      category: 'kiloan',
-      name: 'Drop Off Cuci Kering',
-      description: 'Layanan drop off komplit cuci & kering sampai selesai rapi',
-      price: pricingConfig.drop_off_wash_dry_fee ?? 5000,
-      pricingModel: 'per_mesin',
-      unitLabel: '/ mesin',
-      defaultIron: false,
-      badge: 'Hemat',
-    },
-    {
-      id: 'bedcover_large',
-      category: 'satuan',
-      name: 'Bedcover',
-      description: 'Cuci higienis, wangi mendalam & packing khusus bedcover',
-      price: pricingConfig.bedcover ?? pricingConfig.bedcover_large ?? 25000,
-      pricingModel: 'per_pcs',
-      unitLabel: '/ potong',
-      defaultIron: true,
-    },
-  ];
+  // Dynamic active services from prop or fallback storage
+  const activeServices = React.useMemo(() => {
+    const list = services && services.length > 0 ? services : storage.getServices();
+    return list.filter((s) => s.is_active);
+  }, [services]);
+
+  // Dynamic service categories
+  const serviceCategories = React.useMemo(() => {
+    if (serviceCategoriesProp && serviceCategoriesProp.length > 0) {
+      return serviceCategoriesProp.filter((c) => c.is_active !== false).map((c) => c.id);
+    }
+    const cats = Array.from(new Set(activeServices.map((s) => s.category))).filter(Boolean);
+    return cats.length > 0 ? cats : ['kiloan', 'satuan'];
+  }, [serviceCategoriesProp, activeServices]);
+
+  // Dynamic product categories list for Step 4 Retail items
+  const productCategoriesList = React.useMemo(() => {
+    if (productCategoriesProp && productCategoriesProp.length > 0) {
+      return productCategoriesProp.filter((c) => c.is_active !== false);
+    }
+    return [
+      { id: 'soap', name: 'Sabun & Deterjen', icon: '🫧' },
+      { id: 'beverage', name: 'Minuman', icon: '🥤' },
+      { id: 'snack', name: 'Snack & Makanan', icon: '🍿' },
+      { id: 'supplies', name: 'Plastik / Supplies', icon: '📦' },
+    ];
+  }, [productCategoriesProp]);
+
+  const serviceOptions = React.useMemo(() => {
+    return activeServices.map((s) => {
+      const pModel: 'per_mesin' | 'per_kg' | 'per_pcs' =
+        s.pricing_model === 'per_mesin' || s.unit === 'mesin'
+          ? 'per_mesin'
+          : s.pricing_model === 'per_kg' || s.unit === 'kg'
+          ? 'per_kg'
+          : 'per_pcs';
+
+      const unitLabel =
+        pModel === 'per_kg'
+          ? '/ kg'
+          : pModel === 'per_mesin'
+          ? '/ 10 kg (mesin)'
+          : `/ ${s.unit || 'potong'}`;
+
+      return {
+        id: s.id,
+        code: s.code,
+        category: s.category,
+        name: s.name,
+        description: s.description || '',
+        price: s.base_price,
+        pricingModel: pModel,
+        unitLabel,
+        unit: s.unit,
+        estDurationMinutes:
+          s.est_duration_minutes ||
+          (s.est_duration_hours ? s.est_duration_hours * 60 : 1440),
+        estDurationHours:
+          s.est_duration_hours ||
+          Math.round(
+            (s.est_duration_minutes ||
+              (s.est_duration_hours ? s.est_duration_hours * 60 : 1440)) / 60
+          ),
+        badge: s.badge,
+      };
+    });
+  }, [activeServices]);
 
   const selectedServices = serviceOptions
     .filter((s) => (serviceQuantities[s.id] || 0) > 0)
@@ -247,31 +249,35 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
   const totalSelectedCount = selectedServices.reduce((acc, s) => acc + s.quantity, 0);
 
-  const hasWashOrDryService =
-    (serviceQuantities['wash_wet'] || 0) > 0 ||
-    (serviceQuantities['dry_only'] || 0) > 0 ||
-    (serviceQuantities['wash_dry'] || 0) > 0;
+  // Setrika / gosok terdeteksi otomatis dari layanan yang dipilih (setrika adalah bagian dari katalog layanan)
+  const hasIronService = selectedServices.some(
+    (s) =>
+      s.name.toLowerCase().includes('gosok') ||
+      s.name.toLowerCase().includes('setrika') ||
+      s.category.toLowerCase().includes('gosok') ||
+      s.category.toLowerCase().includes('setrika') ||
+      s.description.toLowerCase().includes('gosok') ||
+      s.description.toLowerCase().includes('setrika')
+  );
 
-  const hasIronService =
-    (serviceQuantities['iron_regular'] || 0) > 0 ||
-    (serviceQuantities['iron_express'] || 0) > 0;
+  const hasPieceService = selectedServices.some(
+    (s) => s.pricingModel === 'per_pcs' || s.category === 'satuan'
+  );
 
-  const hasDropOffService =
-    (serviceQuantities['drop_off_wash'] || 0) > 0 ||
-    (serviceQuantities['drop_off_dry'] || 0) > 0 ||
-    (serviceQuantities['drop_off_wash_dry'] || 0) > 0;
+  // Section 'Berat Timbangan Cucian' tampil otomatis saat memilih cuci, kiloan, mesin, gosok, atau drop off
+  const showWeightSection = selectedServices.some(
+    (s) => s.pricingModel === 'per_kg' || s.pricingModel === 'per_mesin' || s.category === 'kiloan'
+  );
 
-  const hasPieceService =
-    (serviceQuantities['bedcover_small'] || 0) > 0 ||
-    (serviceQuantities['bedcover_large'] || 0) > 0;
-
-  // Section 'Berat Timbangan Cucian' tampil otomatis saat memilih cuci, kering, cuci+kering, gosok, atau drop off!
-  const showWeightSection = hasWashOrDryService || hasIronService || hasDropOffService;
-
-  const handleUpdateServiceQty = (id: ServiceType, delta: number) => {
+  const handleUpdateServiceQty = (id: string, delta: number) => {
     setServiceQuantities((prev) => {
       const current = prev[id] || 0;
       const next = Math.max(0, current + delta);
+      if (next === 0) {
+        const copy = { ...prev };
+        delete copy[id];
+        return copy;
+      }
       return { ...prev, [id]: next };
     });
   };
@@ -367,35 +373,19 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   const handleSelectCustomer = (c: { name: string; phone: string; address?: string }) => {
     setCustomerName(c.name);
     setCustomerPhone(c.phone);
-    if (c.address) setCustomerAddress(c.address);
+    setCustomerAddress(c.address || '');
+    setCustomerSearchQuery('');
+    setIsManualCustomerMode(false);
   };
 
-  const handleResetOrder = () => {
-    if (customerName || retailItems.length > 0 || totalSelectedCount > 0) {
-      if (!window.confirm('Reset formulir transaksi ini dan mulai dari awal?')) {
-        return;
-      }
-    }
+  const resetFormFields = () => {
     setCustomerName('');
     setCustomerPhone('');
     setCustomerAddress('');
-    setServiceQuantities({
-      wash_wet: 0,
-      dry_only: 0,
-      wash_dry: 0,
-      iron_regular: 0,
-      iron_express: 0,
-      drop_off_wash: 0,
-      drop_off_dry: 0,
-      drop_off_wash_dry: 0,
-      bedcover_small: 0,
-      bedcover_large: 0,
-      wash_iron: 0,
-      iron_only: 0,
-      blanket: 0,
-      custom: 0,
-    });
-    setServiceCategory('kiloan');
+    setCustomerSearchQuery('');
+    setIsManualCustomerMode(false);
+    setServiceQuantities({});
+    setServiceCategory('all');
     setWeightKg(3.0);
     setWeightInput('3.0');
     setPieceCount(1);
@@ -404,6 +394,15 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     setPaymentStatus('paid');
     setPaymentMethod('cash');
     setAmountPaidInput(0);
+  };
+
+  const handleResetOrder = () => {
+    if (customerName || retailItems.length > 0 || totalSelectedCount > 0) {
+      if (!window.confirm('Reset formulir transaksi ini dan mulai dari awal?')) {
+        return;
+      }
+    }
+    resetFormFields();
   };
 
   // Kalkulasi Biaya Transaksi Otomatis Mengikuti Semua Paket Terpilih
@@ -439,7 +438,22 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   const actualAmountPaid = paymentStatus === 'paid' ? amountPaidInput || totalAmount : 0;
   const change = Math.max(0, actualAmountPaid - totalAmount);
 
-  const handleSubmit = async (e?: React.FormEvent) => {
+  // Filter pencarian data pelanggan untuk validasi cepat (Backend on-demand + local fallback)
+  const cleanSearchQuery = customerSearchQuery.trim().toLowerCase();
+  const digitsSearchQuery = cleanSearchQuery.replace(/\D/g, '');
+  const matchingCustomers = remoteCustomers.length > 0
+    ? remoteCustomers
+    : (!isSearchingCustomer && cleanSearchQuery !== ''
+        ? recentCustomers.filter((c) => {
+            const matchName = c.name.toLowerCase().includes(cleanSearchQuery);
+            const cleanCustomerPhone = c.phone.replace(/\D/g, '');
+            const matchPhone = digitsSearchQuery ? cleanCustomerPhone.includes(digitsSearchQuery) : false;
+            return matchName || matchPhone;
+          })
+        : []);
+  const isCustomerSelected = Boolean(customerName.trim() && customerPhone.trim());
+
+  const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (isSubmitting) return;
     if (!customerName.trim()) {
@@ -455,21 +469,31 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
       return;
     }
 
+    // Tampilkan modal konfirmasi sebelum menyimpan pesanan
+    setShowConfirmModal(true);
+  };
+
+  const handleConfirmSubmitOrder = async () => {
+    if (isSubmitting) return;
+
     const now = new Date();
-    // Estimasi jam penyelesaian:
-    let estHours = 24;
-    if ((serviceQuantities['iron_express'] || 0) > 0) {
-      estHours = 24;
-    } else if ((serviceQuantities['iron_regular'] || 0) > 0) {
-      estHours = 48;
-    } else {
-      estHours = 12;
-    }
-    const estimatedCompletionAt = new Date(now.getTime() + estHours * 3600000).toISOString();
+    // Estimasi penyelesaian: ambil durasi terpanjang dalam menit dari paket yang dipilih (default 1440 menit = 24 jam)
+    const maxEstMinutes = selectedServices.reduce(
+      (max, s) => Math.max(max, s.estDurationMinutes || 1440),
+      1440
+    );
+    const estimatedCompletionAt = new Date(now.getTime() + maxEstMinutes * 60000).toISOString();
 
     const orderWeight = weightKg;
     const combinedServiceName = selectedServices.map((s) => `${s.quantity}x ${s.name}`).join(' + ');
-    const primaryServiceType = selectedServices[0]?.id || 'wash_dry';
+    const primaryServiceType = selectedServices[0]?.id || 'custom';
+
+    const isExpressOrder = selectedServices.some(
+      (s) =>
+        s.name.toLowerCase().includes('express') ||
+        s.name.toLowerCase().includes('kilat') ||
+        (s.estDurationMinutes && s.estDurationMinutes <= 720)
+    );
 
     // Deteksi apakah pelanggan membeli sabun cuci / deterjen dari retail
     const hasSoapFromRetail = retailItems.some((r) => {
@@ -504,7 +528,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
         weightKg: orderWeight,
         unitPrice: primaryUnitPrice,
         baseAmount,
-        isExpress: (serviceQuantities['iron_express'] || 0) > 0,
+        isExpress: isExpressOrder,
         expressFee: 0,
         dropOffType: 'customer_drop',
         dropOffFee: 0,
@@ -527,65 +551,30 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
         estimatedCompletionAt,
       });
 
+      // Reset formulir secara otomatis untuk transaksi berikutnya
+      resetFormFields();
+      setShowConfirmModal(false);
       setIsMobileDrawerOpen(false);
     } catch (err: any) {
-      alert('Gagal menyimpan pesanan: ' + (err?.message || 'Terjadi kesalahan'));
+      console.error('[POS] Gagal menyimpan pesanan laundry:', err);
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const filteredServices = serviceOptions.filter((s) => s.category === serviceCategory);
+  const filteredServices =
+    serviceCategory === 'all'
+      ? serviceOptions
+      : serviceOptions.filter((s) => s.category === serviceCategory);
 
   // Available Retail Products (sellingPrice > 0)
   const retailProducts = inventory.filter((item) => item.sellingPrice > 0);
 
-  const isSoapItem = (item: InventoryItem) => {
-    const name = item.name.toLowerCase();
-    return (
-      item.category === 'soap' ||
-      name.includes('sabun') ||
-      name.includes('deterjen') ||
-      name.includes('detergent') ||
-      name.includes('pewangi') ||
-      name.includes('softener') ||
-      name.includes('parfum')
-    );
-  };
-
-  const isBeverageItem = (item: InventoryItem) => {
-    const name = item.name.toLowerCase();
-    return (
-      item.category === 'beverage' ||
-      name.includes('minum') ||
-      name.includes('aqua') ||
-      name.includes('minerale') ||
-      name.includes('teh') ||
-      name.includes('kopi') ||
-      name.includes('cola') ||
-      name.includes('jus')
-    );
-  };
-
-  const isSnackItem = (item: InventoryItem) => {
-    const name = item.name.toLowerCase();
-    return (
-      item.category === 'snack' ||
-      item.category === 'food' ||
-      name.includes('snack') ||
-      name.includes('keripik') ||
-      name.includes('makan') ||
-      name.includes('roti') ||
-      name.includes('biskuit')
-    );
-  };
-
   const filteredRetailProducts = retailProducts.filter((item) => {
-    // Category Filter
-    if (retailCategory === 'soap' && !isSoapItem(item)) return false;
-    if (retailCategory === 'beverage' && !isBeverageItem(item)) return false;
-    if (retailCategory === 'snack' && !isSnackItem(item)) return false;
-    if (retailCategory === 'other' && (isSoapItem(item) || isBeverageItem(item) || isSnackItem(item))) return false;
+    // Dynamic Category Filter
+    if (retailCategory !== 'all' && item.category?.toLowerCase() !== retailCategory.toLowerCase()) {
+      return false;
+    }
 
     // Search Query Filter
     if (retailSearchQuery.trim()) {
@@ -596,13 +585,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     }
     return true;
   });
-
-  const soapCount = retailProducts.filter(isSoapItem).length;
-  const beverageCount = retailProducts.filter(isBeverageItem).length;
-  const snackCount = retailProducts.filter(isSnackItem).length;
-  const otherCount = retailProducts.filter(
-    (i) => !isSoapItem(i) && !isBeverageItem(i) && !isSnackItem(i)
-  ).length;
 
   return (
     <div className="space-y-4 pb-24 lg:pb-8">
@@ -647,7 +629,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
         {/* Left Column: Order Builder (7 cols on desktop, 12 on mobile) */}
         <div className="lg:col-span-7 xl:col-span-7 space-y-4 min-w-0">
           {/* STEP 1: Data Pelanggan */}
-          <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs space-y-3">
+          <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs space-y-3.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded-lg bg-cyan-100 text-cyan-800 flex items-center justify-center font-bold text-xs">
@@ -655,98 +637,349 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                 </div>
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">Data Pelanggan</h2>
-                  <p className="text-[11px] text-slate-500">Nama dan WhatsApp untuk nota digital</p>
+                  <p className="text-[11px] text-slate-500">Cari atau daftarkan pelanggan untuk pengiriman nota digital</p>
                 </div>
               </div>
-              {recentCustomers.length > 0 && (
-                <span className="text-[11px] font-semibold text-slate-500 hidden sm:inline">
-                  ⚡ Klik nama pelanggan langganan
+              {isCustomerSelected && !isManualCustomerMode && (
+                <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200/60 flex items-center gap-1">
+                  <Check size={12} strokeWidth={3} />
+                  <span>Data Valid</span>
                 </span>
               )}
             </div>
 
-            {/* Recent Customers Quick Chips */}
-            {recentCustomers.length > 0 && (
-              <div className="space-y-1.5 pt-1">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block sm:hidden">
-                  Pelanggan Sering Datang:
-                </span>
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-                  {recentCustomers.slice(0, 6).map((c, i) => (
+            {/* Mode 1: Pelanggan Tervalidasi (Clean Card) */}
+            {isCustomerSelected && !isManualCustomerMode ? (
+              <div className="bg-emerald-50/60 border border-emerald-200/90 rounded-2xl p-4 space-y-3 animate-in fade-in duration-150">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2.5 border-b border-emerald-200/60">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs">
+                      <UserCheck size={18} />
+                    </div>
+                    <div>
+                      <span className="text-xs font-black uppercase tracking-wider text-emerald-800 block">
+                        Pelanggan Terpilih
+                      </span>
+                      <p className="text-[11px] text-emerald-700">
+                        Nota digital otomatis dikirim ke nomor WhatsApp ini
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 self-start sm:self-auto">
                     <button
-                      key={i}
                       type="button"
-                      onClick={() => handleSelectCustomer(c)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 transition-all border flex items-center gap-1.5 cursor-pointer ${
-                        customerPhone === c.phone
-                          ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
-                          : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                      }`}
+                      onClick={() => setIsManualCustomerMode(true)}
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-700 hover:text-cyan-800 hover:bg-slate-50 border border-slate-200 shadow-xs flex items-center gap-1.5 transition-all cursor-pointer min-h-[38px]"
+                      title="Ubah nama, nomor, atau alamat"
                     >
-                      <User size={12} className={customerPhone === c.phone ? 'text-white' : 'text-slate-400'} />
-                      <span>{c.name}</span>
+                      <Edit3 size={13} />
+                      <span>Ubah Data</span>
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomerName('');
+                        setCustomerPhone('');
+                        setCustomerAddress('');
+                        setCustomerSearchQuery('');
+                        setIsManualCustomerMode(false);
+                      }}
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-rose-700 hover:bg-rose-50 border border-rose-200/80 shadow-xs flex items-center gap-1.5 transition-all cursor-pointer min-h-[38px]"
+                      title="Ganti dengan pelanggan lain"
+                    >
+                      <RotateCcw size={13} />
+                      <span>Ganti Pelanggan</span>
+                    </button>
+                  </div>
                 </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  <div className="bg-white/90 rounded-xl p-2.5 border border-emerald-100">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">
+                      Nama Pelanggan
+                    </span>
+                    <p className="text-sm font-bold text-slate-900 truncate">
+                      {customerName}
+                    </p>
+                  </div>
+
+                  <div className="bg-white/90 rounded-xl p-2.5 border border-emerald-100">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">
+                      Nomor WhatsApp
+                    </span>
+                    <p className="text-sm font-bold font-mono text-emerald-900 flex items-center gap-1.5">
+                      <Phone size={13} className="text-emerald-600 shrink-0" />
+                      <span>{customerPhone}</span>
+                    </p>
+                  </div>
+
+                  <div className="bg-white/90 rounded-xl p-2.5 border border-emerald-100">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">
+                      Alamat / Patokan
+                    </span>
+                    <p className="text-xs font-medium text-slate-700 truncate" title={customerAddress || 'Tanpa alamat'}>
+                      {customerAddress || <span className="text-slate-400 italic">Tidak dicatat</span>}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ) : isManualCustomerMode ? (
+              /* Mode 2: Form Input Pelanggan Baru / Edit Manual */
+              <div className="space-y-3 bg-slate-50/70 p-4 rounded-2xl border border-slate-200 animate-in fade-in duration-150">
+                <div className="flex items-center justify-between pb-1">
+                  <div className="flex items-center gap-2">
+                    <div className="w-6 h-6 rounded-lg bg-cyan-100 text-cyan-800 flex items-center justify-center font-bold text-xs">
+                      <UserPlus size={13} />
+                    </div>
+                    <span className="text-xs font-bold text-slate-900">
+                      {customerName || customerPhone ? 'Ubah Data Pelanggan' : 'Form Pelanggan Baru'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsManualCustomerMode(false);
+                      setCustomerSearchQuery('');
+                    }}
+                    className="text-xs font-semibold text-slate-500 hover:text-slate-800 flex items-center gap-1 cursor-pointer"
+                  >
+                    <ArrowLeft size={13} />
+                    <span>Kembali ke Pencarian</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor={customerNameId} className="block text-xs font-bold text-slate-800 mb-1">
+                      Nama Pelanggan <span className="text-rose-600">*</span>
+                    </label>
+                    <div className="relative">
+                      <User size={16} className="absolute left-3.5 top-3.5 text-slate-400 pointer-events-none" />
+                      <input
+                        id={customerNameId}
+                        type="text"
+                        required
+                        placeholder="Contoh: Ibu Rina"
+                        value={customerName}
+                        onChange={(e) => setCustomerName(e.target.value)}
+                        className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 transition-all bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor={customerPhoneId} className="block text-xs font-bold text-slate-800 mb-1">
+                      Nomor WhatsApp <span className="text-rose-600">*</span>
+                    </label>
+                    <div className="relative">
+                      <Phone size={16} className="absolute left-3.5 top-3.5 text-slate-400 pointer-events-none" />
+                      <input
+                        id={customerPhoneId}
+                        type="tel"
+                        required
+                        placeholder="08123456789"
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(e.target.value)}
+                        className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 transition-all bg-white font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor={customerAddressId} className="block text-xs font-medium text-slate-600 mb-1">
+                    Alamat / Patokan Rumah (Opsional untuk Antar-Jemput)
+                  </label>
+                  <div className="relative">
+                    <MapPin size={15} className="absolute left-3 top-2.5 text-slate-400 pointer-events-none" />
+                    <input
+                      id={customerAddressId}
+                      type="text"
+                      placeholder="Contoh: Perum Indah Blok B2 / Kos Melati No 12"
+                      value={customerAddress}
+                      onChange={(e) => setCustomerAddress(e.target.value)}
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 transition-all bg-white"
+                    />
+                  </div>
+                </div>
+
+                {customerName.trim() && customerPhone.trim() && (
+                  <div className="flex justify-end pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setIsManualCustomerMode(false)}
+                      className="px-3.5 py-2 rounded-xl bg-cyan-700 hover:bg-cyan-800 active:scale-98 text-white font-bold text-xs shadow-xs flex items-center gap-1.5 transition-all cursor-pointer min-h-[44px]"
+                    >
+                      <Check size={14} />
+                      <span>Gunakan & Validasi Data</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* Mode 3: Pencarian Cepat Data Pelanggan */
+              <div className="space-y-3">
+                <div>
+                  <label htmlFor="customer-search-input" className="block text-xs font-bold text-slate-800 mb-1.5">
+                    Cari & Validasi Data Pelanggan
+                  </label>
+                  <div className="flex flex-col sm:flex-row items-stretch gap-2">
+                    <div className="relative flex-1">
+                      <Search size={18} className="absolute left-3.5 top-3 text-slate-400 pointer-events-none" />
+                      <input
+                        id="customer-search-input"
+                        type="text"
+                        value={customerSearchQuery}
+                        onChange={(e) => setCustomerSearchQuery(e.target.value)}
+                        placeholder="Ketik nama atau nomor WhatsApp (misal: Rina / 0812)..."
+                        className="w-full pl-10 pr-24 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 transition-all bg-slate-50/50 focus:bg-white"
+                        autoComplete="off"
+                      />
+                      <div className="absolute right-2.5 top-2.5 flex items-center gap-1.5">
+                        {isSearchingCustomer && (
+                          <div className="flex items-center gap-1 text-[11px] font-semibold text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-md border border-cyan-200/60 animate-pulse">
+                            <Loader2 size={13} className="animate-spin text-cyan-600" />
+                            <span>Mencari...</span>
+                          </div>
+                        )}
+                        {customerSearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setCustomerSearchQuery('')}
+                            className="text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
+                            aria-label="Bersihkan pencarian"
+                          >
+                            <X size={16} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const trimmed = customerSearchQuery.trim();
+                        if (trimmed) {
+                          const isDigits = /^[0-9+\s-]+$/.test(trimmed);
+                          if (isDigits) {
+                            setCustomerPhone(trimmed);
+                            setCustomerName('');
+                          } else {
+                            setCustomerName(trimmed);
+                            setCustomerPhone('');
+                          }
+                        }
+                        setIsManualCustomerMode(true);
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-800 active:scale-98 text-white font-bold text-xs shadow-xs flex items-center justify-center gap-2 transition-all cursor-pointer shrink-0 min-h-[44px]"
+                    >
+                      <UserPlus size={16} />
+                      <span>+ Pelanggan Baru</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Dropdown Hasil Pencarian */}
+                {customerSearchQuery.trim() !== '' && (
+                  <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-md animate-in fade-in duration-150">
+                    {isSearchingCustomer ? (
+                      <div className="p-6 text-center space-y-2.5">
+                        <Loader2 size={24} className="animate-spin text-cyan-700 mx-auto" />
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-bold text-slate-800">
+                            Mencari data pelanggan "{customerSearchQuery}"...
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            Memeriksa database riwayat pelanggan toko
+                          </p>
+                        </div>
+                      </div>
+                    ) : matchingCustomers.length > 0 ? (
+                      <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
+                        <div className="p-2.5 bg-slate-50 text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center justify-between">
+                          <span>Ditemukan {matchingCustomers.length} Pelanggan</span>
+                          <span className="text-slate-400 font-normal">Klik untuk memilih</span>
+                        </div>
+                        {matchingCustomers.map((c) => (
+                          <button
+                            key={c.phone}
+                            type="button"
+                            onClick={() => handleSelectCustomer(c)}
+                            className="w-full text-left p-3 hover:bg-cyan-50/80 transition-colors flex items-center justify-between gap-3 group cursor-pointer min-h-[44px]"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-xl bg-cyan-100 text-cyan-800 flex items-center justify-center font-bold text-sm shrink-0 group-hover:bg-cyan-700 group-hover:text-white transition-colors">
+                                {c.name.slice(0, 1).toUpperCase()}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-900 group-hover:text-cyan-900 truncate">
+                                  {c.name}
+                                </p>
+                                <p className="text-[11px] font-mono text-slate-500 flex items-center gap-1">
+                                  <Phone size={11} className="text-slate-400" />
+                                  <span>{c.phone}</span>
+                                </p>
+                                {c.address && (
+                                  <p className="text-[11px] text-slate-400 truncate flex items-center gap-1 mt-0.5">
+                                    <MapPin size={11} className="text-slate-300 shrink-0" />
+                                    <span>{c.address}</span>
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <span className="text-[11px] font-bold text-cyan-700 bg-cyan-50 group-hover:bg-cyan-700 group-hover:text-white px-3 py-1.5 rounded-xl border border-cyan-200/60 group-hover:border-cyan-700 transition-all shrink-0">
+                              Pilih Pelanggan ↵
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="p-5 text-center space-y-2.5">
+                        <div className="w-10 h-10 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                          <Search size={20} />
+                        </div>
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-bold text-slate-800">
+                            Pelanggan "{customerSearchQuery}" Tidak Ditemukan
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            Belum ada riwayat pesanan dengan nama atau nomor WhatsApp tersebut
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const trimmed = customerSearchQuery.trim();
+                            const isDigits = /^[0-9+\s-]+$/.test(trimmed);
+                            if (isDigits) {
+                              setCustomerPhone(trimmed);
+                              setCustomerName('');
+                            } else {
+                              setCustomerName(trimmed);
+                              setCustomerPhone('');
+                            }
+                            setCustomerAddress('');
+                            setIsManualCustomerMode(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-700 hover:bg-cyan-800 text-white font-bold text-xs shadow-xs transition-all cursor-pointer min-h-[44px]"
+                        >
+                          <Plus size={15} />
+                          <span>Daftarkan Sebagai Pelanggan Baru</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Hint saat belum mengetik pencarian */}
+                {customerSearchQuery.trim() === '' && (
+                  <p className="text-[11px] text-slate-500 pt-0.5">
+                    Ketik nama atau nomor WhatsApp untuk validasi data pelanggan toko, atau klik tombol <strong>+ Pelanggan Baru</strong> di atas untuk input data manual.
+                  </p>
+                )}
               </div>
             )}
-
-            {/* Inputs: Nama & Phone */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              <div>
-                <label htmlFor={customerNameId} className="block text-xs font-bold text-slate-800 mb-1">
-                  Nama Pelanggan <span className="text-rose-600">*</span>
-                </label>
-                <div className="relative">
-                  <User size={16} className="absolute left-3.5 top-3.5 text-slate-400 pointer-events-none" />
-                  <input
-                    id={customerNameId}
-                    type="text"
-                    required
-                    placeholder="Contoh: Ibu Rina"
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 transition-all bg-slate-50/40 focus:bg-white"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor={customerPhoneId} className="block text-xs font-bold text-slate-800 mb-1">
-                  Nomor WhatsApp <span className="text-rose-600">*</span>
-                </label>
-                <div className="relative">
-                  <Phone size={16} className="absolute left-3.5 top-3.5 text-slate-400 pointer-events-none" />
-                  <input
-                    id={customerPhoneId}
-                    type="tel"
-                    required
-                    placeholder="08123456789"
-                    value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
-                    className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 transition-all bg-slate-50/40 focus:bg-white font-mono"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Alamat Input (Opsional) */}
-            <div>
-              <label htmlFor={customerAddressId} className="block text-xs font-medium text-slate-600 mb-1">
-                Alamat / Patokan Rumah (Opsional untuk Antar-Jemput)
-              </label>
-              <div className="relative">
-                <MapPin size={15} className="absolute left-3 top-2.5 text-slate-400 pointer-events-none" />
-                <input
-                  id={customerAddressId}
-                  type="text"
-                  placeholder="Contoh: Perum Indah Blok B2 / Kos Melati No 12"
-                  value={customerAddress}
-                  onChange={(e) => setCustomerAddress(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 transition-all"
-                />
-              </div>
-            </div>
           </div>
 
           {/* STEP 2: Pilih Layanan */}
@@ -772,39 +1005,51 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
               </div>
 
               {/* Segmented Category Filter */}
-              <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200 self-start sm:self-auto">
+              <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200 self-start sm:self-auto overflow-x-auto max-w-full no-scrollbar">
                 <button
                   type="button"
-                  onClick={() => setServiceCategory('kiloan')}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    serviceCategory === 'kiloan'
+                  onClick={() => setServiceCategory('all')}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                    serviceCategory === 'all'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <span>🧺 Layanan Laundry</span>
-                  {selectedServices.filter((s) => s.category === 'kiloan').length > 0 && (
+                  <span>Semua</span>
+                  {totalSelectedCount > 0 && (
                     <span className="w-4 h-4 rounded-full bg-cyan-700 text-white text-[9px] font-black flex items-center justify-center">
-                      {selectedServices.filter((s) => s.category === 'kiloan').length}
+                      {totalSelectedCount}
                     </span>
                   )}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setServiceCategory('satuan')}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    serviceCategory === 'satuan'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <span>🛏️ Satuan / Bedcover</span>
-                  {selectedServices.filter((s) => s.category === 'satuan').length > 0 && (
-                    <span className="w-4 h-4 rounded-full bg-cyan-700 text-white text-[9px] font-black flex items-center justify-center">
-                      {selectedServices.filter((s) => s.category === 'satuan').length}
-                    </span>
-                  )}
-                </button>
+
+                {serviceCategories.map((cat) => {
+                  const selCount = selectedServices.filter((s) => s.category?.toLowerCase() === cat.toLowerCase()).length;
+                  const isCatActive = serviceCategory.toLowerCase() === cat.toLowerCase();
+                  const catObj = serviceCategoriesProp?.find((c) => c.id.toLowerCase() === cat.toLowerCase());
+                  const emoji = catObj?.icon || '✨';
+                  const label = catObj?.name || cat;
+
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setServiceCategory(cat)}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 capitalize ${
+                        isCatActive
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <span>{emoji} {label}</span>
+                      {selCount > 0 && (
+                        <span className="w-4 h-4 rounded-full bg-cyan-700 text-white text-[9px] font-black flex items-center justify-center">
+                          {selCount}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -1188,75 +1433,29 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setRetailCategory('soap')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 border ${
-                    retailCategory === 'soap'
-                      ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
-                      : 'bg-cyan-50/80 hover:bg-cyan-100/70 text-cyan-800 border-cyan-200'
-                  }`}
-                >
-                  <span>🧼 Sabun & Deterjen</span>
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                    retailCategory === 'soap' ? 'bg-cyan-800 text-white' : 'bg-white text-cyan-700'
-                  }`}>
-                    {soapCount}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setRetailCategory('beverage')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 border ${
-                    retailCategory === 'beverage'
-                      ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
-                  }`}
-                >
-                  <span>🥤 Minuman</span>
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                    retailCategory === 'beverage' ? 'bg-cyan-800 text-white' : 'bg-white text-slate-600'
-                  }`}>
-                    {beverageCount}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setRetailCategory('snack')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 border ${
-                    retailCategory === 'snack'
-                      ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
-                  }`}
-                >
-                  <span>🍿 Snack</span>
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                    retailCategory === 'snack' ? 'bg-cyan-800 text-white' : 'bg-white text-slate-600'
-                  }`}>
-                    {snackCount}
-                  </span>
-                </button>
-
-                {otherCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setRetailCategory('other')}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 border ${
-                      retailCategory === 'other'
-                        ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
-                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
-                    }`}
-                  >
-                    <span>📦 Lainnya</span>
-                    <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                      retailCategory === 'other' ? 'bg-cyan-800 text-white' : 'bg-white text-slate-600'
-                    }`}>
-                      {otherCount}
-                    </span>
-                  </button>
-                )}
+                {productCategoriesList.map((cat) => {
+                  const count = retailProducts.filter((item) => item.category?.toLowerCase() === cat.id.toLowerCase()).length;
+                  const isActive = retailCategory.toLowerCase() === cat.id.toLowerCase();
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setRetailCategory(cat.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 border ${
+                        isActive
+                          ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      <span>{cat.icon} {cat.name}</span>
+                      <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                        isActive ? 'bg-cyan-800 text-white' : 'bg-white text-slate-600'
+                      }`}>
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
               {/* Search Bar */}
@@ -1312,15 +1511,15 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                       <div>
                         {/* Top: Category Tag & Selected Badge */}
                         <div className="flex items-center justify-between gap-1 mb-1">
-                          <span className="text-[9px] font-extrabold uppercase tracking-wider text-slate-400 truncate">
-                            {isSoapItem(item)
-                              ? '🧼 Sabun'
-                              : isBeverageItem(item)
-                              ? '🥤 Minuman'
-                              : isSnackItem(item)
-                              ? '🍿 Snack'
-                              : '📦 Retail'}
-                          </span>
+                          {(() => {
+                            const catObj = productCategoriesList.find((c) => c.id.toLowerCase() === item.category?.toLowerCase());
+                            return (
+                              <span className="text-[9px] font-extrabold uppercase tracking-wider text-slate-500 truncate flex items-center gap-1">
+                                <span>{catObj?.icon || '📦'}</span>
+                                <span>{catObj?.name || 'Retail'}</span>
+                              </span>
+                            );
+                          })()}
                           {selectedQty > 0 && (
                             <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-cyan-700 text-white shrink-0">
                               {selectedQty}x
@@ -1479,15 +1678,10 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
         <div className="hidden lg:block lg:col-span-5 xl:col-span-5 min-w-0">
           <div className="sticky top-20 bg-white rounded-2xl border-2 border-slate-200 shadow-sm p-5 space-y-4">
             {/* Ticket Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <div className="flex items-center gap-2">
-                <Receipt size={18} className="text-cyan-700" />
-                <span className="font-black text-sm text-slate-900 uppercase tracking-wider">
-                  Tiket Kasir / Nota
-                </span>
-              </div>
-              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                LIVE TICKET
+            <div className="flex items-center gap-2 pb-3 border-b border-slate-200">
+              <Receipt size={18} className="text-cyan-700" />
+              <span className="font-black text-sm text-slate-900 uppercase tracking-wider">
+                Tiket Kasir / Nota
               </span>
             </div>
 
@@ -1601,7 +1795,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
               <div className="space-y-3 pt-1">
                 <div className="space-y-1.5">
                   <label className="block text-xs font-bold text-slate-700">Metode Pembayaran:</label>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => setPaymentMethod('cash')}
@@ -1626,18 +1820,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                       <QrCode size={14} />
                       <span>QRIS</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('transfer')}
-                      className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1 ${
-                        paymentMethod === 'transfer'
-                          ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      <Building2 size={14} />
-                      <span>Transfer</span>
-                    </button>
                   </div>
                 </div>
 
@@ -1650,12 +1832,11 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
                     <div className="relative">
                       <span className="absolute left-3 top-2.5 text-xs font-bold text-slate-400">Rp</span>
-                      <input
+                      <CurrencyInput
                         id={cashAmountId}
-                        type="number"
-                        placeholder={totalAmount.toString()}
-                        value={amountPaidInput || ''}
-                        onChange={(e) => setAmountPaidInput(parseFloat(e.target.value) || 0)}
+                        placeholder={formatNumber(totalAmount)}
+                        value={amountPaidInput}
+                        onChange={(val) => setAmountPaidInput(val)}
                         className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 bg-white font-mono font-black text-slate-900 text-base focus:outline-none focus:ring-2 focus:ring-cyan-600 tabular-nums"
                       />
                     </div>
@@ -1878,7 +2059,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
             {paymentStatus === 'paid' && (
               <div className="space-y-2 pt-1">
                 <label className="block text-xs font-bold text-slate-700">Metode Bayar:</label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('cash')}
@@ -1901,27 +2082,15 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                   >
                     📱 QRIS
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod('transfer')}
-                    className={`py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                      paymentMethod === 'transfer'
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-700 border-slate-200'
-                    }`}
-                  >
-                    🏦 Transfer
-                  </button>
                 </div>
 
                 {paymentMethod === 'cash' && (
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
                     <label className="block text-xs font-bold text-slate-700">Uang Diterima:</label>
-                    <input
-                      type="number"
-                      placeholder={totalAmount.toString()}
-                      value={amountPaidInput || ''}
-                      onChange={(e) => setAmountPaidInput(parseFloat(e.target.value) || 0)}
+                    <CurrencyInput
+                      placeholder={formatNumber(totalAmount)}
+                      value={amountPaidInput}
+                      onChange={(val) => setAmountPaidInput(val)}
                       className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold text-slate-900 text-base tabular-nums bg-white"
                     />
 
@@ -1984,6 +2153,167 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                 </>
               )}
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi Transaksi Baru */}
+      {showConfirmModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
+            {/* Modal Header */}
+            <div className="p-4 sm:p-5 bg-gradient-to-r from-slate-900 to-cyan-950 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-cyan-600/40 text-cyan-300 border border-cyan-400/30 flex items-center justify-center shadow-xs">
+                  <Receipt size={18} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm sm:text-base text-white">
+                    Konfirmasi Transaksi Laundry
+                  </h3>
+                  <p className="text-[11px] text-slate-300">
+                    Periksa kembali rincian cucian & pembayaran sebelum disimpan
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowConfirmModal(false)}
+                disabled={isSubmitting}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                aria-label="Tutup konfirmasi"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Modal Body: Summary */}
+            <div className="p-5 space-y-4 max-h-[65vh] overflow-y-auto text-xs">
+              {/* Pelanggan Box */}
+              <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/80 space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <span>Data Pelanggan</span>
+                  <span className="text-emerald-700 font-bold bg-emerald-100/70 px-2 py-0.5 rounded-md">
+                    Tervalidasi
+                  </span>
+                </div>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-bold text-slate-900">{customerName}</p>
+                    <p className="text-xs font-mono text-slate-600 flex items-center gap-1.5 mt-0.5">
+                      <Phone size={12} className="text-cyan-700" />
+                      <span>{customerPhone}</span>
+                    </p>
+                  </div>
+                  {customerAddress && (
+                    <p className="text-[11px] text-slate-500 max-w-[200px] text-right truncate">
+                      📍 {customerAddress}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Layanan & Item Box */}
+              <div className="space-y-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
+                  Rincian Layanan ({selectedServices.length} Paket)
+                </span>
+                <div className="bg-slate-50/70 rounded-2xl p-3 border border-slate-200/80 divide-y divide-slate-100 space-y-1.5">
+                  {serviceBreakdown.map((s) => (
+                    <div key={s.id} className="pt-1.5 first:pt-0 flex items-center justify-between text-xs">
+                      <div>
+                        <p className="font-bold text-slate-900">{s.name}</p>
+                        <p className="text-[11px] text-slate-500 font-mono">{s.qtyText}</p>
+                      </div>
+                      <span className="font-bold font-mono text-slate-800">
+                        {formatRupiah(s.amount)}
+                      </span>
+                    </div>
+                  ))}
+
+                  {retailItems.length > 0 && (
+                    <div className="pt-2">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
+                        Produk Retail Tambahan
+                      </span>
+                      {retailItems.map((r) => (
+                        <div key={r.itemId} className="flex items-center justify-between text-xs py-0.5">
+                          <span className="text-slate-700">{r.quantity}x {r.name}</span>
+                          <span className="font-mono text-slate-800 font-medium">{formatRupiah(r.totalPrice)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Total & Pembayaran Box */}
+              <div className="bg-cyan-50/60 rounded-2xl p-3.5 border border-cyan-200/80 space-y-2">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="font-bold text-slate-800">Total Tagihan:</span>
+                  <span className="text-base font-black font-mono text-cyan-900">
+                    {formatRupiah(totalAmount)}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between text-xs pt-1 border-t border-cyan-200/60">
+                  <span className="text-slate-600">Status & Metode:</span>
+                  <span className="font-bold uppercase flex items-center gap-1.5">
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-black ${
+                      paymentStatus === 'paid' ? 'bg-emerald-100 text-emerald-900' : 'bg-rose-100 text-rose-900'
+                    }`}>
+                      {paymentStatus === 'paid' ? 'LUNAS' : 'BELUM LUNAS'}
+                    </span>
+                    <span className="text-slate-700">({paymentMethod.toUpperCase()})</span>
+                  </span>
+                </div>
+
+                {paymentStatus === 'paid' && paymentMethod === 'cash' && (
+                  <div className="flex items-center justify-between text-xs text-slate-600 pt-1">
+                    <span>Uang Diterima / Kembalian:</span>
+                    <span className="font-mono font-bold text-slate-800">
+                      {formatRupiah(actualAmountPaid)} / <span className="text-emerald-700">{formatRupiah(change)}</span>
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {notes && (
+                <p className="text-[11px] text-slate-500 italic bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                  Catatan: "{notes}"
+                </p>
+              )}
+            </div>
+
+            {/* Modal Footer Actions */}
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowConfirmModal(false)}
+                disabled={isSubmitting}
+                className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 active:scale-98 text-slate-700 font-bold text-xs transition-all cursor-pointer min-h-[44px]"
+              >
+                Periksa Lagi
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmSubmitOrder}
+                disabled={isSubmitting}
+                className="px-5 py-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-800 active:scale-98 text-white font-bold text-xs shadow-xs flex items-center gap-2 transition-all cursor-pointer min-h-[44px] disabled:opacity-70 disabled:cursor-not-allowed"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" />
+                    <span>Menyimpan Pesanan...</span>
+                  </>
+                ) : (
+                  <>
+                    <Check size={16} strokeWidth={3} />
+                    <span>Ya, Simpan & Buat Nota</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

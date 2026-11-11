@@ -217,7 +217,16 @@ jobs:
           echo "🚀 Memulai auto-deploy backend PRODUCTION di laptop server: $(hostname)..."
           docker network create washly-net 2>/dev/null || true
           docker network connect washly-net washly-tunnel 2>/dev/null || true
-          docker compose -f docker-compose.yml up -d --build washly-backend
+          # Hapus container manual tanpa label compose jika ada agar tidak bentrok
+          for c in washly-waha washly-backend washly-postgres; do
+            if docker ps -a --format '{{.Names}}' | grep -q "^${c}$"; then
+              if [ -z "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$c" 2>/dev/null)" ]; then
+                echo "♻️ Menghapus container manual $c agar dapat diadopsi oleh Docker Compose..."
+                docker rm -f "$c" 2>/dev/null || true
+              fi
+            fi
+          done
+          docker compose -f docker-compose.yml up -d --build postgres waha washly-backend
           docker network connect washly-net washly-tunnel 2>/dev/null || true
           echo "🧹 Membersihkan dangling images yang tidak terpakai..."
           docker image prune -f
@@ -239,7 +248,16 @@ jobs:
           echo "🧪 Memulai auto-deploy backend DEVELOPMENT di laptop server: $(hostname)..."
           docker network create washly-net 2>/dev/null || true
           docker network connect washly-net washly-tunnel 2>/dev/null || true
-          docker compose -f docker-compose.dev.yml up -d --build postgres-dev washly-backend-dev
+          # Hapus container manual tanpa label compose jika ada agar tidak bentrok
+          for c in washly-waha-dev washly-backend-dev washly-postgres-dev; do
+            if docker ps -a --format '{{.Names}}' | grep -q "^${c}$"; then
+              if [ -z "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$c" 2>/dev/null)" ]; then
+                echo "♻️ Menghapus container manual $c agar dapat diadopsi oleh Docker Compose..."
+                docker rm -f "$c" 2>/dev/null || true
+              fi
+            fi
+          done
+          docker compose -f docker-compose.dev.yml up -d --build postgres-dev waha-dev washly-backend-dev
           docker network connect washly-net washly-tunnel 2>/dev/null || true
           echo "🧹 Membersihkan dangling images yang tidak terpakai..."
           docker image prune -f
