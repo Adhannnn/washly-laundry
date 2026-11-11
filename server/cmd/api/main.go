@@ -59,6 +59,7 @@ func main() {
 	pricingHandler := handlers.NewPricingHandler(db)
 	storeHandler := handlers.NewStoreHandler(db)
 	expenseHandler := handlers.NewExpenseHandler(db)
+	categoryHandler := handlers.NewCategoryHandler(db)
 
 	// Setup Chi Router
 	r := chi.NewRouter()
@@ -162,6 +163,17 @@ func main() {
 		protected.Post("/api/expenses", expenseHandler.CreateExpense)
 		protected.Put("/api/expenses/{id}", expenseHandler.UpdateExpense)
 		protected.With(appMiddleware.RequireRole("owner")).Delete("/api/expenses/{id}", expenseHandler.DeleteExpense)
+
+		// Configurable Categories (Products & Services)
+		protected.Get("/api/categories/products", categoryHandler.GetProductCategories)
+		protected.With(appMiddleware.RequireRole("owner")).Post("/api/categories/products", categoryHandler.CreateProductCategory)
+		protected.With(appMiddleware.RequireRole("owner")).Put("/api/categories/products/{id}", categoryHandler.UpdateProductCategory)
+		protected.With(appMiddleware.RequireRole("owner")).Delete("/api/categories/products/{id}", categoryHandler.DeleteProductCategory)
+
+		protected.Get("/api/categories/services", categoryHandler.GetServiceCategories)
+		protected.With(appMiddleware.RequireRole("owner")).Post("/api/categories/services", categoryHandler.CreateServiceCategory)
+		protected.With(appMiddleware.RequireRole("owner")).Put("/api/categories/services/{id}", categoryHandler.UpdateServiceCategory)
+		protected.With(appMiddleware.RequireRole("owner")).Delete("/api/categories/services/{id}", categoryHandler.DeleteServiceCategory)
 	})
 
 	// Server Configuration & Graceful Shutdown

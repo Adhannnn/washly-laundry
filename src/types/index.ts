@@ -41,7 +41,31 @@ export type OrderStatus =
   | 'completed'    // Selesai / Sudah Diambil
   | 'canceled';    // Dibatalkan
 
-export type ProductCategory = 'soap' | 'beverage' | 'snack' | 'food' | 'supplies' | 'other';
+export type ProductCategory = 'soap' | 'beverage' | 'snack' | 'food' | 'supplies' | 'other' | string;
+
+// Configurable Product Category (Retail Goods & Inventory)
+export interface ProductCategoryItem {
+  id: string;
+  name: string;
+  icon: string;
+  description?: string;
+  sort_order?: number;
+  is_active?: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+// Configurable Laundry Service Category (Kiloan, Satuan, Sepatu, dll)
+export interface ServiceCategoryItem {
+  id: string;
+  name: string;
+  icon: string;
+  description?: string;
+  sort_order?: number;
+  is_active?: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
 
 // Kategori Pengeluaran Operasional Harian
 export type ExpenseCategory =

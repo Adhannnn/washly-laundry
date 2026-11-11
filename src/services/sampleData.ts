@@ -9,6 +9,8 @@ import {
   LaundryService,
   NotificationTemplate,
   DailyExpense,
+  ProductCategoryItem,
+  ServiceCategoryItem,
 } from '../types';
 import { toLocalDateString } from '../utils/formatters';
 
@@ -149,6 +151,25 @@ export const defaultServices: LaundryService[] = [
     is_active: true,
     sort_order: 9,
   },
+];
+
+export const defaultServiceCategories: ServiceCategoryItem[] = [
+  { id: 'kiloan', name: 'Kiloan', icon: '🧺', description: 'Layanan cuci pakaian harian kiloan', sort_order: 1, is_active: true },
+  { id: 'satuan', name: 'Satuan', icon: '🛏️', description: 'Pakaian pesta, jas, selimut, per potong', sort_order: 2, is_active: true },
+  { id: 'bedcover', name: 'Bedcover & Selimut', icon: '🛏️', description: 'Perawatan cuci khusus bedcover dan selimut tebal', sort_order: 3, is_active: true },
+  { id: 'sepatu', name: 'Sepatu & Sandal', icon: '👟', description: 'Treatment deep clean sepatu segala bahan', sort_order: 4, is_active: true },
+  { id: 'karpet', name: 'Karpet & Permadani', icon: '🏠', description: 'Pembersihan karpet rumah / masjid per m²', sort_order: 5, is_active: true },
+  { id: 'helm', name: 'Helm', icon: '🪖', description: 'Cuci helm full face & half face anti bakteri', sort_order: 6, is_active: true },
+  { id: 'gorden', name: 'Gorden', icon: '🪟', description: 'Cuci gorden & vitrase rumah atau kantor', sort_order: 7, is_active: true },
+  { id: 'other', name: 'Lainnya', icon: '✨', description: 'Layanan khusus lainnya', sort_order: 8, is_active: true },
+];
+
+export const defaultProductCategories: ProductCategoryItem[] = [
+  { id: 'soap', name: 'Sabun & Deterjen', icon: '🫧', description: 'Deterjen sachet/botol, pewangi, pelicin pakaian', sort_order: 1, is_active: true },
+  { id: 'beverage', name: 'Minuman Dingin', icon: '🥤', description: 'Kopi, teh kemasan, air mineral dingin', sort_order: 2, is_active: true },
+  { id: 'snack', name: 'Makanan / Snack', icon: '🍪', description: 'Camilan ringan, roti, biskuit', sort_order: 3, is_active: true },
+  { id: 'supplies', name: 'Plastik & Perlengkapan', icon: '📦', description: 'Kantong plastik, kresek laundry, hanger', sort_order: 4, is_active: true },
+  { id: 'other', name: 'Lain-lain', icon: '🏷️', description: 'Barang retail lainnya', sort_order: 5, is_active: true },
 ];
 
 export const defaultStoreProfile: StoreProfile = {

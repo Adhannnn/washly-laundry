@@ -36,23 +36,24 @@ import {
   Bluetooth,
   BluetoothOff,
 } from 'lucide-react';
-import { LaundryService, PricingConfig, StoreProfile, UserSession, WhatsAppStatus, NotificationTemplate, OrderStatus, SettingsSubTab } from '../../types';
+import {
+  LaundryService,
+  PricingConfig,
+  StoreProfile,
+  UserSession,
+  WhatsAppStatus,
+  NotificationTemplate,
+  OrderStatus,
+  SettingsSubTab,
+  ProductCategoryItem,
+  ServiceCategoryItem,
+} from '../../types';
 import { api } from '../../services/api';
 import { notify } from '../../services/notification';
 import { formatRupiah } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
 import { defaultNotificationTemplates } from '../../services/sampleData';
 import { printerService, PrinterState } from '../../services/printerService';
-
-const CATEGORY_OPTIONS = [
-  { value: 'kiloan', label: 'Kiloan (Pakaian, Seragam, dll)' },
-  { value: 'satuan', label: 'Satuan (Kemeja, Jas, Baju Pesta, dll)' },
-  { value: 'bedcover', label: 'Bedcover & Selimut' },
-  { value: 'sepatu', label: 'Sepatu & Sandal' },
-  { value: 'karpet', label: 'Karpet & Permadani' },
-  { value: 'helm', label: 'Helm' },
-  { value: 'gorden', label: 'Gorden & Perlengkapan Rumah' },
-];
 
 const UNIT_OPTIONS = [
   { value: 'kg', label: 'Kilogram (kg)' },
@@ -68,6 +69,12 @@ interface SettingsTabProps {
   pricingConfig?: PricingConfig;
   storeProfile: StoreProfile;
   services?: LaundryService[];
+  serviceCategories?: ServiceCategoryItem[];
+  onSaveServiceCategory?: (category: ServiceCategoryItem) => Promise<void> | void;
+  onDeleteServiceCategory?: (id: string) => Promise<void> | void;
+  productCategories?: ProductCategoryItem[];
+  onSaveProductCategory?: (category: ProductCategoryItem) => Promise<void> | void;
+  onDeleteProductCategory?: (id: string) => Promise<void> | void;
   onSaveService?: (service: LaundryService) => Promise<void>;
   onDeleteService?: (id: string) => Promise<void>;
   onToggleServiceActive?: (id: string, active: boolean) => Promise<void>;
@@ -85,6 +92,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   pricingConfig: _pricingConfig,
   storeProfile,
   services = [],
+  serviceCategories = [],
+  onSaveServiceCategory,
+  onDeleteServiceCategory,
+  productCategories = [],
+  onSaveProductCategory,
+  onDeleteProductCategory,
   onSaveService,
   onDeleteService,
   onToggleServiceActive,
@@ -160,20 +173,148 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
   const [serviceForm, setServiceForm] = useState(defaultServiceFormData);
 
-  // Dynamic Categories from Services
-  const serviceCategories = useMemo(() => {
-    const cats = Array.from(new Set(services.map((s) => s.category?.toLowerCase()))).filter(Boolean);
-    return cats.length > 0 ? cats : ['kiloan', 'satuan'];
-  }, [services]);
+  // Sub-view Switcher for Pricing / Catalog tab ('services' | 'service_categories' | 'product_categories')
+  const [pricingSubView, setPricingSubView] = useState<'services' | 'service_categories' | 'product_categories'>('services');
 
-  // Opsi dropdown kategori (menggabungkan opsi default dan kategori kustom yang ada)
+  // Configurable Category Modal State
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+  const [categoryModalType, setCategoryModalType] = useState<'service' | 'product'>('service');
+  const [editingCategory, setEditingCategory] = useState<ServiceCategoryItem | ProductCategoryItem | null>(null);
+  const [catFormName, setCatFormName] = useState('');
+  const [catFormIcon, setCatFormIcon] = useState('✨');
+  const [catFormId, setCatFormId] = useState('');
+  const [catFormDescription, setCatFormDescription] = useState('');
+  const [catFormSortOrder, setCatFormSortOrder] = useState(0);
+  const [isCategorySaving, setIsCategorySaving] = useState(false);
+
+  // Category Delete Confirmation Modal
+  const [deletingCategory, setDeletingCategory] = useState<{ id: string; name: string; type: 'service' | 'product' } | null>(null);
+  const [isCategoryDeleting, setIsCategoryDeleting] = useState(false);
+
+  // Dynamic Categories from Services & configured serviceCategories
+  const allServiceCategoryList = useMemo(() => {
+    const list: string[] = [];
+    const added = new Set<string>();
+    if (serviceCategories && serviceCategories.length > 0) {
+      serviceCategories.forEach((c) => {
+        if (!added.has(c.id.toLowerCase())) {
+          list.push(c.id);
+          added.add(c.id.toLowerCase());
+        }
+      });
+    }
+    services.forEach((s) => {
+      const cat = s.category?.toLowerCase();
+      if (cat && !added.has(cat)) {
+        list.push(cat);
+        added.add(cat);
+      }
+    });
+    return list.length > 0 ? list : ['kiloan', 'satuan'];
+  }, [serviceCategories, services]);
+
+  // Opsi dropdown kategori layanan (100% dinamis dari serviceCategories)
   const categoryDropdownOptions = useMemo(() => {
-    const known = new Set(CATEGORY_OPTIONS.map((c) => c.value));
-    const extra = serviceCategories
-      .filter((c) => !known.has(c))
-      .map((c) => ({ value: c, label: c.charAt(0).toUpperCase() + c.slice(1) }));
-    return [...CATEGORY_OPTIONS, ...extra];
-  }, [serviceCategories]);
+    const list: { value: string; label: string }[] = [];
+    const added = new Set<string>();
+
+    if (serviceCategories && serviceCategories.length > 0) {
+      serviceCategories.forEach((cat) => {
+        list.push({ value: cat.id, label: `${cat.icon} ${cat.name}` });
+        added.add(cat.id.toLowerCase());
+      });
+    }
+
+    services.forEach((s) => {
+      const cat = s.category?.toLowerCase();
+      if (cat && !added.has(cat)) {
+        list.push({ value: cat, label: `✨ ${cat.charAt(0).toUpperCase() + cat.slice(1)}` });
+        added.add(cat);
+      }
+    });
+
+    return list.length > 0 ? list : [{ value: 'kiloan', label: '🧺 Kiloan' }, { value: 'satuan', label: '🛏️ Satuan' }];
+  }, [serviceCategories, services]);
+
+  const handleOpenAddCategory = (type: 'service' | 'product') => {
+    setCategoryModalType(type);
+    setEditingCategory(null);
+    setCatFormName('');
+    setCatFormIcon(type === 'service' ? '🧺' : '📦');
+    setCatFormId('');
+    setCatFormDescription('');
+    setCatFormSortOrder(type === 'service' ? serviceCategories.length + 1 : productCategories.length + 1);
+    setIsCategoryModalOpen(true);
+  };
+
+  const handleOpenEditCategory = (type: 'service' | 'product', item: ServiceCategoryItem | ProductCategoryItem) => {
+    setCategoryModalType(type);
+    setEditingCategory(item);
+    setCatFormName(item.name);
+    setCatFormIcon(item.icon || (type === 'service' ? '✨' : '📦'));
+    setCatFormId(item.id);
+    setCatFormDescription(item.description || '');
+    setCatFormSortOrder(item.sort_order || 0);
+    setIsCategoryModalOpen(true);
+  };
+
+  const handleSaveCategorySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!catFormName.trim()) {
+      notify('error', 'Validasi Gagal', 'Nama kategori wajib diisi.');
+      return;
+    }
+
+    setIsCategorySaving(true);
+    try {
+      const payload = {
+        id: catFormId.trim() || undefined,
+        name: catFormName.trim(),
+        icon: catFormIcon.trim() || (categoryModalType === 'service' ? '✨' : '📦'),
+        description: catFormDescription.trim(),
+        sort_order: Number(catFormSortOrder) || 0,
+        is_active: true,
+      };
+
+      if (categoryModalType === 'service') {
+        if (onSaveServiceCategory) {
+          await onSaveServiceCategory(payload as ServiceCategoryItem);
+        }
+      } else {
+        if (onSaveProductCategory) {
+          await onSaveProductCategory(payload as ProductCategoryItem);
+        }
+      }
+
+      setIsCategoryModalOpen(false);
+      setEditingCategory(null);
+    } catch {
+      // Error notifications handled centrally
+    } finally {
+      setIsCategorySaving(false);
+    }
+  };
+
+  const handleConfirmDeleteCategory = async () => {
+    if (!deletingCategory) return;
+    setIsCategoryDeleting(true);
+    try {
+      if (deletingCategory.type === 'service') {
+        if (onDeleteServiceCategory) {
+          await onDeleteServiceCategory(deletingCategory.id);
+        }
+      } else {
+        if (onDeleteProductCategory) {
+          await onDeleteProductCategory(deletingCategory.id);
+        }
+      }
+      setDeletingCategory(null);
+    } catch {
+      // Error notifications handled centrally
+    } finally {
+      setIsCategoryDeleting(false);
+    }
+  };
 
   // Dynamic Units from Services
   const serviceUnits = useMemo(() => {
@@ -861,78 +1002,138 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             </div>
           )}
 
-          {/* Catalog Header Card */}
-          <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-cyan-500" />
-                <h3 className="font-black text-slate-900 text-base sm:text-lg">
-                  Katalog Layanan & Tarif Laundry
-                </h3>
-                <span className="px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800 text-[10px] font-bold">
-                  {services.length} Layanan Terdaftar
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 mt-1 max-w-xl">
-                Tambah, ubah, nonaktifkan, atau hapus layanan secara mandiri. Semua perubahan akan langsung terhubung ke kasir POS dan nota pelanggan tanpa ada yang di-hardcode.
-              </p>
-            </div>
+          {/* Sub-view Switcher: Layanan, Kategori Layanan, Kategori Produk */}
+          <div className="flex flex-wrap items-center gap-2 p-1.5 bg-slate-100 rounded-2xl border border-slate-200/80 w-fit">
+            <button
+              type="button"
+              onClick={() => setPricingSubView('services')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+                pricingSubView === 'services'
+                  ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-200/60'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>🧺 Layanan Laundry</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                pricingSubView === 'services' ? 'bg-cyan-100 text-cyan-800' : 'bg-slate-200 text-slate-600'
+              }`}>
+                {services.length}
+              </span>
+            </button>
 
             <button
               type="button"
-              onClick={handleOpenAddService}
-              className="bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2.5 px-4 rounded-xl text-xs sm:text-sm shadow-sm active:scale-95 transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+              onClick={() => setPricingSubView('service_categories')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+                pricingSubView === 'service_categories'
+                  ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-200/60'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
             >
-              <Plus size={16} strokeWidth={2.5} />
-              <span>Tambah Layanan Baru</span>
+              <span>🏷️ Kategori Layanan</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                pricingSubView === 'service_categories' ? 'bg-cyan-100 text-cyan-800' : 'bg-slate-200 text-slate-600'
+              }`}>
+                {serviceCategories.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPricingSubView('product_categories')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+                pricingSubView === 'product_categories'
+                  ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-200/60'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>📦 Kategori Produk & Retail</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                pricingSubView === 'product_categories' ? 'bg-cyan-100 text-cyan-800' : 'bg-slate-200 text-slate-600'
+              }`}>
+                {productCategories.length}
+              </span>
             </button>
           </div>
 
-          {/* Category Filter & Search Bar */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-            {/* Category Filter Pills */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-              <button
-                type="button"
-                onClick={() => setServiceCategoryFilter('all')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all cursor-pointer flex items-center gap-1.5 ${
-                  serviceCategoryFilter === 'all'
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'bg-white hover:bg-slate-100 text-slate-600 border border-slate-200'
-                }`}
-              >
-                <span>Semua</span>
-                <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
-                  serviceCategoryFilter === 'all' ? 'bg-slate-700 text-white' : 'bg-slate-100 text-slate-600'
-                }`}>
-                  {services.length}
-                </span>
-              </button>
+          {/* VIEW 1: DAFTAR LAYANAN LAUNDRY */}
+          {pricingSubView === 'services' && (
+            <div className="space-y-6">
+              {/* Catalog Header Card */}
+              <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-cyan-500" />
+                    <h3 className="font-black text-slate-900 text-base sm:text-lg">
+                      Katalog Layanan & Tarif Laundry
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800 text-[10px] font-bold">
+                      {services.length} Layanan Terdaftar
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1 max-w-xl">
+                    Tambah, ubah, nonaktifkan, atau hapus layanan secara mandiri. Semua perubahan akan langsung terhubung ke kasir POS dan nota pelanggan tanpa ada yang di-hardcode.
+                  </p>
+                </div>
 
-              {serviceCategories.map((cat) => {
-                const count = services.filter((s) => s.category === cat).length;
-                const isActive = serviceCategoryFilter === cat;
-                return (
+                <button
+                  type="button"
+                  onClick={handleOpenAddService}
+                  className="bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2.5 px-4 rounded-xl text-xs sm:text-sm shadow-sm active:scale-95 transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+                >
+                  <Plus size={16} strokeWidth={2.5} />
+                  <span>Tambah Layanan Baru</span>
+                </button>
+              </div>
+
+              {/* Category Filter & Search Bar */}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                {/* Category Filter Pills */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
                   <button
-                    key={cat}
                     type="button"
-                    onClick={() => setServiceCategoryFilter(cat)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all capitalize cursor-pointer flex items-center gap-1.5 ${
-                      isActive
-                        ? 'bg-cyan-700 text-white shadow-xs'
+                    onClick={() => setServiceCategoryFilter('all')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all cursor-pointer flex items-center gap-1.5 ${
+                      serviceCategoryFilter === 'all'
+                        ? 'bg-slate-900 text-white shadow-xs'
                         : 'bg-white hover:bg-slate-100 text-slate-600 border border-slate-200'
                     }`}
                   >
-                    <span>{cat}</span>
+                    <span>Semua</span>
                     <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
-                      isActive ? 'bg-cyan-900 text-white' : 'bg-slate-100 text-slate-600'
+                      serviceCategoryFilter === 'all' ? 'bg-slate-700 text-white' : 'bg-slate-100 text-slate-600'
                     }`}>
-                      {count}
+                      {services.length}
                     </span>
                   </button>
-                );
-              })}
-            </div>
+
+                  {allServiceCategoryList.map((cat) => {
+                    const count = services.filter((s) => s.category?.toLowerCase() === cat.toLowerCase()).length;
+                    const isActive = serviceCategoryFilter.toLowerCase() === cat.toLowerCase();
+                    const catObj = serviceCategories.find((c) => c.id.toLowerCase() === cat.toLowerCase());
+                    const icon = catObj?.icon || '✨';
+                    const name = catObj?.name || cat;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setServiceCategoryFilter(cat)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all capitalize cursor-pointer flex items-center gap-1.5 ${
+                          isActive
+                            ? 'bg-cyan-700 text-white shadow-xs'
+                            : 'bg-white hover:bg-slate-100 text-slate-600 border border-slate-200'
+                        }`}
+                      >
+                        <span>{icon} {name}</span>
+                        <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
+                          isActive ? 'bg-cyan-900 text-white' : 'bg-slate-100 text-slate-600'
+                        }`}>
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
 
             {/* Search Box */}
             <div className="relative min-w-[220px]">
@@ -1382,6 +1583,371 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     </button>
                   </div>
                 </form>
+              </div>
+            </div>
+          )}
+          </div>
+          )}
+
+          {/* VIEW 2: KATEGORI LAYANAN LAUNDRY */}
+          {pricingSubView === 'service_categories' && (
+            <div className="space-y-6">
+              <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-cyan-500" />
+                    <h3 className="font-black text-slate-900 text-base sm:text-lg">
+                      Kategori Layanan Laundry (Configurable)
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800 text-[10px] font-bold">
+                      {serviceCategories.length} Kategori
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1 max-w-xl">
+                    Kelola kategori cucian seperti Kiloan, Satuan, Sepatu, Bedcover, Helm, Gorden, Stroller, dll. Semua kategori ini otomatis muncul sebagai filter di kasir POS Laundry dan opsi saat menambah layanan baru.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleOpenAddCategory('service')}
+                  className="bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2.5 px-4 rounded-xl text-xs sm:text-sm shadow-sm active:scale-95 transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+                >
+                  <Plus size={16} strokeWidth={2.5} />
+                  <span>Tambah Kategori Layanan</span>
+                </button>
+              </div>
+
+              {/* Table Kategori Layanan */}
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs text-slate-700">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
+                        <th className="py-3 px-4">Ikon & Nama Kategori</th>
+                        <th className="py-3 px-4">Slug ID</th>
+                        <th className="py-3 px-4">Deskripsi</th>
+                        <th className="py-3 px-4 text-center">Jumlah Layanan</th>
+                        <th className="py-3 px-4 text-center">Urutan</th>
+                        <th className="py-3 px-4 text-center">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 font-medium">
+                      {serviceCategories.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-12 text-center text-slate-400">
+                            Belum ada kategori layanan. Klik tombol di atas untuk menambah.
+                          </td>
+                        </tr>
+                      ) : (
+                        serviceCategories.map((cat) => {
+                          const serviceCount = services.filter(
+                            (s) => s.category?.toLowerCase() === cat.id.toLowerCase() && !s.deleted_at
+                          ).length;
+                          return (
+                            <tr key={cat.id} className="hover:bg-slate-50/60 transition-colors">
+                              <td className="py-3 px-4">
+                                <div className="flex items-center gap-2.5">
+                                  <span className="text-xl p-1 bg-slate-100 rounded-lg">{cat.icon || '✨'}</span>
+                                  <span className="font-bold text-slate-900 text-sm">{cat.name}</span>
+                                </div>
+                              </td>
+                              <td className="py-3 px-4 font-mono text-slate-500 text-[11px]">{cat.id}</td>
+                              <td className="py-3 px-4 text-slate-600 max-w-xs truncate">{cat.description || '-'}</td>
+                              <td className="py-3 px-4 text-center">
+                                <span className="px-2 py-0.5 rounded-full bg-slate-100 font-bold text-slate-700 text-[11px]">
+                                  {serviceCount} layanan
+                                </span>
+                              </td>
+                              <td className="py-3 px-4 text-center font-bold text-slate-500">{cat.sort_order ?? 0}</td>
+                              <td className="py-3 px-4 text-center">
+                                <div className="flex items-center justify-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEditCategory('service', cat)}
+                                    className="p-1.5 text-cyan-600 hover:text-cyan-800 hover:bg-cyan-50 rounded-lg transition-colors cursor-pointer"
+                                    title="Edit Kategori"
+                                  >
+                                    <Edit2 size={15} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setDeletingCategory({ id: cat.id, name: cat.name, type: 'service' })}
+                                    className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                    title="Hapus Kategori"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* VIEW 3: KATEGORI PRODUK RETAIL & STOK */}
+          {pricingSubView === 'product_categories' && (
+            <div className="space-y-6">
+              <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-cyan-500" />
+                    <h3 className="font-black text-slate-900 text-base sm:text-lg">
+                      Kategori Produk & Retail (Configurable)
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800 text-[10px] font-bold">
+                      {productCategories.length} Kategori
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1 max-w-xl">
+                    Kelola kategori produk retail dan stok barang (Sabun & Deterjen, Minuman Dingin, Snack, Perlengkapan, dll). Kategori ini otomatis muncul sebagai filter di kasir Retail POS, Kasir Laundry POS (Step 4), dan Manajemen Stok Inventaris.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleOpenAddCategory('product')}
+                  className="bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2.5 px-4 rounded-xl text-xs sm:text-sm shadow-sm active:scale-95 transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+                >
+                  <Plus size={16} strokeWidth={2.5} />
+                  <span>Tambah Kategori Produk</span>
+                </button>
+              </div>
+
+              {/* Table Kategori Produk */}
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs text-slate-700">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
+                        <th className="py-3 px-4">Ikon & Nama Kategori</th>
+                        <th className="py-3 px-4">Slug ID</th>
+                        <th className="py-3 px-4">Deskripsi</th>
+                        <th className="py-3 px-4 text-center">Urutan</th>
+                        <th className="py-3 px-4 text-center">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 font-medium">
+                      {productCategories.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="py-12 text-center text-slate-400">
+                            Belum ada kategori produk. Klik tombol di atas untuk menambah.
+                          </td>
+                        </tr>
+                      ) : (
+                        productCategories.map((cat) => (
+                          <tr key={cat.id} className="hover:bg-slate-50/60 transition-colors">
+                            <td className="py-3 px-4">
+                              <div className="flex items-center gap-2.5">
+                                <span className="text-xl p-1 bg-slate-100 rounded-lg">{cat.icon || '📦'}</span>
+                                <span className="font-bold text-slate-900 text-sm">{cat.name}</span>
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 font-mono text-slate-500 text-[11px]">{cat.id}</td>
+                            <td className="py-3 px-4 text-slate-600 max-w-xs truncate">{cat.description || '-'}</td>
+                            <td className="py-3 px-4 text-center font-bold text-slate-500">{cat.sort_order ?? 0}</td>
+                            <td className="py-3 px-4 text-center">
+                              <div className="flex items-center justify-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditCategory('product', cat)}
+                                  className="p-1.5 text-cyan-600 hover:text-cyan-800 hover:bg-cyan-50 rounded-lg transition-colors cursor-pointer"
+                                  title="Edit Kategori"
+                                >
+                                  <Edit2 size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeletingCategory({ id: cat.id, name: cat.name, type: 'product' })}
+                                  className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                  title="Hapus Kategori"
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SHARED CATEGORY MODAL (ADD / EDIT) */}
+          {isCategoryModalOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+              <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95">
+                <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
+                  <div className="flex items-center gap-2">
+                    <Tag size={18} className="text-cyan-600" />
+                    <h3 className="font-black text-slate-900 text-base">
+                      {editingCategory
+                        ? `Edit Kategori ${categoryModalType === 'service' ? 'Layanan' : 'Produk'}`
+                        : `Tambah Kategori ${categoryModalType === 'service' ? 'Layanan' : 'Produk'} Baru`}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsCategoryModalOpen(false)}
+                    className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+
+                <form onSubmit={handleSaveCategorySubmit} className="p-6 space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Nama Kategori <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder={categoryModalType === 'service' ? 'Contoh: Cuci Sepatu, Karpet, Helm' : 'Contoh: Sabun Cair, Snack, Minuman'}
+                      value={catFormName}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCatFormName(val);
+                        if (!editingCategory) {
+                          setCatFormId(val.toLowerCase().trim().replace(/[^a-z0-9_]/g, '_'));
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Ikon / Emoji Kategori
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={catFormIcon}
+                        onChange={(e) => setCatFormIcon(e.target.value)}
+                        className="w-16 px-3 py-2 text-center text-xl rounded-xl border border-slate-300 font-bold focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
+                      />
+                      <div className="flex items-center gap-1 overflow-x-auto py-1">
+                        {['🧺', '🛏️', '👟', '🏠', '🪖', '🪟', '🍼', '🧸', '👔', '🫧', '🥤', '🍪', '🍿', '📦', '🏷️', '🛍️'].map((em) => (
+                          <button
+                            key={em}
+                            type="button"
+                            onClick={() => setCatFormIcon(em)}
+                            className="p-1.5 rounded-lg hover:bg-slate-100 text-base cursor-pointer"
+                          >
+                            {em}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      ID / Slug Sistem (Unik)
+                    </label>
+                    <input
+                      type="text"
+                      disabled={Boolean(editingCategory)}
+                      placeholder="contoh: cuci_sepatu"
+                      value={catFormId}
+                      onChange={(e) => setCatFormId(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'))}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs text-slate-900 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600 disabled:opacity-60"
+                    />
+                    <span className="text-[10px] text-slate-400 mt-1 block">
+                      Digunakan untuk relasi database internal. Hanya huruf kecil, angka, dan underscore.
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Deskripsi Singkat (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Penjelasan ringkas peruntukan kategori..."
+                      value={catFormDescription}
+                      onChange={(e) => setCatFormDescription(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Urutan Tampil (Sort Order)
+                    </label>
+                    <input
+                      type="number"
+                      value={catFormSortOrder}
+                      onChange={(e) => setCatFormSortOrder(parseInt(e.target.value) || 0)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
+                    />
+                  </div>
+
+                  <div className="pt-4 border-t border-slate-200 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={isCategorySaving}
+                      onClick={() => setIsCategoryModalOpen(false)}
+                      className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isCategorySaving}
+                      className="px-5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold shadow-md active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {isCategorySaving && <Loader2 size={14} className="animate-spin" />}
+                      <span>{isCategorySaving ? 'Menyimpan...' : editingCategory ? 'Simpan Perubahan' : 'Tambah Kategori'}</span>
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* DELETE CATEGORY CONFIRMATION MODAL */}
+          {deletingCategory && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+              <div className="bg-white rounded-3xl max-w-sm w-full shadow-2xl border border-slate-200 p-6 space-y-4 animate-in zoom-in-95 text-center">
+                <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+                  <AlertTriangle size={24} />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-base text-slate-900">Hapus Kategori?</h3>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Apakah Anda yakin ingin menghapus kategori <strong>{deletingCategory.name}</strong>? Tindakan ini tidak dapat dibatalkan.
+                  </p>
+                </div>
+                <div className="flex justify-center gap-2 pt-2">
+                  <button
+                    type="button"
+                    disabled={isCategoryDeleting}
+                    onClick={() => setDeletingCategory(null)}
+                    className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isCategoryDeleting}
+                    onClick={handleConfirmDeleteCategory}
+                    className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-md active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isCategoryDeleting && <Loader2 size={14} className="animate-spin" />}
+                    <span>{isCategoryDeleting ? 'Menghapus...' : 'Hapus Kategori'}</span>
+                  </button>
+                </div>
               </div>
             </div>
           )}

@@ -16,6 +16,8 @@ import {
   LaundryService,
   NotificationTemplate,
   DailyExpense,
+  ProductCategoryItem,
+  ServiceCategoryItem,
 } from '../types';
 import { storage } from './storage';
 import { toLocalDateString } from '../utils/formatters';
@@ -640,6 +642,158 @@ class ApiService {
       method: 'DELETE',
     });
     storage.deleteService(id);
+  }
+
+  // 100% CONFIGURABLE SERVICE CATEGORIES (LAUNDRY)
+  async getServiceCategories(): Promise<ServiceCategoryItem[]> {
+    try {
+      const categories = await this.request<ServiceCategoryItem[]>('/api/categories/services');
+      if (Array.isArray(categories) && categories.length > 0) {
+        storage.saveServiceCategories(categories);
+        return categories;
+      }
+    } catch {
+      // Fallback to local storage if offline or request fails
+    }
+    return storage.getServiceCategories();
+  }
+
+  async createServiceCategory(payload: Partial<ServiceCategoryItem>): Promise<ServiceCategoryItem> {
+    try {
+      const created = await this.request<ServiceCategoryItem>('/api/categories/services', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      const current = storage.getServiceCategories();
+      storage.saveServiceCategories([...current.filter((c) => c.id !== created.id), created]);
+      return created;
+    } catch (err) {
+      if (err instanceof ApiError && err.status) {
+        throw err;
+      }
+      const newId = payload.id || (payload.name || '').toLowerCase().replace(/[^a-z0-9_]/g, '_') || `srv_cat_${Date.now()}`;
+      const newCat: ServiceCategoryItem = {
+        id: newId,
+        name: payload.name || 'Kategori Baru',
+        icon: payload.icon || '✨',
+        description: payload.description || '',
+        sort_order: payload.sort_order || 0,
+        is_active: true,
+      };
+      const current = storage.getServiceCategories();
+      storage.saveServiceCategories([...current.filter((c) => c.id !== newId), newCat]);
+      return newCat;
+    }
+  }
+
+  async updateServiceCategory(id: string, payload: Partial<ServiceCategoryItem>): Promise<ServiceCategoryItem> {
+    try {
+      const updated = await this.request<ServiceCategoryItem>(`/api/categories/services/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      const current = storage.getServiceCategories();
+      storage.saveServiceCategories(current.map((c) => (c.id === id ? { ...c, ...updated } : c)));
+      return updated;
+    } catch (err) {
+      if (err instanceof ApiError && err.status) {
+        throw err;
+      }
+      const current = storage.getServiceCategories();
+      const updatedList = current.map((c) => (c.id === id ? { ...c, ...payload } : c));
+      storage.saveServiceCategories(updatedList);
+      return updatedList.find((c) => c.id === id)!;
+    }
+  }
+
+  async deleteServiceCategory(id: string): Promise<void> {
+    try {
+      await this.request(`/api/categories/services/${id}`, {
+        method: 'DELETE',
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.status) {
+        throw err;
+      }
+    }
+    const current = storage.getServiceCategories();
+    storage.saveServiceCategories(current.filter((c) => c.id !== id));
+  }
+
+  // 100% CONFIGURABLE PRODUCT CATEGORIES (RETAIL & INVENTORY)
+  async getProductCategories(): Promise<ProductCategoryItem[]> {
+    try {
+      const categories = await this.request<ProductCategoryItem[]>('/api/categories/products');
+      if (Array.isArray(categories) && categories.length > 0) {
+        storage.saveProductCategories(categories);
+        return categories;
+      }
+    } catch {
+      // Fallback to local storage
+    }
+    return storage.getProductCategories();
+  }
+
+  async createProductCategory(payload: Partial<ProductCategoryItem>): Promise<ProductCategoryItem> {
+    try {
+      const created = await this.request<ProductCategoryItem>('/api/categories/products', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      const current = storage.getProductCategories();
+      storage.saveProductCategories([...current.filter((c) => c.id !== created.id), created]);
+      return created;
+    } catch (err) {
+      if (err instanceof ApiError && err.status) {
+        throw err;
+      }
+      const newId = payload.id || (payload.name || '').toLowerCase().replace(/[^a-z0-9_]/g, '_') || `prd_cat_${Date.now()}`;
+      const newCat: ProductCategoryItem = {
+        id: newId,
+        name: payload.name || 'Kategori Baru',
+        icon: payload.icon || '📦',
+        description: payload.description || '',
+        sort_order: payload.sort_order || 0,
+        is_active: true,
+      };
+      const current = storage.getProductCategories();
+      storage.saveProductCategories([...current.filter((c) => c.id !== newId), newCat]);
+      return newCat;
+    }
+  }
+
+  async updateProductCategory(id: string, payload: Partial<ProductCategoryItem>): Promise<ProductCategoryItem> {
+    try {
+      const updated = await this.request<ProductCategoryItem>(`/api/categories/products/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      const current = storage.getProductCategories();
+      storage.saveProductCategories(current.map((c) => (c.id === id ? { ...c, ...updated } : c)));
+      return updated;
+    } catch (err) {
+      if (err instanceof ApiError && err.status) {
+        throw err;
+      }
+      const current = storage.getProductCategories();
+      const updatedList = current.map((c) => (c.id === id ? { ...c, ...payload } : c));
+      storage.saveProductCategories(updatedList);
+      return updatedList.find((c) => c.id === id)!;
+    }
+  }
+
+  async deleteProductCategory(id: string): Promise<void> {
+    try {
+      await this.request(`/api/categories/products/${id}`, {
+        method: 'DELETE',
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.status) {
+        throw err;
+      }
+    }
+    const current = storage.getProductCategories();
+    storage.saveProductCategories(current.filter((c) => c.id !== id));
   }
 
   // PRICING CONFIG

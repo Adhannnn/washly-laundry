@@ -246,6 +246,31 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		created_at TIMESTAMPTZ DEFAULT NOW(),
 		updated_at TIMESTAMPTZ DEFAULT NOW()
 	);
+
+	-- 15. Configurable Product Categories Table (Retail & Inventory)
+	CREATE TABLE IF NOT EXISTS product_categories (
+		id VARCHAR(50) PRIMARY KEY,
+		name VARCHAR(100) NOT NULL,
+		icon VARCHAR(20) NOT NULL DEFAULT '📦',
+		description VARCHAR(255) DEFAULT '',
+		sort_order INT DEFAULT 0,
+		is_active BOOLEAN DEFAULT TRUE,
+		created_at TIMESTAMPTZ DEFAULT NOW(),
+		updated_at TIMESTAMPTZ DEFAULT NOW()
+	);
+
+	-- 16. Configurable Service Categories Table (Laundry Services)
+	CREATE TABLE IF NOT EXISTS service_categories (
+		id VARCHAR(50) PRIMARY KEY,
+		name VARCHAR(100) NOT NULL,
+		icon VARCHAR(20) NOT NULL DEFAULT '✨',
+		description VARCHAR(255) DEFAULT '',
+		sort_order INT DEFAULT 0,
+		is_active BOOLEAN DEFAULT TRUE,
+		created_at TIMESTAMPTZ DEFAULT NOW(),
+		updated_at TIMESTAMPTZ DEFAULT NOW()
+	);
+
 	CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(date);
 	CREATE INDEX IF NOT EXISTS idx_expenses_category ON expenses(category);
 	CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
@@ -254,6 +279,8 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 	CREATE INDEX IF NOT EXISTS idx_customers_name_lower ON customers(LOWER(name));
 	CREATE INDEX IF NOT EXISTS idx_stock_mutations_product_id ON stock_mutations(product_id);
 	CREATE INDEX IF NOT EXISTS idx_orders_payment_status ON orders(payment_status);
+	CREATE INDEX IF NOT EXISTS idx_product_categories_sort ON product_categories(sort_order);
+	CREATE INDEX IF NOT EXISTS idx_service_categories_sort ON service_categories(sort_order);
 	`
 
 	if _, err := pool.Exec(ctx, ddl); err != nil {
@@ -385,6 +412,41 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 			  ('tmpl_canceled', 'canceled', 'Pesanan Dibatalkan', '⚠️ *{store_name}* - Pesanan Dibatalkan\n\nHalo Kak *{customer_name}*,\nPesanan laundry Anda dengan No. Nota *#{invoice_no}* telah dibatalkan.\nJika ada pertanyaan lebih lanjut, silakan hubungi kami di {store_phone}. Terima kasih.', FALSE, 7)
 		`)
 		log.Println("🌱 Seeded default notification templates")
+	}
+
+	// Seed default product categories if empty
+	var prodCatCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM product_categories").Scan(&prodCatCount); err == nil && prodCatCount == 0 {
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO product_categories (id, name, icon, description, sort_order)
+			VALUES 
+			  ('soap', 'Sabun & Deterjen', '🫧', 'Deterjen sachet/botol, pewangi, pelicin pakaian', 1),
+			  ('beverage', 'Minuman', '🥤', 'Kopi, teh kemasan, air mineral dingin', 2),
+			  ('snack', 'Makanan / Snack', '🍪', 'Camilan ringan, roti, biskuit', 3),
+			  ('supplies', 'Plastik & Perlengkapan', '📦', 'Kantong plastik, kresek laundry, hanger', 4),
+			  ('other', 'Lain-lain', '🏷️', 'Barang retail lainnya', 5)
+			ON CONFLICT (id) DO NOTHING
+		`)
+		log.Println("🌱 Seeded configurable product categories")
+	}
+
+	// Seed default service categories if empty
+	var srvCatCount int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM service_categories").Scan(&srvCatCount); err == nil && srvCatCount == 0 {
+		_, _ = pool.Exec(ctx, `
+			INSERT INTO service_categories (id, name, icon, description, sort_order)
+			VALUES 
+			  ('kiloan', 'Kiloan', '🧺', 'Layanan cuci harian dihitung per kilogram', 1),
+			  ('satuan', 'Satuan', '🛏️', 'Pakaian formal, jas, gaun, dan bedcover per potong', 2),
+			  ('bedcover', 'Bedcover & Selimut', '🛏️', 'Perawatan cuci khusus bedcover dan selimut tebal', 3),
+			  ('sepatu', 'Sepatu & Sandal', '👟', 'Treatment cuci sepatu segala jenis bahan', 4),
+			  ('karpet', 'Karpet & Permadani', '🏠', 'Cuci karpet rumah dan masjid dihitung per m²', 5),
+			  ('helm', 'Helm', '🪖', 'Pencucian helm full face & half face anti bakteri', 6),
+			  ('gorden', 'Gorden', '🪟', 'Cuci gorden & vitrase rumah atau kantor', 7),
+			  ('other', 'Lainnya', '✨', 'Layanan khusus lainnya', 8)
+			ON CONFLICT (id) DO NOTHING
+		`)
+		log.Println("🌱 Seeded configurable service categories")
 	}
 
 	// Migrate legacy tables if they exist (backward compatibility & zero data loss)
