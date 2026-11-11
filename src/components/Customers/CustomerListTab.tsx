@@ -1,11 +1,9 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Users,
   Search,
   MessageCircle,
   History,
-  Star,
-  Award,
   Calendar,
   Sparkles,
   Phone,
@@ -18,6 +16,7 @@ import {
 } from 'lucide-react';
 import { LaundryOrder, CustomerSummary, StoreProfile } from '../../types';
 import { normalizeWhatsApp } from '../../utils/formatters';
+import { api } from '../../services/api';
 
 interface CustomerListTabProps {
   orders: LaundryOrder[];
@@ -33,19 +32,53 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
   onNewOrderForCustomer,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterType, setFilterType] = useState<'all' | 'loyal' | 'new' | 'active'>('all');
+  const [filterType, setFilterType] = useState<'all' | 'active'>('all');
   const [sortBy, setSortBy] = useState<'orders' | 'spent' | 'recent' | 'name'>('orders');
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerSummary | null>(null);
+  const [dbCustomers, setDbCustomers] = useState<{ id: string; name: string; phone: string; address?: string }[]>([]);
 
-  // Derive unique customers and metrics from orders
+  useEffect(() => {
+    let isMounted = true;
+    api
+      .getCustomers()
+      .then((res) => {
+        if (isMounted && Array.isArray(res)) {
+          setDbCustomers(res);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Derive unique customers and metrics from database + past orders
   const customerList: CustomerSummary[] = useMemo(() => {
     const map = new Map<string, CustomerSummary>();
 
+    // 1. Inisialisasi dari daftar pelanggan terdaftar di database
+    dbCustomers.forEach((cust) => {
+      const cleanPhone = cust.phone?.replace(/\D/g, '') || '';
+      const key = cleanPhone || cust.name.trim().toLowerCase();
+      if (!key) return;
+
+      map.set(key, {
+        name: cust.name,
+        phone: cust.phone || '-',
+        address: cust.address || '',
+        orderCount: 0,
+        totalKg: 0,
+        totalSpent: 0,
+        lastOrderDate: '',
+        hasActiveOrder: false,
+        orders: [],
+      });
+    });
+
+    // 2. Gabungkan transaksi dan riwayat pesanan
     orders.forEach((order) => {
-      // Normalize phone: strip non-digits and normalize leading 0 to 62
-      const digits = order.customerPhone?.replace(/\D/g, '') || '';
-      const normalizedPhone = digits.startsWith('0') ? '62' + digits.slice(1) : digits;
-      const key = normalizedPhone || order.customerName?.trim().toLowerCase();
+      const cleanPhone = order.customerPhone?.replace(/\D/g, '') || '';
+      const key = cleanPhone || order.customerName?.trim().toLowerCase();
       if (!key) return;
 
       const existing = map.get(key);
@@ -56,7 +89,7 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
         existing.totalKg += order.weightKg || 0;
         existing.totalSpent += order.totalAmount || 0;
         if (isOrderActive) existing.hasActiveOrder = true;
-        if (new Date(order.createdAt) > new Date(existing.lastOrderDate)) {
+        if (!existing.lastOrderDate || new Date(order.createdAt) > new Date(existing.lastOrderDate)) {
           existing.lastOrderDate = order.createdAt;
           if (order.customerAddress) existing.address = order.customerAddress;
         }
@@ -65,7 +98,7 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
         map.set(key, {
           name: order.customerName || 'Tanpa Nama',
           phone: order.customerPhone || '-',
-          address: order.customerAddress,
+          address: order.customerAddress || '',
           orderCount: 1,
           totalKg: order.weightKg || 0,
           totalSpent: order.totalAmount || 0,
@@ -84,7 +117,7 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
     }
 
     return Array.from(map.values());
-  }, [orders]);
+  }, [dbCustomers, orders]);
 
   // Filter and Sort Customers
   const filteredCustomers = useMemo(() => {
@@ -99,8 +132,6 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
         if (!matchSearch) return false;
 
         // Filter type
-        if (filterType === 'loyal') return cust.orderCount >= 3;
-        if (filterType === 'new') return cust.orderCount === 1;
         if (filterType === 'active') return cust.hasActiveOrder;
         return true;
       })
@@ -118,11 +149,10 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
   // Overall statistics
   const stats = useMemo(() => {
     const totalCustomers = customerList.length;
-    const loyalCount = customerList.filter((c) => c.orderCount >= 3).length;
     const totalRevenue = customerList.reduce((acc, c) => acc + c.totalSpent, 0);
     const totalKg = customerList.reduce((acc, c) => acc + c.totalKg, 0);
 
-    return { totalCustomers, loyalCount, totalRevenue, totalKg };
+    return { totalCustomers, totalRevenue, totalKg };
   }, [customerList]);
 
   // Helpers
@@ -174,30 +204,6 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
     window.open(`https://wa.me/${clean}?text=${msg}`, '_blank');
   };
 
-  const getLoyaltyBadge = (count: number) => {
-    if (count >= 6) {
-      return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300">
-          <Award className="w-3.5 h-3.5 text-amber-600" />
-          VIP Pelanggan Tetap ({count}x)
-        </span>
-      );
-    }
-    if (count >= 3) {
-      return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-cyan-100 text-cyan-800 border border-cyan-300">
-          <Star className="w-3.5 h-3.5 text-cyan-600" />
-          Pelanggan Setia ({count}x)
-        </span>
-      );
-    }
-    return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700">
-        Pelanggan Baru (1x)
-      </span>
-    );
-  };
-
   const getStatusBadge = (status: LaundryOrder['status']) => {
     switch (status) {
       case 'received':
@@ -226,16 +232,16 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 flex items-center gap-2">
             <Users className="w-6 h-6 text-teal-700" />
-            Database & Loyalitas Pelanggan
+            Data Pelanggan
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Pantau siapa saja yang pernah mencuci, frekuensi kunjungan, dan riwayat transaksi mereka
+            Daftar seluruh kontak pelanggan toko dan riwayat transaksi cucian
           </p>
         </div>
       </div>
 
       {/* Metric Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="bg-white p-3.5 rounded-lg border border-slate-200 flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-teal-50 flex items-center justify-center text-teal-700 shrink-0">
             <Users className="w-5 h-5" />
@@ -247,12 +253,12 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
         </div>
 
         <div className="bg-white p-3.5 rounded-lg border border-slate-200 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-amber-50 flex items-center justify-center text-amber-700 shrink-0">
-            <Star className="w-5 h-5" />
+          <div className="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center text-slate-700 shrink-0">
+            <Package className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-[11px] font-medium text-slate-500">Pelanggan Setia (&ge;3x)</p>
-            <p className="text-lg font-bold text-slate-900">{stats.loyalCount} orang</p>
+            <p className="text-[11px] font-medium text-slate-500">Total Cucian</p>
+            <p className="text-lg font-bold text-slate-900 tabular-nums">{stats.totalKg.toFixed(1)} kg</p>
           </div>
         </div>
 
@@ -263,16 +269,6 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
           <div>
             <p className="text-[11px] font-medium text-slate-500">Akumulasi Belanja</p>
             <p className="text-lg font-bold text-slate-900 tabular-nums">{formatRupiah(stats.totalRevenue)}</p>
-          </div>
-        </div>
-
-        <div className="bg-white p-3.5 rounded-lg border border-slate-200 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center text-slate-700 shrink-0">
-            <Package className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-[11px] font-medium text-slate-500">Total Cucian</p>
-            <p className="text-lg font-bold text-slate-900 tabular-nums">{stats.totalKg.toFixed(1)} kg</p>
           </div>
         </div>
       </div>
@@ -318,38 +314,18 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
           >
-            Semua ({customerList.length})
-          </button>
-          <button
-            onClick={() => setFilterType('loyal')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 ${
-              filterType === 'loyal'
-                ? 'bg-amber-600 text-white shadow-sm'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            <Star className="w-3.5 h-3.5" />
-            Pelanggan Setia (≥3x) ({stats.loyalCount})
-          </button>
-          <button
-            onClick={() => setFilterType('new')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-              filterType === 'new'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            Pelanggan Baru (1x) ({customerList.filter((c) => c.orderCount === 1).length})
+            Semua Pelanggan ({customerList.length})
           </button>
           <button
             onClick={() => setFilterType('active')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 ${
               filterType === 'active'
                 ? 'bg-emerald-600 text-white shadow-sm'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
           >
-            Ada Cucian Aktif ({customerList.filter((c) => c.hasActiveOrder).length})
+            <Sparkles className="w-3.5 h-3.5" />
+            Sedang Ada Cucian ({customerList.filter((c) => c.hasActiveOrder).length})
           </button>
         </div>
       </div>
@@ -393,16 +369,15 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
                     </div>
                   </div>
 
-                  {/* Loyalty & Active Status */}
-                  <div className="flex flex-wrap gap-1.5 mb-4">
-                    {getLoyaltyBadge(cust.orderCount)}
-                    {cust.hasActiveOrder && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 animate-pulse">
+                  {/* Active Status Badge if currently washing */}
+                  {cust.hasActiveOrder && (
+                    <div className="mb-3">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         <Sparkles className="w-3 h-3" />
                         Sedang Ada Cucian
                       </span>
-                    )}
-                  </div>
+                    </div>
+                  )}
 
                   {/* Stats Grid */}
                   <div className="bg-slate-50 rounded-lg p-3 grid grid-cols-3 gap-2 text-center mb-4 border border-slate-100">
@@ -438,7 +413,7 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
                     )}
                     <p className="flex items-center gap-1.5 text-slate-400 text-[11px]">
                       <Calendar className="w-3.5 h-3.5 shrink-0" />
-                      Terakhir cuci: {formatDate(cust.lastOrderDate)}
+                      {cust.lastOrderDate ? `Terakhir cuci: ${formatDate(cust.lastOrderDate)}` : 'Belum ada transaksi'}
                     </p>
                   </div>
                 </div>
@@ -453,13 +428,26 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
                     Chat WhatsApp
                   </button>
 
-                  <button
-                    onClick={() => setSelectedCustomer(cust)}
-                    className="inline-flex items-center justify-center gap-1 py-2 px-3 rounded-lg text-xs font-medium bg-cyan-50 text-cyan-700 hover:bg-cyan-100 border border-cyan-200 transition-colors"
-                  >
-                    <History className="w-3.5 h-3.5" />
-                    Riwayat ({cust.orders.length})
-                  </button>
+                  {cust.orders.length > 0 && (
+                    <button
+                      onClick={() => setSelectedCustomer(cust)}
+                      className="inline-flex items-center justify-center gap-1 py-2 px-3 rounded-lg text-xs font-medium bg-cyan-50 text-cyan-700 hover:bg-cyan-100 border border-cyan-200 transition-colors"
+                    >
+                      <History className="w-3.5 h-3.5" />
+                      Riwayat ({cust.orders.length})
+                    </button>
+                  )}
+
+                  {onNewOrderForCustomer && (
+                    <button
+                      onClick={() => onNewOrderForCustomer({ name: cust.name, phone: cust.phone, address: cust.address })}
+                      className="inline-flex items-center justify-center gap-1 py-2 px-2.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition-colors cursor-pointer"
+                      title="Buat Order Baru"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-slate-600" />
+                      Order
+                    </button>
+                  )}
                 </div>
               </div>
             );
