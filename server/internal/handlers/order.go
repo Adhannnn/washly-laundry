@@ -251,7 +251,7 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback(r.Context())
 
 	// 1. Link or Auto-Create Customer (Normalize to pure digits)
-	customerPhone = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(customerPhone, "-", ""), " ", ""))
+	customerPhone = utils.CleanPhoneDigits(customerPhone)
 	var customerID string
 	err = tx.QueryRow(r.Context(), `SELECT id FROM customers WHERE phone = $1 LIMIT 1`, customerPhone).Scan(&customerID)
 	if err == pgx.ErrNoRows || customerID == "" {
