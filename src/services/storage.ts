@@ -14,6 +14,8 @@ import {
   LaundryService,
   NotificationTemplate,
   DailyExpense,
+  ProductCategoryItem,
+  ServiceCategoryItem,
 } from '../types';
 import { toLocalDateString, toLocalMonthString } from '../utils/formatters';
 import {
@@ -25,12 +27,16 @@ import {
   defaultServices,
   defaultNotificationTemplates,
   defaultExpenses,
+  defaultProductCategories,
+  defaultServiceCategories,
 } from './sampleData';
 
 const KEYS = {
   STORE_PROFILE: 'washly_store_profile',
   PRICING_CONFIG: 'washly_pricing_config',
   SERVICES: 'washly_services',
+  SERVICE_CATEGORIES: 'washly_service_categories',
+  PRODUCT_CATEGORIES: 'washly_product_categories',
   INVENTORY: 'washly_inventory',
   STOCK_MOVEMENTS: 'washly_stock_movements',
   ORDERS: 'washly_orders',
@@ -199,6 +205,44 @@ class StorageService {
         this.saveServices(services.filter((s) => s.id !== id));
       }
     }
+  }
+
+  // CONFIGURABLE SERVICE CATEGORIES
+  getServiceCategories(): ServiceCategoryItem[] {
+    try {
+      const data = localStorage.getItem(KEYS.SERVICE_CATEGORIES);
+      if (!data) {
+        this.saveServiceCategories(defaultServiceCategories);
+        return defaultServiceCategories;
+      }
+      const parsed = JSON.parse(data);
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed : defaultServiceCategories;
+    } catch {
+      return defaultServiceCategories;
+    }
+  }
+
+  saveServiceCategories(categories: ServiceCategoryItem[]): void {
+    localStorage.setItem(KEYS.SERVICE_CATEGORIES, JSON.stringify(categories));
+  }
+
+  // CONFIGURABLE PRODUCT CATEGORIES (RETAIL & INVENTORY)
+  getProductCategories(): ProductCategoryItem[] {
+    try {
+      const data = localStorage.getItem(KEYS.PRODUCT_CATEGORIES);
+      if (!data) {
+        this.saveProductCategories(defaultProductCategories);
+        return defaultProductCategories;
+      }
+      const parsed = JSON.parse(data);
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed : defaultProductCategories;
+    } catch {
+      return defaultProductCategories;
+    }
+  }
+
+  saveProductCategories(categories: ProductCategoryItem[]): void {
+    localStorage.setItem(KEYS.PRODUCT_CATEGORIES, JSON.stringify(categories));
   }
 
   // 100% CONFIGURABLE WHATSAPP NOTIFICATION TEMPLATES
@@ -672,11 +716,14 @@ class StorageService {
       exportDate: new Date().toISOString(),
       storeProfile: this.getStoreProfile(),
       pricingConfig: this.getPricingConfig(),
+      services: this.getServices(),
+      serviceCategories: this.getServiceCategories(),
+      productCategories: this.getProductCategories(),
       inventory: this.getInventory(),
       stockMovements: this.getStockMovements(),
       orders: this.getOrders(),
       expenses: this.getExpenses(),
-      version: '1.0',
+      version: '1.1',
     };
     return JSON.stringify(backup, null, 2);
   }
@@ -686,6 +733,9 @@ class StorageService {
       const data = JSON.parse(jsonStr);
       if (data.storeProfile) this.saveStoreProfile(data.storeProfile);
       if (data.pricingConfig) this.savePricingConfig(data.pricingConfig);
+      if (data.services) this.saveServices(data.services);
+      if (data.serviceCategories) this.saveServiceCategories(data.serviceCategories);
+      if (data.productCategories) this.saveProductCategories(data.productCategories);
       if (data.inventory) this.saveInventory(data.inventory);
       if (data.stockMovements) this.saveStockMovements(data.stockMovements);
       if (data.orders) this.saveOrders(data.orders);
@@ -700,6 +750,9 @@ class StorageService {
   resetToDemoData(): void {
     localStorage.setItem(KEYS.STORE_PROFILE, JSON.stringify(defaultStoreProfile));
     localStorage.setItem(KEYS.PRICING_CONFIG, JSON.stringify(defaultPricingConfig));
+    localStorage.setItem(KEYS.SERVICES, JSON.stringify(defaultServices));
+    localStorage.setItem(KEYS.SERVICE_CATEGORIES, JSON.stringify(defaultServiceCategories));
+    localStorage.setItem(KEYS.PRODUCT_CATEGORIES, JSON.stringify(defaultProductCategories));
     localStorage.setItem(KEYS.INVENTORY, JSON.stringify(defaultInventory));
     localStorage.setItem(KEYS.STOCK_MOVEMENTS, JSON.stringify(defaultStockMovements));
     localStorage.setItem(KEYS.ORDERS, JSON.stringify(defaultOrders));

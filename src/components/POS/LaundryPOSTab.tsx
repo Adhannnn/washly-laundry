@@ -33,6 +33,8 @@ import {
   PaymentMethod,
   PaymentStatus,
   LaundryService,
+  ServiceCategoryItem,
+  ProductCategoryItem,
 } from '../../types';
 import { storage } from '../../services/storage';
 import { api } from '../../services/api';
@@ -41,6 +43,8 @@ import { CurrencyInput } from '../common/CurrencyInput';
 
 interface LaundryPOSTabProps {
   services?: LaundryService[];
+  serviceCategories?: ServiceCategoryItem[];
+  productCategories?: ProductCategoryItem[];
   pricingConfig: PricingConfig;
   storeProfile: StoreProfile;
   inventory: InventoryItem[];
@@ -52,6 +56,8 @@ interface LaundryPOSTabProps {
 
 export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   services,
+  serviceCategories: serviceCategoriesProp,
+  productCategories: productCategoriesProp,
   pricingConfig: _pricingConfig,
   storeProfile: _storeProfile,
   inventory,
@@ -135,7 +141,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
   // Retail items added to laundry order (Sabun sachet, Minuman, Snack dsb)
   const [retailItems, setRetailItems] = useState<OrderItemRetail[]>([]);
-  const [retailCategory, setRetailCategory] = useState<'all' | 'soap' | 'beverage' | 'snack' | 'other'>('all');
+  const [retailCategory, setRetailCategory] = useState<string>('all');
   const [retailSearchQuery, setRetailSearchQuery] = useState<string>('');
 
   // Payment status & method
@@ -174,9 +180,25 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
   // Dynamic service categories
   const serviceCategories = React.useMemo(() => {
+    if (serviceCategoriesProp && serviceCategoriesProp.length > 0) {
+      return serviceCategoriesProp.filter((c) => c.is_active !== false).map((c) => c.id);
+    }
     const cats = Array.from(new Set(activeServices.map((s) => s.category))).filter(Boolean);
     return cats.length > 0 ? cats : ['kiloan', 'satuan'];
-  }, [activeServices]);
+  }, [serviceCategoriesProp, activeServices]);
+
+  // Dynamic product categories list for Step 4 Retail items
+  const productCategoriesList = React.useMemo(() => {
+    if (productCategoriesProp && productCategoriesProp.length > 0) {
+      return productCategoriesProp.filter((c) => c.is_active !== false);
+    }
+    return [
+      { id: 'soap', name: 'Sabun & Deterjen', icon: '🫧' },
+      { id: 'beverage', name: 'Minuman', icon: '🥤' },
+      { id: 'snack', name: 'Snack & Makanan', icon: '🍿' },
+      { id: 'supplies', name: 'Plastik / Supplies', icon: '📦' },
+    ];
+  }, [productCategoriesProp]);
 
   const serviceOptions = React.useMemo(() => {
     return activeServices.map((s) => {
@@ -548,52 +570,11 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   // Available Retail Products (sellingPrice > 0)
   const retailProducts = inventory.filter((item) => item.sellingPrice > 0);
 
-  const isSoapItem = (item: InventoryItem) => {
-    const name = item.name.toLowerCase();
-    return (
-      item.category === 'soap' ||
-      name.includes('sabun') ||
-      name.includes('deterjen') ||
-      name.includes('detergent') ||
-      name.includes('pewangi') ||
-      name.includes('softener') ||
-      name.includes('parfum')
-    );
-  };
-
-  const isBeverageItem = (item: InventoryItem) => {
-    const name = item.name.toLowerCase();
-    return (
-      item.category === 'beverage' ||
-      name.includes('minum') ||
-      name.includes('aqua') ||
-      name.includes('minerale') ||
-      name.includes('teh') ||
-      name.includes('kopi') ||
-      name.includes('cola') ||
-      name.includes('jus')
-    );
-  };
-
-  const isSnackItem = (item: InventoryItem) => {
-    const name = item.name.toLowerCase();
-    return (
-      item.category === 'snack' ||
-      item.category === 'food' ||
-      name.includes('snack') ||
-      name.includes('keripik') ||
-      name.includes('makan') ||
-      name.includes('roti') ||
-      name.includes('biskuit')
-    );
-  };
-
   const filteredRetailProducts = retailProducts.filter((item) => {
-    // Category Filter
-    if (retailCategory === 'soap' && !isSoapItem(item)) return false;
-    if (retailCategory === 'beverage' && !isBeverageItem(item)) return false;
-    if (retailCategory === 'snack' && !isSnackItem(item)) return false;
-    if (retailCategory === 'other' && (isSoapItem(item) || isBeverageItem(item) || isSnackItem(item))) return false;
+    // Dynamic Category Filter
+    if (retailCategory !== 'all' && item.category?.toLowerCase() !== retailCategory.toLowerCase()) {
+      return false;
+    }
 
     // Search Query Filter
     if (retailSearchQuery.trim()) {
@@ -604,13 +585,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     }
     return true;
   });
-
-  const soapCount = retailProducts.filter(isSoapItem).length;
-  const beverageCount = retailProducts.filter(isBeverageItem).length;
-  const snackCount = retailProducts.filter(isSnackItem).length;
-  const otherCount = retailProducts.filter(
-    (i) => !isSoapItem(i) && !isBeverageItem(i) && !isSnackItem(i)
-  ).length;
 
   return (
     <div className="space-y-4 pb-24 lg:pb-8">
@@ -1050,20 +1024,11 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                 </button>
 
                 {serviceCategories.map((cat) => {
-                  const selCount = selectedServices.filter((s) => s.category === cat).length;
-                  const isCatActive = serviceCategory === cat;
-                  const emoji =
-                    cat === 'kiloan'
-                      ? '🧺'
-                      : cat === 'satuan'
-                      ? '🛏️'
-                      : cat === 'sepatu'
-                      ? '👟'
-                      : cat === 'karpet'
-                      ? '🏠'
-                      : cat === 'helm'
-                      ? '🪖'
-                      : '✨';
+                  const selCount = selectedServices.filter((s) => s.category?.toLowerCase() === cat.toLowerCase()).length;
+                  const isCatActive = serviceCategory.toLowerCase() === cat.toLowerCase();
+                  const catObj = serviceCategoriesProp?.find((c) => c.id.toLowerCase() === cat.toLowerCase());
+                  const emoji = catObj?.icon || '✨';
+                  const label = catObj?.name || cat;
 
                   return (
                     <button
@@ -1076,7 +1041,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      <span>{emoji} {cat}</span>
+                      <span>{emoji} {label}</span>
                       {selCount > 0 && (
                         <span className="w-4 h-4 rounded-full bg-cyan-700 text-white text-[9px] font-black flex items-center justify-center">
                           {selCount}
@@ -1468,75 +1433,29 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setRetailCategory('soap')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 border ${
-                    retailCategory === 'soap'
-                      ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
-                      : 'bg-cyan-50/80 hover:bg-cyan-100/70 text-cyan-800 border-cyan-200'
-                  }`}
-                >
-                  <span>🧼 Sabun & Deterjen</span>
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                    retailCategory === 'soap' ? 'bg-cyan-800 text-white' : 'bg-white text-cyan-700'
-                  }`}>
-                    {soapCount}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setRetailCategory('beverage')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 border ${
-                    retailCategory === 'beverage'
-                      ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
-                  }`}
-                >
-                  <span>🥤 Minuman</span>
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                    retailCategory === 'beverage' ? 'bg-cyan-800 text-white' : 'bg-white text-slate-600'
-                  }`}>
-                    {beverageCount}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setRetailCategory('snack')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 border ${
-                    retailCategory === 'snack'
-                      ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
-                  }`}
-                >
-                  <span>🍿 Snack</span>
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                    retailCategory === 'snack' ? 'bg-cyan-800 text-white' : 'bg-white text-slate-600'
-                  }`}>
-                    {snackCount}
-                  </span>
-                </button>
-
-                {otherCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setRetailCategory('other')}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 border ${
-                      retailCategory === 'other'
-                        ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
-                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
-                    }`}
-                  >
-                    <span>📦 Lainnya</span>
-                    <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                      retailCategory === 'other' ? 'bg-cyan-800 text-white' : 'bg-white text-slate-600'
-                    }`}>
-                      {otherCount}
-                    </span>
-                  </button>
-                )}
+                {productCategoriesList.map((cat) => {
+                  const count = retailProducts.filter((item) => item.category?.toLowerCase() === cat.id.toLowerCase()).length;
+                  const isActive = retailCategory.toLowerCase() === cat.id.toLowerCase();
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setRetailCategory(cat.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 border ${
+                        isActive
+                          ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      <span>{cat.icon} {cat.name}</span>
+                      <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                        isActive ? 'bg-cyan-800 text-white' : 'bg-white text-slate-600'
+                      }`}>
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
               {/* Search Bar */}
@@ -1592,15 +1511,15 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                       <div>
                         {/* Top: Category Tag & Selected Badge */}
                         <div className="flex items-center justify-between gap-1 mb-1">
-                          <span className="text-[9px] font-extrabold uppercase tracking-wider text-slate-400 truncate">
-                            {isSoapItem(item)
-                              ? '🧼 Sabun'
-                              : isBeverageItem(item)
-                              ? '🥤 Minuman'
-                              : isSnackItem(item)
-                              ? '🍿 Snack'
-                              : '📦 Retail'}
-                          </span>
+                          {(() => {
+                            const catObj = productCategoriesList.find((c) => c.id.toLowerCase() === item.category?.toLowerCase());
+                            return (
+                              <span className="text-[9px] font-extrabold uppercase tracking-wider text-slate-500 truncate flex items-center gap-1">
+                                <span>{catObj?.icon || '📦'}</span>
+                                <span>{catObj?.name || item.category}</span>
+                              </span>
+                            );
+                          })()}
                           {selectedQty > 0 && (
                             <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-cyan-700 text-white shrink-0">
                               {selectedQty}x

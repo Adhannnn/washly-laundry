@@ -15,13 +15,16 @@ import {
   ArrowRight,
   User,
   Loader2,
+  Tag,
 } from 'lucide-react';
-import { InventoryItem, OrderItemRetail, PaymentMethod, ProductCategory } from '../../types';
+import { InventoryItem, OrderItemRetail, PaymentMethod, ProductCategory, ProductCategoryItem, SettingsSubTab } from '../../types';
 import { formatRupiah, formatNumber } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
 
 interface RetailPOSTabProps {
   inventory: InventoryItem[];
+  productCategories?: ProductCategoryItem[];
+  onNavigateToSettings?: (subTab?: SettingsSubTab) => void;
   onSwitchTab?: (tab: 'laundry_pos' | 'retail_pos') => void;
   onCompleteRetailSale: (
     items: OrderItemRetail[],
@@ -35,6 +38,8 @@ interface RetailPOSTabProps {
 
 export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
   inventory,
+  productCategories = [],
+  onNavigateToSettings,
   onSwitchTab,
   onCompleteRetailSale,
   onAddItem,
@@ -252,13 +257,22 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
     }
   };
 
-  const categories = [
+  const categoriesList = React.useMemo(() => {
+    if (productCategories && productCategories.length > 0) {
+      return productCategories;
+    }
+    return [
+      { id: 'soap', name: 'Sabun & Deterjen', icon: '🫧' },
+      { id: 'beverage', name: 'Minuman', icon: '🥤' },
+      { id: 'snack', name: 'Makanan', icon: '🍪' },
+      { id: 'supplies', name: 'Perlengkapan', icon: '📦' },
+    ];
+  }, [productCategories]);
+
+  const categories = React.useMemo(() => [
     { id: 'all', label: 'Semua Produk' },
-    { id: 'snack', label: '🍪 Makanan' },
-    { id: 'beverage', label: '🥤 Minuman' },
-    { id: 'soap', label: '🫧 Sabun & Deterjen' },
-    { id: 'supplies', label: '📦 Perlengkapan' },
-  ];
+    ...categoriesList.map((c) => ({ id: c.id, label: `${c.icon} ${c.name}` })),
+  ], [categoriesList]);
 
   return (
     <div className="space-y-4 pb-24 lg:pb-8">
@@ -376,6 +390,18 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                   <span>{cat.label}</span>
                 </button>
               ))}
+
+              {onNavigateToSettings && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateToSettings('pricing')}
+                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-cyan-700 bg-cyan-50 hover:bg-cyan-100 transition-colors whitespace-nowrap flex items-center gap-1 cursor-pointer shrink-0 ml-1"
+                  title="Atur Kategori di Pengaturan"
+                >
+                  <Tag size={13} />
+                  <span>Kelola Kategori</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -905,12 +931,8 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
                   Kategori Barang *
                 </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { id: 'snack', label: 'Makanan', icon: '🍪', desc: 'Snack, camilan' },
-                    { id: 'beverage', label: 'Minuman', icon: '🥤', desc: 'Kopi, teh, dingin' },
-                    { id: 'soap', label: 'Sabun', icon: '🫧', desc: 'Deterjen, pewangi' },
-                  ].map((cat) => (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {categoriesList.map((cat) => (
                     <button
                       key={cat.id}
                       type="button"
@@ -923,8 +945,8 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                     >
                       <span className="text-2xl mb-1">{cat.icon}</span>
                       <div>
-                        <span className="text-xs font-bold text-slate-900 block">{cat.label}</span>
-                        <span className="text-[10px] text-slate-500 line-clamp-1">{cat.desc}</span>
+                        <span className="text-xs font-bold text-slate-900 block">{cat.name}</span>
+                        <span className="text-[10px] text-slate-500 line-clamp-1">{cat.description || cat.name}</span>
                       </div>
                     </button>
                   ))}

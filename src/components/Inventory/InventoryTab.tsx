@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Boxes,
   Plus,
@@ -11,18 +11,23 @@ import {
   Check,
   X,
   Loader2,
+  Tag,
 } from 'lucide-react';
 import {
   InventoryItem,
   StockMovement,
   ProductCategory,
+  ProductCategoryItem,
+  SettingsSubTab,
 } from '../../types';
 import { formatRupiah, formatDateTime } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
 
 interface InventoryTabProps {
   inventory: InventoryItem[];
+  productCategories?: ProductCategoryItem[];
   movements: StockMovement[];
+  onNavigateToSettings?: (subTab?: SettingsSubTab) => void;
   onAddItem: (item: Omit<InventoryItem, 'id' | 'updatedAt'>) => Promise<void> | void;
   onUpdateItem: (itemId: string, updates: Partial<InventoryItem>) => Promise<void> | void;
   onAdjustStock: (
@@ -36,7 +41,9 @@ interface InventoryTabProps {
 
 export const InventoryTab: React.FC<InventoryTabProps> = ({
   inventory,
+  productCategories = [],
   movements,
+  onNavigateToSettings,
   onAddItem,
   onUpdateItem,
   onAdjustStock,
@@ -45,6 +52,20 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeSubTab, setActiveSubTab] = useState<'items' | 'movements'>('items');
+
+  // Dynamic Product Categories list
+  const categoriesList = useMemo(() => {
+    if (productCategories && productCategories.length > 0) {
+      return productCategories;
+    }
+    return [
+      { id: 'soap', name: 'Sabun & Pewangi', icon: '🫧' },
+      { id: 'beverage', name: 'Minuman Dingin', icon: '🥤' },
+      { id: 'snack', name: 'Snack & Makanan', icon: '🍪' },
+      { id: 'supplies', name: 'Plastik / Supplies', icon: '📦' },
+      { id: 'other', name: 'Lainnya', icon: '🏷️' },
+    ];
+  }, [productCategories]);
 
   // Add Item Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -314,15 +335,12 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
             <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
               {[
                 { id: 'all', label: 'Semua Kategori' },
-                { id: 'soap', label: '🫧 Sabun & Pewangi' },
-                { id: 'beverage', label: '🥤 Minuman' },
-                { id: 'snack', label: '🍪 Snack' },
-                { id: 'supplies', label: '📦 Plastik / Supplies' },
+                ...categoriesList.map((c) => ({ id: c.id, label: `${c.icon} ${c.name}` })),
               ].map((c) => (
                 <button
                   key={c.id}
                   onClick={() => setSelectedCategory(c.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                     selectedCategory === c.id
                       ? 'bg-cyan-600 text-white shadow-2xs'
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -331,6 +349,18 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                   {c.label}
                 </button>
               ))}
+
+              {onNavigateToSettings && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateToSettings('pricing')}
+                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-cyan-700 bg-cyan-50 hover:bg-cyan-100 transition-colors whitespace-nowrap flex items-center gap-1 cursor-pointer shrink-0 ml-1"
+                  title="Atur Kategori di Pengaturan"
+                >
+                  <Tag size={13} />
+                  <span>Kelola Kategori</span>
+                </button>
+              )}
             </div>
 
             <div className="relative w-full sm:w-64">
@@ -363,6 +393,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                 <tbody className="divide-y divide-slate-100">
                   {filteredItems.map((item) => {
                     const isLow = item.stockQuantity <= item.minStockAlert;
+                    const catObj = categoriesList.find((c) => c.id.toLowerCase() === item.category.toLowerCase());
                     return (
                       <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
                         <td className="py-3.5 px-4">
@@ -376,8 +407,9 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                         </td>
 
                         <td className="py-3.5 px-4 text-xs">
-                          <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 uppercase">
-                            {item.category}
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 flex items-center gap-1 w-fit">
+                            <span>{catObj?.icon || '📦'}</span>
+                            <span>{catObj?.name || item.category}</span>
                           </span>
                         </td>
 
@@ -590,11 +622,11 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                     onChange={(e) => setCategory(e.target.value as ProductCategory)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"
                   >
-                    <option value="soap">🫧 Sabun & Pewangi</option>
-                    <option value="beverage">🥤 Minuman Dingin</option>
-                    <option value="snack">🍪 Snack & Makanan</option>
-                    <option value="supplies">📦 Plastik & Supplies Toko</option>
-                    <option value="other">Lainnya</option>
+                    {categoriesList.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.icon} {c.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -767,11 +799,11 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                     onChange={(e) => setEditCategory(e.target.value as ProductCategory)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
                   >
-                    <option value="soap">🫧 Sabun & Pewangi</option>
-                    <option value="beverage">🥤 Minuman Dingin</option>
-                    <option value="snack">🍪 Snack & Makanan</option>
-                    <option value="supplies">📦 Plastik & Supplies Toko</option>
-                    <option value="other">Lainnya</option>
+                    {categoriesList.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.icon} {c.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
 

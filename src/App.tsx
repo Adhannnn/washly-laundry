@@ -39,6 +39,8 @@ import {
   LaundryService,
   DailyExpense,
   SettingsSubTab,
+  ProductCategoryItem,
+  ServiceCategoryItem,
 } from './types';
 
 export function App() {
@@ -79,6 +81,8 @@ export function App() {
   const [movements, setMovements] = useState<StockMovement[]>(storage.getStockMovements());
   const [summary, setSummary] = useState<DashboardSummary>(storage.getDashboardSummary());
   const [services, setServices] = useState<LaundryService[]>(() => storage.getServices());
+  const [serviceCategories, setServiceCategories] = useState<ServiceCategoryItem[]>(() => storage.getServiceCategories());
+  const [productCategories, setProductCategories] = useState<ProductCategoryItem[]>(() => storage.getProductCategories());
   const [expenses, setExpenses] = useState<DailyExpense[]>(() => storage.getExpenses());
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState<boolean>(false);
   const [editingExpense, setEditingExpense] = useState<DailyExpense | null>(null);
@@ -170,16 +174,22 @@ export function App() {
     if (isFetchingRef.current['pricingAndServices']) return;
     isFetchingRef.current['pricingAndServices'] = true;
     try {
-      const [pr, srv] = await Promise.all([
+      const [pr, srv, srvCats, prodCats] = await Promise.all([
         api.getPricingConfig(),
         api.getServices(),
+        api.getServiceCategories(),
+        api.getProductCategories(),
       ]);
       setPricingConfig(pr);
       if (srv && srv.length > 0) setServices(srv);
+      if (srvCats && srvCats.length > 0) setServiceCategories(srvCats);
+      if (prodCats && prodCats.length > 0) setProductCategories(prodCats);
       lastFetchedRef.current['pricingAndServices'] = Date.now();
     } catch {
       setPricingConfig(storage.getPricingConfig());
       setServices(storage.getServices());
+      setServiceCategories(storage.getServiceCategories());
+      setProductCategories(storage.getProductCategories());
     } finally {
       isFetchingRef.current['pricingAndServices'] = false;
     }
@@ -209,11 +219,16 @@ export function App() {
     if (isFetchingRef.current['inventory']) return;
     isFetchingRef.current['inventory'] = true;
     try {
-      const inv = await api.getInventory();
+      const [inv, cats] = await Promise.all([
+        api.getInventory(),
+        api.getProductCategories(),
+      ]);
       setInventory(inv);
+      if (cats && cats.length > 0) setProductCategories(cats);
       lastFetchedRef.current['inventory'] = Date.now();
     } catch {
       setInventory(storage.getInventory());
+      setProductCategories(storage.getProductCategories());
     } finally {
       isFetchingRef.current['inventory'] = false;
     }
@@ -752,6 +767,72 @@ export function App() {
     }
   };
 
+  // Service Category Actions (Configurable)
+  const handleSaveServiceCategory = async (category: ServiceCategoryItem) => {
+    try {
+      if (category.id && serviceCategories.some((c) => c.id === category.id)) {
+        await api.updateServiceCategory(category.id, category);
+        notify('success', 'Kategori Layanan Diperbarui', `Kategori ${category.name} berhasil diperbarui.`);
+      } else {
+        const created = await api.createServiceCategory(category);
+        notify('success', 'Kategori Layanan Dibuat', `Kategori ${created.name} berhasil ditambahkan.`);
+      }
+      await refreshPricingAndServices(true);
+    } catch (err: any) {
+      console.error('[Save Service Category Error]:', err);
+      notify('error', 'Gagal Menyimpan Kategori', err.message || 'Gagal menyimpan kategori layanan.');
+      throw err;
+    }
+  };
+
+  const handleDeleteServiceCategory = async (id: string) => {
+    try {
+      await api.deleteServiceCategory(id);
+      notify('success', 'Kategori Layanan Dihapus', 'Kategori layanan telah berhasil dihapus.');
+      await refreshPricingAndServices(true);
+    } catch (err: any) {
+      console.error('[Delete Service Category Error]:', err);
+      notify('error', 'Gagal Menghapus Kategori', err.message || 'Gagal menghapus kategori layanan.');
+      throw err;
+    }
+  };
+
+  // Product Category Actions (Configurable Retail & Inventory)
+  const handleSaveProductCategory = async (category: ProductCategoryItem) => {
+    try {
+      if (category.id && productCategories.some((c) => c.id === category.id)) {
+        await api.updateProductCategory(category.id, category);
+        notify('success', 'Kategori Produk Diperbarui', `Kategori ${category.name} berhasil diperbarui.`);
+      } else {
+        const created = await api.createProductCategory(category);
+        notify('success', 'Kategori Produk Dibuat', `Kategori ${created.name} berhasil ditambahkan.`);
+      }
+      await Promise.all([
+        refreshInventory(true),
+        refreshPricingAndServices(true),
+      ]);
+    } catch (err: any) {
+      console.error('[Save Product Category Error]:', err);
+      notify('error', 'Gagal Menyimpan Kategori Produk', err.message || 'Gagal menyimpan kategori produk.');
+      throw err;
+    }
+  };
+
+  const handleDeleteProductCategory = async (id: string) => {
+    try {
+      await api.deleteProductCategory(id);
+      notify('success', 'Kategori Produk Dihapus', 'Kategori produk telah berhasil dihapus.');
+      await Promise.all([
+        refreshInventory(true),
+        refreshPricingAndServices(true),
+      ]);
+    } catch (err: any) {
+      console.error('[Delete Product Category Error]:', err);
+      notify('error', 'Gagal Menghapus Kategori Produk', err.message || 'Gagal menghapus kategori produk.');
+      throw err;
+    }
+  };
+
   // 9. Daily Expense actions
   const handleSaveExpense = async (
     expenseData: Omit<DailyExpense, 'id' | 'createdAt'>,
@@ -928,6 +1009,8 @@ export function App() {
               <LaundryPOSTab
                 onSwitchTab={setActiveTab}
                 services={services}
+                serviceCategories={serviceCategories}
+                productCategories={productCategories}
                 pricingConfig={pricingConfig}
                 storeProfile={storeProfile}
                 inventory={inventory}
@@ -945,7 +1028,11 @@ export function App() {
               <RetailPOSTab
                 onSwitchTab={setActiveTab}
                 inventory={inventory}
-
+                productCategories={productCategories}
+                onNavigateToSettings={(subTab) => {
+                  setActiveTab('settings');
+                  setSettingsSubTab(subTab || 'pricing');
+                }}
                 onCompleteRetailSale={handleCompleteRetailSale}
                 onAddItem={handleAddInventoryItem}
               />
@@ -981,7 +1068,11 @@ export function App() {
             {activeTab === 'inventory' && currentUser.role !== 'cashier' && (
               <InventoryTab
                 inventory={inventory}
-
+                productCategories={productCategories}
+                onNavigateToSettings={(subTab) => {
+                  setActiveTab('settings');
+                  setSettingsSubTab(subTab || 'pricing');
+                }}
                 movements={movements}
                 onAddItem={handleAddInventoryItem}
                 onUpdateItem={handleUpdateInventoryItem}
@@ -1020,6 +1111,12 @@ export function App() {
                 activeSubTab={settingsSubTab}
                 onSubTabChange={setSettingsSubTab}
                 services={services}
+                serviceCategories={serviceCategories}
+                onSaveServiceCategory={handleSaveServiceCategory}
+                onDeleteServiceCategory={handleDeleteServiceCategory}
+                productCategories={productCategories}
+                onSaveProductCategory={handleSaveProductCategory}
+                onDeleteProductCategory={handleDeleteProductCategory}
                 onSaveService={handleSaveService}
                 onDeleteService={handleDeleteService}
                 onToggleServiceActive={handleToggleServiceActive}
