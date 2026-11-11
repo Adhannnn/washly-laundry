@@ -122,7 +122,7 @@ export function App() {
   const [trackingInvoice, setTrackingInvoice] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
-      return params.get('track') || params.get('nota') || '';
+      return params.get('token') || params.get('track') || params.get('nota') || '';
     }
     return '';
   });
@@ -134,7 +134,7 @@ export function App() {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
-      const trackId = params.get('track') || params.get('nota');
+      const trackId = params.get('token') || params.get('track') || params.get('nota');
       const pathname = window.location.pathname.toLowerCase();
       if (trackId) {
         setTrackingInvoice(trackId);

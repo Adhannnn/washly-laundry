@@ -101,6 +101,7 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 	CREATE TABLE IF NOT EXISTS orders (
 		id VARCHAR(50) PRIMARY KEY,
 		invoice_no VARCHAR(100) UNIQUE NOT NULL,
+		tracking_token VARCHAR(32) UNIQUE,
 		customer_id VARCHAR(50) REFERENCES customers(id) ON DELETE SET NULL,
 		customer_name VARCHAR(255) NOT NULL,
 		customer_phone VARCHAR(50) NOT NULL,
@@ -133,6 +134,8 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 	CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at);
 
 	-- Backward-compatibility column migrations for existing orders table
+	ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_token VARCHAR(32);
+	CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_tracking_token ON orders(tracking_token);
 	ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50) DEFAULT 'cash';
 	ALTER TABLE orders ADD COLUMN IF NOT EXISTS iron_option BOOLEAN DEFAULT FALSE;
 	ALTER TABLE orders ADD COLUMN IF NOT EXISTS soap_option VARCHAR(50) DEFAULT 'shop_soap';
@@ -431,6 +434,29 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 			END IF;
 		END $$;
 	`)
+
+	// Backfill tracking_token for existing orders if empty
+	orderRows, err := pool.Query(ctx, `SELECT id FROM orders WHERE tracking_token IS NULL OR tracking_token = ''`)
+	if err == nil {
+		type orderBackfill struct {
+			id    string
+			token string
+		}
+		var backfills []orderBackfill
+		for orderRows.Next() {
+			var oid string
+			if err := orderRows.Scan(&oid); err == nil {
+				backfills = append(backfills, orderBackfill{id: oid, token: utils.GenerateSecureToken(12)})
+			}
+		}
+		orderRows.Close()
+		for _, bf := range backfills {
+			_, _ = pool.Exec(ctx, `UPDATE orders SET tracking_token = $1 WHERE id = $2`, bf.token, bf.id)
+		}
+		if len(backfills) > 0 {
+			log.Printf("🔒 Generated secure tracking tokens for %d existing orders", len(backfills))
+		}
+	}
 
 	log.Println("✅ Database schema migration and seeding finished successfully")
 	return nil

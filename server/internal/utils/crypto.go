@@ -133,3 +133,22 @@ func VerifyToken(token, secret string) (*JWTPayload, error) {
 
 	return &payload, nil
 }
+
+const tokenCharset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+// GenerateSecureToken generates an unguessable alphanumeric random token using crypto/rand
+func GenerateSecureToken(length int) string {
+	if length <= 0 {
+		length = 12
+	}
+	b := make([]byte, length)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("trk%d", time.Now().UnixNano())
+	}
+	charsetLen := byte(len(tokenCharset))
+	for i := range b {
+		b[i] = tokenCharset[b[i]%charsetLen]
+	}
+	return string(b)
+}
+

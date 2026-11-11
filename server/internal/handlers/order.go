@@ -22,14 +22,16 @@ import (
 )
 
 type OrderHandler struct {
-	DB *database.DB
-	WA *services.WhatsAppService
+	DB            *database.DB
+	WA            *services.WhatsAppService
+	TrackSecurity *TrackSecurity
 }
 
 func NewOrderHandler(db *database.DB, wa *services.WhatsAppService) *OrderHandler {
 	return &OrderHandler{
-		DB: db,
-		WA: wa,
+		DB:            db,
+		WA:            wa,
+		TrackSecurity: NewTrackSecurity(),
 	}
 }
 
@@ -94,7 +96,7 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 	// 2. Query paginated orders
 	query := fmt.Sprintf(`
 		SELECT 
-			o.id, o.invoice_no, o.customer_id, o.customer_name, o.customer_phone, 
+			o.id, o.invoice_no, COALESCE(o.tracking_token, ''), o.customer_id, o.customer_name, o.customer_phone, 
 			COALESCE(o.customer_address, ''), COALESCE(o.cashier_id, ''), o.cashier_name,
 			o.order_type, o.production_status, o.payment_status, o.subtotal, 
 			o.discount_amount, o.total_amount, o.amount_paid, o.change_amount,
@@ -125,7 +127,7 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 		var o models.Order
 		var custID, cashierID *string
 		if err := rows.Scan(
-			&o.ID, &o.InvoiceNo, &custID, &o.CustomerName, &o.CustomerPhone,
+			&o.ID, &o.InvoiceNo, &o.TrackingToken, &custID, &o.CustomerName, &o.CustomerPhone,
 			&o.CustomerAddress, &cashierID, &o.CashierName,
 			&o.OrderType, &o.ProductionStatus, &o.PaymentStatus, &o.Subtotal,
 			&o.DiscountAmount, &o.TotalAmount, &o.AmountPaid, &o.ChangeAmount,
@@ -290,6 +292,9 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		invoiceNo = fmt.Sprintf("WSH-%s-%s", nowStr, uuid.New().String()[:4])
 	}
 
+	// Generate unpredictable random tracking token (min 8 chars, 12 chars base62)
+	trackingToken := utils.GenerateSecureToken(12)
+
 	orderID := "ord_" + uuid.New().String()
 	totalAmount, _ := getFloat(body["total_amount"])
 	if totalAmount == 0 {
@@ -380,17 +385,17 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	// Insert order header
 	_, err = tx.Exec(r.Context(), `
 		INSERT INTO orders (
-			id, invoice_no, customer_id, customer_name, customer_phone, customer_address,
+			id, invoice_no, tracking_token, customer_id, customer_name, customer_phone, customer_address,
 			cashier_id, cashier_name, order_type, production_status, payment_status,
 			subtotal, discount_amount, total_amount, amount_paid, change_amount,
 			notes, created_at, estimated_completion_at,
 			payment_method, iron_option, soap_option, perfume_option, drop_off_type, is_express
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9, 'received', $10,
-			$11, $12, $13, $14, $15, $16, NOW(), $17,
-			$18, $19, $20, $21, $22, $23
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'received', $11,
+			$12, $13, $14, $15, $16, $17, NOW(), $18,
+			$19, $20, $21, $22, $23, $24
 		)
-	`, orderID, invoiceNo, customerIDPtr, customerName, customerPhone, customerAddress,
+	`, orderID, invoiceNo, trackingToken, customerIDPtr, customerName, customerPhone, customerAddress,
 		cashierID, cashierName, orderType, paymentStatus,
 		subtotal, discount, totalAmount, amountPaid, change,
 		notes, estCompletion,
@@ -640,9 +645,16 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	// Invalidate negative tracking cache so newly created orders can be verified immediately without false 404
+	if h.TrackSecurity != nil && h.TrackSecurity.Cache != nil {
+		h.TrackSecurity.Cache.InvalidateNegative()
+	}
+
 	utils.RespondJSON(w, http.StatusCreated, utils.JSONResponse{
 		"id":             orderID,
 		"invoice_no":     invoiceNo,
+		"tracking_token": trackingToken,
+		"tracking_url":   fmt.Sprintf("https://washlylaundry.my.id/track?token=%s", trackingToken),
 		"total_amount":   totalAmount,
 		"status":         "received",
 		"payment_status": paymentStatus,
@@ -680,6 +692,10 @@ func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request)
 	if result.RowsAffected() == 0 {
 		utils.RespondError(w, http.StatusNotFound, "Pesanan tidak ditemukan.")
 		return
+	}
+
+	if h.TrackSecurity != nil && h.TrackSecurity.Cache != nil {
+		h.TrackSecurity.Cache.InvalidateOrder(id)
 	}
 
 	// Trigger automated WhatsApp notification worker safely with panic recovery
@@ -764,17 +780,17 @@ func (h *OrderHandler) DispatchStatusNotification(orderID string, status string)
 	}
 
 	// 2. Fetch order data
-	var customerName, customerPhone, invoiceNo, paymentStatus, notes, rackLocation string
+	var customerName, customerPhone, invoiceNo, trackingToken, paymentStatus, notes, rackLocation string
 	var totalAmount float64
 	orderQuery := `
 		SELECT 
-			customer_name, customer_phone, invoice_no, payment_status,
+			customer_name, customer_phone, invoice_no, COALESCE(tracking_token, ''), payment_status,
 			total_amount, COALESCE(notes, ''), COALESCE(rack_location, '')
 		FROM orders
 		WHERE id = $1
 	`
 	err = h.DB.Pool.QueryRow(ctx, orderQuery, orderID).Scan(
-		&customerName, &customerPhone, &invoiceNo, &paymentStatus,
+		&customerName, &customerPhone, &invoiceNo, &trackingToken, &paymentStatus,
 		&totalAmount, &notes, &rackLocation,
 	)
 	if err != nil {
@@ -855,7 +871,10 @@ func (h *OrderHandler) DispatchStatusNotification(orderID string, status string)
 		statusLabel = status
 	}
 
-	trackingURL := fmt.Sprintf("https://washlylaundry.my.id/track?nota=%s", invoiceNo)
+	trackingURL := fmt.Sprintf("https://washlylaundry.my.id/track?token=%s", trackingToken)
+	if trackingToken == "" {
+		trackingURL = fmt.Sprintf("https://washlylaundry.my.id/track?nota=%s", invoiceNo)
+	}
 
 	// 5. Replace placeholders
 	message := FormatNotificationMessage(templateText, NotificationTemplateParams{
@@ -932,6 +951,10 @@ func (h *OrderHandler) UpdateOrderPayment(w http.ResponseWriter, r *http.Request
 		`, uuid.New().String(), id, req.PaymentMethod, req.AmountPaid, cashierID)
 	}
 
+	if h.TrackSecurity != nil && h.TrackSecurity.Cache != nil {
+		h.TrackSecurity.Cache.InvalidateOrder(id)
+	}
+
 	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{
 		"message":        "Pembayaran berhasil disimpan.",
 		"payment_status": req.PaymentStatus,
@@ -944,6 +967,9 @@ func (h *OrderHandler) DeleteOrder(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal menghapus pesanan.")
 		return
+	}
+	if h.TrackSecurity != nil && h.TrackSecurity.Cache != nil {
+		h.TrackSecurity.Cache.InvalidateOrder(id)
 	}
 	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{"message": "Pesanan berhasil dihapus."})
 }
@@ -1069,18 +1095,79 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 	utils.RespondJSON(w, http.StatusOK, s)
 }
 
-// TrackOrder is a public endpoint allowing customers to look up their order status by invoice number without authentication
+// TrackOrder is a public endpoint allowing customers to look up their order status
+// Protected with IP penalty, per-identifier lock, 4-digit phone verification, and in-memory LRU caching
 func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
-	invoiceNo := strings.TrimSpace(chi.URLParam(r, "invoiceNo"))
-	if invoiceNo == "" {
-		utils.RespondError(w, http.StatusBadRequest, "Nomor nota wajib diisi.")
+	identifier := strings.TrimSpace(chi.URLParam(r, "invoiceNo"))
+	if identifier == "" {
+		utils.RespondError(w, http.StatusBadRequest, "Nomor nota atau token tracking wajib diisi.")
 		return
 	}
 
+	phone4 := strings.TrimSpace(r.URL.Query().Get("phone4"))
+	if phone4 == "" {
+		phone4 = strings.TrimSpace(r.URL.Query().Get("verify"))
+	}
+	if phone4 == "" {
+		phone4 = strings.TrimSpace(r.Header.Get("X-Customer-Phone4"))
+	}
+	cleanPhone4 := utils.CleanPhoneDigits(phone4)
+
+	clientIP := GetTrustedClientIP(r)
+
+	if h.TrackSecurity == nil {
+		h.TrackSecurity = NewTrackSecurity()
+	}
+
+	// 1. Check IP Penalty Ban
+	if banned, retryAfter := h.TrackSecurity.IPPenalty.IsBanned(clientIP); banned {
+		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+		utils.RespondError(w, http.StatusTooManyRequests, fmt.Sprintf("Terlalu banyak percobaan tidak valid. Akses diblokir sementara. Silakan coba lagi dalam %d detik.", retryAfter))
+		return
+	}
+
+	// 2. Check Per-Identifier Token Lock (applies across all IPs)
+	if locked, retryAfter := h.TrackSecurity.TokenLock.IsLocked(identifier); locked {
+		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+		utils.RespondError(w, http.StatusTooManyRequests, "Terlalu banyak percobaan verifikasi untuk pesanan ini. Akses dikunci sementara selama 15 menit demi keamanan.")
+		return
+	}
+
+	// Helper for uniform anti-oracle response (both non-existent order and wrong verification return identical 404)
+	respondIdenticalNotFound := func() {
+		h.TrackSecurity.IPPenalty.RecordFailure(clientIP)
+		utils.RespondError(w, http.StatusNotFound, "Pesanan tidak ditemukan atau verifikasi nomor telepon tidak sesuai.")
+	}
+
+	// 3. Customer WhatsApp 4-digit phone is mandatory
+	if len(cleanPhone4) != 4 {
+		respondIdenticalNotFound()
+		return
+	}
+
+	identLower := strings.ToLower(identifier)
+	negKey := fmt.Sprintf("neg:%s", identLower)
+	posKey := fmt.Sprintf("pos:%s:%s", identLower, cleanPhone4)
+
+	// 4. Negative Cache Check (TTL 10s)
+	if _, isNegative := h.TrackSecurity.Cache.Get(negKey); isNegative {
+		respondIdenticalNotFound()
+		return
+	}
+
+	// 5. Positive Cache Check (TTL 45s) - 0 DB queries on repeated hits!
+	if cachedVal, found := h.TrackSecurity.Cache.Get(posKey); found {
+		h.TrackSecurity.IPPenalty.RecordSuccess(clientIP)
+		h.TrackSecurity.TokenLock.RecordSuccess(identifier)
+		utils.RespondJSON(w, http.StatusOK, cachedVal)
+		return
+	}
+
+	// 6. Database Query (query by tracking_token OR invoice_no)
 	ctx := r.Context()
 	query := `
 		SELECT 
-			o.id, o.invoice_no, o.customer_name, o.customer_phone, 
+			o.id, o.invoice_no, COALESCE(o.tracking_token, ''), o.customer_name, o.customer_phone, 
 			COALESCE(o.customer_address, ''), o.cashier_name,
 			o.order_type, o.production_status, o.payment_status, o.subtotal, 
 			o.discount_amount, o.total_amount, o.amount_paid, o.change_amount,
@@ -1090,14 +1177,14 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 			COALESCE(o.soap_option, 'shop_soap'), COALESCE(o.perfume_option, 'standard'),
 			COALESCE(o.drop_off_type, 'customer_drop'), COALESCE(o.is_express, false)
 		FROM orders o
-		WHERE LOWER(o.invoice_no) = LOWER($1)
+		WHERE LOWER(o.tracking_token) = LOWER($1) OR LOWER(o.invoice_no) = LOWER($1)
 		LIMIT 1
 	`
 
 	var o models.Order
 	var custPhone string
-	err := h.DB.Pool.QueryRow(ctx, query, invoiceNo).Scan(
-		&o.ID, &o.InvoiceNo, &o.CustomerName, &custPhone,
+	err := h.DB.Pool.QueryRow(ctx, query, identifier).Scan(
+		&o.ID, &o.InvoiceNo, &o.TrackingToken, &o.CustomerName, &custPhone,
 		&o.CustomerAddress, &o.CashierName,
 		&o.OrderType, &o.ProductionStatus, &o.PaymentStatus, &o.Subtotal,
 		&o.DiscountAmount, &o.TotalAmount, &o.AmountPaid, &o.ChangeAmount,
@@ -1110,14 +1197,40 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			utils.RespondError(w, http.StatusNotFound, "Pesanan dengan nomor nota tersebut tidak ditemukan.")
+			// Cache in negative cache for 10 seconds to absorb repeated scanning
+			h.TrackSecurity.Cache.Set(negKey, true, 10*time.Second)
+			respondIdenticalNotFound()
 			return
 		}
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal memuat status pesanan.")
 		return
 	}
 
-	// Fetch items for this order
+	// 7. Customer 4-digit Phone Verification
+	if !VerifyCustomerPhone(custPhone, cleanPhone4) {
+		// Record wrong verification attempt for token locking (5 wrong -> lock 15 min across all IPs)
+		h.TrackSecurity.TokenLock.RecordFailedVerification(identifier)
+		if o.TrackingToken != "" && o.TrackingToken != identifier {
+			h.TrackSecurity.TokenLock.RecordFailedVerification(o.TrackingToken)
+		}
+		if o.InvoiceNo != "" && o.InvoiceNo != identifier {
+			h.TrackSecurity.TokenLock.RecordFailedVerification(o.InvoiceNo)
+		}
+		respondIdenticalNotFound()
+		return
+	}
+
+	// Verification succeeded: reset failed attempts
+	h.TrackSecurity.IPPenalty.RecordSuccess(clientIP)
+	h.TrackSecurity.TokenLock.RecordSuccess(identifier)
+	if o.TrackingToken != "" {
+		h.TrackSecurity.TokenLock.RecordSuccess(o.TrackingToken)
+	}
+	if o.InvoiceNo != "" {
+		h.TrackSecurity.TokenLock.RecordSuccess(o.InvoiceNo)
+	}
+
+	// 8. Fetch items for this order
 	itemRows, err := h.DB.Pool.Query(ctx, `
 		SELECT id, order_id, item_type, service_id, product_id, item_name, qty, unit, unit_cost_price, unit_price, subtotal, COALESCE(notes, '')
 		FROM order_items WHERE order_id = $1
@@ -1161,7 +1274,7 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 		itemRows.Close()
 	}
 
-	// Fetch store profile
+	// 9. Fetch store profile
 	var storeName, storePhone, storeAddress, tagline string
 	_ = h.DB.Pool.QueryRow(ctx, `SELECT store_name, COALESCE(phone, ''), COALESCE(address, ''), COALESCE(tagline, '') FROM store_profile LIMIT 1`).
 		Scan(&storeName, &storePhone, &storeAddress, &tagline)
@@ -1172,10 +1285,11 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 	// Mask phone for customer privacy
 	maskedPhone := utils.MaskPhone(custPhone)
 
-	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{
+	respData := utils.JSONResponse{
 		"order": map[string]interface{}{
 			"id":                      o.ID,
 			"invoice_no":              o.InvoiceNo,
+			"tracking_token":          o.TrackingToken,
 			"customer_name":           o.CustomerName,
 			"customer_phone_masked":   maskedPhone,
 			"service_type":            o.ServiceType,
@@ -1205,7 +1319,18 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 			"address":    storeAddress,
 			"tagline":    tagline,
 		},
-	})
+	}
+
+	// Cache verified response in LRU cache (TTL 45s) for both token and invoice_no
+	h.TrackSecurity.Cache.Set(posKey, respData, 45*time.Second)
+	if o.TrackingToken != "" {
+		h.TrackSecurity.Cache.Set(fmt.Sprintf("pos:%s:%s", strings.ToLower(o.TrackingToken), cleanPhone4), respData, 45*time.Second)
+	}
+	if o.InvoiceNo != "" {
+		h.TrackSecurity.Cache.Set(fmt.Sprintf("pos:%s:%s", strings.ToLower(o.InvoiceNo), cleanPhone4), respData, 45*time.Second)
+	}
+
+	utils.RespondJSON(w, http.StatusOK, respData)
 }
 
 // ShouldRequireIroning determines if an order requires the ironing/gosok workflow step

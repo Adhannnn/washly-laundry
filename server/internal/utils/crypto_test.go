@@ -89,3 +89,24 @@ func TestJWTTokenGenerationAndVerification(t *testing.T) {
 		t.Fatal("Expected VerifyToken to fail with tampered token")
 	}
 }
+
+func TestGenerateSecureToken(t *testing.T) {
+	tok1 := GenerateSecureToken(12)
+	tok2 := GenerateSecureToken(12)
+
+	if len(tok1) != 12 {
+		t.Fatalf("Expected token length 12, got %d (%s)", len(tok1), tok1)
+	}
+	if len(tok2) != 12 {
+		t.Fatalf("Expected token length 12, got %d (%s)", len(tok2), tok2)
+	}
+	if tok1 == tok2 {
+		t.Fatalf("Expected unique random tokens, got identical tokens: %s", tok1)
+	}
+
+	tokDefault := GenerateSecureToken(0)
+	if len(tokDefault) != 12 {
+		t.Fatalf("Expected default token length 12, got %d", len(tokDefault))
+	}
+}
+
