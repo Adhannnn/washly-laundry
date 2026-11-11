@@ -178,26 +178,21 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     return list.filter((s) => s.is_active);
   }, [services]);
 
-  // Dynamic service categories
+  // Dynamic service categories (100% configurable, no hardcoded fallbacks)
   const serviceCategories = React.useMemo(() => {
     if (serviceCategoriesProp && serviceCategoriesProp.length > 0) {
       return serviceCategoriesProp.filter((c) => c.is_active !== false).map((c) => c.id);
     }
     const cats = Array.from(new Set(activeServices.map((s) => s.category))).filter(Boolean);
-    return cats.length > 0 ? cats : ['kiloan', 'satuan'];
+    return cats;
   }, [serviceCategoriesProp, activeServices]);
 
-  // Dynamic product categories list for Step 4 Retail items
+  // Dynamic product categories list for Step 4 Retail items (100% configurable, no hardcoded fallbacks)
   const productCategoriesList = React.useMemo(() => {
     if (productCategoriesProp && productCategoriesProp.length > 0) {
       return productCategoriesProp.filter((c) => c.is_active !== false);
     }
-    return [
-      { id: 'soap', name: 'Sabun & Deterjen', icon: '🫧' },
-      { id: 'beverage', name: 'Minuman', icon: '🥤' },
-      { id: 'snack', name: 'Snack & Makanan', icon: '🍿' },
-      { id: 'supplies', name: 'Plastik / Supplies', icon: '📦' },
-    ];
+    return [];
   }, [productCategoriesProp]);
 
   const serviceOptions = React.useMemo(() => {
@@ -235,7 +230,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
             (s.est_duration_minutes ||
               (s.est_duration_hours ? s.est_duration_hours * 60 : 1440)) / 60
           ),
-        badge: s.badge,
       };
     });
   }, [activeServices]);
@@ -1054,6 +1048,14 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
             </div>
 
             {/* Service Cards Grid - Stepper Quantity Counter Enabled */}
+            {filteredServices.length === 0 ? (
+              <div className="p-8 text-center bg-slate-50 border border-dashed border-slate-200 rounded-2xl">
+                <p className="text-sm font-semibold text-slate-700">Belum ada layanan laundry</p>
+                <p className="text-xs text-slate-500 mt-1">
+                  Tambahkan layanan baru melalui menu Pengaturan &gt; Tarif &amp; Layanan.
+                </p>
+              </div>
+            ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
               {filteredServices.map((opt) => {
                 const qty = serviceQuantities[opt.id] || 0;
@@ -1078,11 +1080,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                           <span className="font-bold text-slate-900 text-sm leading-tight">
                             {opt.name}
                           </span>
-                          {opt.badge && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-cyan-100 text-cyan-800">
-                              {opt.badge}
-                            </span>
-                          )}
                         </div>
 
                         {/* Active count badge if selected */}
@@ -1150,6 +1147,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                 );
               })}
             </div>
+            )}
           </div>
 
           {/* STEP 3: Berat Timbangan Cucian (Tampil otomatis saat memilih Cuci, Kering, Cuci+Kering, Gosok, atau Drop Off) */}

@@ -340,56 +340,6 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		log.Println("🌱 Seeded default store profile")
 	}
 
-	// Seed default services if empty
-	var serviceCount int
-	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM services").Scan(&serviceCount); err == nil && serviceCount == 0 {
-		_, _ = pool.Exec(ctx, `
-			INSERT INTO services (id, code, name, category, unit, base_price, est_duration_hours, est_duration_minutes, requires_ironing, pricing_model, description, sort_order)
-			VALUES 
-			  ('srv_cuci_setrika', 'KILO_WASH_IRON', 'Cuci Komplit (Cuci + Setrika)', 'kiloan', 'kg', 7000, 48, 2880, TRUE, 'per_kg', 'Pakaian dicuci bersih, dikeringkan, dan disetrika rapi wangi', 1),
-			  ('srv_cuci_kering', 'KILO_WASH_DRY', 'Cuci Kering Lipat', 'kiloan', 'kg', 5000, 48, 2880, FALSE, 'per_kg', 'Dicuci bersih dan dikeringkan 100%, siap lipat rapi', 2),
-			  ('srv_cuci_basah', 'KILO_WASH_WET', 'Cuci Basah', 'kiloan', 'kg', 4000, 24, 1440, FALSE, 'per_kg', 'Dicuci mesin bersih & diperas, dijemur mandiri', 3),
-			  ('srv_setrika_aja', 'KILO_IRON_ONLY', 'Setrika Saja (Gosok)', 'kiloan', 'kg', 4000, 24, 1440, TRUE, 'per_kg', 'Pakaian bersih dari rumah disetrika rapi & wangi parfum', 4),
-			  ('srv_bedcover_sm', 'SATUAN_BC_SM', 'Bedcover Kecil / Single', 'satuan', 'pcs', 15000, 48, 2880, FALSE, 'per_pcs', 'Pencucian bedcover ukuran single/anak bersih & wangi', 5),
-			  ('srv_bedcover_lg', 'SATUAN_BC_LG', 'Bedcover Besar / King', 'satuan', 'pcs', 25000, 48, 2880, FALSE, 'per_pcs', 'Pencucian bedcover ukuran double/king besar bersih higienis', 6),
-			  ('srv_selimut', 'SATUAN_BLANKET', 'Selimut Tebal', 'satuan', 'pcs', 12000, 48, 2880, FALSE, 'per_pcs', 'Pencucian selimut tebal/fleece lembut & wangi', 7),
-			  ('srv_sepatu', 'SATUAN_SHOES', 'Cuci Sepatu Deep Clean', 'sepatu', 'pasang', 30000, 72, 4320, FALSE, 'per_pcs', 'Treatment deep cleaning sepatu segala jenis bahan', 8),
-			  ('srv_karpet', 'SATUAN_CARPET', 'Cuci Karpet', 'karpet', 'meter', 15000, 72, 4320, FALSE, 'per_unit', 'Pembersihan karpet rumah / masjid per meter persegi', 9)
-		`)
-		log.Println("🌱 Seeded configurable laundry services")
-	}
-
-	// Seed default service add-ons if empty
-	var addonCount int
-	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM service_addons").Scan(&addonCount); err == nil && addonCount == 0 {
-		_, _ = pool.Exec(ctx, `
-			INSERT INTO service_addons (id, name, type, price, price_type, sort_order)
-			VALUES 
-			  ('adn_parfum_sakura', 'Parfum Sakura Blossom', 'perfume', 1000, 'per_unit', 1),
-			  ('adn_parfum_ocean', 'Parfum Ocean Fresh', 'perfume', 1000, 'per_unit', 2),
-			  ('adn_parfum_lavender', 'Parfum Lavender Dream', 'perfume', 1000, 'per_unit', 3),
-			  ('adn_sabun_toko', 'Sabun Deterjen Toko', 'soap', 1000, 'per_unit', 4),
-			  ('adn_express_surcharge', 'Layanan Express Prioritas', 'express', 3000, 'per_unit', 5),
-			  ('adn_antar_jemput', 'Ongkos Antar Jemput', 'delivery', 5000, 'flat', 6)
-		`)
-		log.Println("🌱 Seeded configurable service add-ons")
-	}
-
-	// Seed default products if empty
-	var productCount int
-	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM products").Scan(&productCount); err == nil && productCount == 0 {
-		_, _ = pool.Exec(ctx, `
-			INSERT INTO products (id, sku, name, category, unit, cost_price, selling_price, current_stock, min_stock_alert)
-			VALUES 
-			  ('prd_deterjen_1l', 'RET-DET-1L', 'Deterjen Cair Botol 1L', 'retail_goods', 'botol', 12000, 18000, 24, 5),
-			  ('prd_parfum_250ml', 'RET-PRF-250', 'Parfum Laundry Semprot 250ml', 'retail_goods', 'botol', 10000, 16000, 30, 5),
-			  ('prd_hanger_10', 'RET-HNG-10', 'Hanger Baju Plastik (Isi 10)', 'retail_goods', 'pack', 8000, 13000, 15, 3),
-			  ('prd_raw_deterjen_drum', 'RAW-DET-20L', 'Deterjen Konsentrat Drum 20L', 'raw_material', 'liter', 150000, 0, 40, 10),
-			  ('prd_raw_parfum_jerigen', 'RAW-PRF-5L', 'Pewangi Konsentrat Jerigen 5L', 'raw_material', 'liter', 120000, 0, 15, 5)
-		`)
-		log.Println("🌱 Seeded retail products and raw materials")
-	}
-
 	// Seed default pricing_config if empty
 	var pricingCount int
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM pricing_config").Scan(&pricingCount); err == nil && pricingCount == 0 {
@@ -417,40 +367,23 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		log.Println("🌱 Seeded default notification templates")
 	}
 
-	// Seed default product categories if empty
-	var prodCatCount int
-	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM product_categories").Scan(&prodCatCount); err == nil && prodCatCount == 0 {
-		_, _ = pool.Exec(ctx, `
-			INSERT INTO product_categories (id, name, icon, description, sort_order)
-			VALUES 
-			  ('soap', 'Sabun & Deterjen', '🫧', 'Deterjen sachet/botol, pewangi, pelicin pakaian', 1),
-			  ('beverage', 'Minuman', '🥤', 'Kopi, teh kemasan, air mineral dingin', 2),
-			  ('snack', 'Makanan / Snack', '🍪', 'Camilan ringan, roti, biskuit', 3),
-			  ('supplies', 'Plastik & Perlengkapan', '📦', 'Kantong plastik, kresek laundry, hanger', 4),
-			  ('other', 'Lain-lain', '🏷️', 'Barang retail lainnya', 5)
-			ON CONFLICT (id) DO NOTHING
-		`)
-		log.Println("🌱 Seeded configurable product categories")
-	}
-
-	// Seed default service categories if empty
-	var srvCatCount int
-	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM service_categories").Scan(&srvCatCount); err == nil && srvCatCount == 0 {
-		_, _ = pool.Exec(ctx, `
-			INSERT INTO service_categories (id, name, icon, description, sort_order)
-			VALUES 
-			  ('kiloan', 'Kiloan', '🧺', 'Layanan cuci harian dihitung per kilogram', 1),
-			  ('satuan', 'Satuan', '🛏️', 'Pakaian formal, jas, gaun, dan bedcover per potong', 2),
-			  ('bedcover', 'Bedcover & Selimut', '🛏️', 'Perawatan cuci khusus bedcover dan selimut tebal', 3),
-			  ('sepatu', 'Sepatu & Sandal', '👟', 'Treatment cuci sepatu segala jenis bahan', 4),
-			  ('karpet', 'Karpet & Permadani', '🏠', 'Cuci karpet rumah dan masjid dihitung per m²', 5),
-			  ('helm', 'Helm', '🪖', 'Pencucian helm full face & half face anti bakteri', 6),
-			  ('gorden', 'Gorden', '🪟', 'Cuci gorden & vitrase rumah atau kantor', 7),
-			  ('other', 'Lainnya', '✨', 'Layanan khusus lainnya', 8)
-			ON CONFLICT (id) DO NOTHING
-		`)
-		log.Println("🌱 Seeded configurable service categories")
-	}
+	// Clean up legacy pre-seeded default services, add-ons, products, and categories so database is 100% configurable from scratch
+	_, _ = pool.Exec(ctx, `
+		DELETE FROM services WHERE id IN (
+			'srv_cuci_setrika', 'srv_cuci_kering', 'srv_cuci_basah', 'srv_setrika_aja',
+			'srv_bedcover_sm', 'srv_bedcover_lg', 'srv_selimut', 'srv_sepatu', 'srv_karpet'
+		);
+		DELETE FROM service_addons WHERE id IN (
+			'adn_parfum_sakura', 'adn_parfum_ocean', 'adn_parfum_lavender',
+			'adn_sabun_toko', 'adn_express_surcharge', 'adn_antar_jemput'
+		);
+		DELETE FROM products WHERE id IN (
+			'prd_deterjen_1l', 'prd_parfum_250ml', 'prd_hanger_10',
+			'prd_raw_deterjen_drum', 'prd_raw_parfum_jerigen'
+		);
+		DELETE FROM product_categories WHERE id IN ('soap', 'beverage', 'snack', 'supplies', 'other');
+		DELETE FROM service_categories WHERE id IN ('kiloan', 'satuan', 'bedcover', 'sepatu', 'karpet', 'helm', 'gorden', 'other');
+	`)
 
 	// Migrate legacy tables if they exist (backward compatibility & zero data loss)
 	_, _ = pool.Exec(ctx, `

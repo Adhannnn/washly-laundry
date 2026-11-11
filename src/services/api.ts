@@ -556,7 +556,6 @@ class ApiService {
           description: s.description ?? local?.description ?? '',
           is_active: s.is_active !== false,
           sort_order: parseInt(s.sort_order, 10) || local?.sort_order || 0,
-          badge: s.badge || local?.badge || undefined,
         };
       });
       storage.saveServices(mapped);
@@ -648,7 +647,7 @@ class ApiService {
   async getServiceCategories(): Promise<ServiceCategoryItem[]> {
     try {
       const categories = await this.request<ServiceCategoryItem[]>('/api/categories/services');
-      if (Array.isArray(categories) && categories.length > 0) {
+      if (Array.isArray(categories)) {
         storage.saveServiceCategories(categories);
         return categories;
       }
@@ -724,7 +723,7 @@ class ApiService {
   async getProductCategories(): Promise<ProductCategoryItem[]> {
     try {
       const categories = await this.request<ProductCategoryItem[]>('/api/categories/products');
-      if (Array.isArray(categories) && categories.length > 0) {
+      if (Array.isArray(categories)) {
         storage.saveProductCategories(categories);
         return categories;
       }

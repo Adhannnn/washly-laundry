@@ -15,7 +15,6 @@ export interface LaundryService {
   description?: string;
   is_active: boolean;
   sort_order?: number;
-  badge?: string;
   deleted_at?: string | null;
 }
 

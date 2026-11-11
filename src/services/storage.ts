@@ -121,11 +121,10 @@ class StorageService {
     try {
       const data = localStorage.getItem(KEYS.SERVICES);
       if (!data) {
-        this.saveServices(defaultServices);
-        return defaultServices;
+        return [];
       }
       const parsed = JSON.parse(data);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         return parsed
           .filter((s: LaundryService) => !s.deleted_at)
           .map((s: LaundryService) => ({
@@ -138,10 +137,9 @@ class StorageService {
               Math.round((s.est_duration_minutes || 1440) / 60),
           }));
       }
-      this.saveServices(defaultServices);
-      return defaultServices;
+      return [];
     } catch {
-      return defaultServices;
+      return [];
     }
   }
 
@@ -156,8 +154,8 @@ class StorageService {
       if (data) {
         list = JSON.parse(data);
       }
-      if (!Array.isArray(list) || list.length === 0) {
-        list = [...defaultServices];
+      if (!Array.isArray(list)) {
+        list = [];
       }
       const idx = list.findIndex((s) => s.id === service.id);
       if (idx >= 0) {
@@ -185,8 +183,8 @@ class StorageService {
       if (data) {
         list = JSON.parse(data);
       }
-      if (!Array.isArray(list) || list.length === 0) {
-        list = [...defaultServices];
+      if (!Array.isArray(list)) {
+        list = [];
       }
       const target = list.find((s) => s.id === id);
       if (target) {
@@ -212,13 +210,12 @@ class StorageService {
     try {
       const data = localStorage.getItem(KEYS.SERVICE_CATEGORIES);
       if (!data) {
-        this.saveServiceCategories(defaultServiceCategories);
-        return defaultServiceCategories;
+        return [];
       }
       const parsed = JSON.parse(data);
-      return Array.isArray(parsed) && parsed.length > 0 ? parsed : defaultServiceCategories;
+      return Array.isArray(parsed) ? parsed : [];
     } catch {
-      return defaultServiceCategories;
+      return [];
     }
   }
 
@@ -231,13 +228,12 @@ class StorageService {
     try {
       const data = localStorage.getItem(KEYS.PRODUCT_CATEGORIES);
       if (!data) {
-        this.saveProductCategories(defaultProductCategories);
-        return defaultProductCategories;
+        return [];
       }
       const parsed = JSON.parse(data);
-      return Array.isArray(parsed) && parsed.length > 0 ? parsed : defaultProductCategories;
+      return Array.isArray(parsed) ? parsed : [];
     } catch {
-      return defaultProductCategories;
+      return [];
     }
   }
 
@@ -273,12 +269,12 @@ class StorageService {
     try {
       const data = localStorage.getItem(KEYS.INVENTORY);
       if (!data) {
-        this.saveInventory(defaultInventory);
-        return defaultInventory;
+        return [];
       }
-      return JSON.parse(data);
+      const parsed = JSON.parse(data);
+      return Array.isArray(parsed) ? parsed : [];
     } catch {
-      return defaultInventory;
+      return [];
     }
   }
 

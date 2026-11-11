@@ -161,13 +161,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   // Initial Service Form Data (Tanpa manual input code & tanpa konfigurasi setrika)
   const defaultServiceFormData = {
     name: '',
-    category: 'kiloan',
+    category: '',
     unit: 'kg',
     pricing_model: 'per_kg' as 'per_unit' | 'per_mesin' | 'per_kg' | 'per_pcs',
     base_price: 10000,
     est_duration_minutes: 1440,
     description: '',
-    badge: '',
     is_active: true,
   };
 
@@ -210,7 +209,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         added.add(cat);
       }
     });
-    return list.length > 0 ? list : ['kiloan', 'satuan'];
+    return list;
   }, [serviceCategories, services]);
 
   // Opsi dropdown kategori layanan (100% dinamis dari serviceCategories)
@@ -233,7 +232,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       }
     });
 
-    return list.length > 0 ? list : [{ value: 'kiloan', label: '🧺 Kiloan' }, { value: 'satuan', label: '🛏️ Satuan' }];
+    return list;
   }, [serviceCategories, services]);
 
   const handleOpenAddCategory = (type: 'service' | 'product') => {
@@ -359,7 +358,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
   const handleOpenAddService = () => {
     setEditingService(null);
-    setServiceForm(defaultServiceFormData);
+    setServiceForm({
+      ...defaultServiceFormData,
+      category: categoryDropdownOptions[0]?.value || '',
+    });
     setIsServiceModalOpen(true);
   };
 
@@ -372,13 +374,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           (service.unit === 'kg' ? 'per_kg' : service.unit === 'mesin' ? 'per_mesin' : 'per_unit');
     setServiceForm({
       name: service.name,
-      category: service.category ? service.category.toLowerCase() : 'kiloan',
+      category: service.category ? service.category.toLowerCase() : (categoryDropdownOptions[0]?.value || ''),
       unit: service.unit ? service.unit.toLowerCase() : 'kg',
       pricing_model: normalizedPricing,
       base_price: service.base_price,
       est_duration_minutes: service.est_duration_minutes || (service.est_duration_hours ? service.est_duration_hours * 60 : 1440),
       description: service.description || '',
-      badge: service.badge || '',
       is_active: service.is_active,
     });
     setIsServiceModalOpen(true);
@@ -412,14 +413,13 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         id: idVal,
         code: codeVal,
         name: serviceForm.name.trim(),
-        category: serviceForm.category.trim().toLowerCase() || 'kiloan',
+        category: serviceForm.category.trim().toLowerCase() || categoryDropdownOptions[0]?.value || 'umum',
         unit: serviceForm.unit.trim().toLowerCase() || 'kg',
         pricing_model: serviceForm.pricing_model,
         base_price: priceNum,
         est_duration_minutes: durationMin,
         est_duration_hours: Math.round(durationMin / 60),
         description: serviceForm.description.trim(),
-        badge: serviceForm.badge.trim() || undefined,
         is_active: serviceForm.is_active,
       };
 
@@ -1201,11 +1201,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                           <h4 className="font-extrabold text-slate-900 text-sm sm:text-base leading-snug">
                             {svc.name}
                           </h4>
-                          {svc.badge && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800">
-                              {svc.badge}
-                            </span>
-                          )}
                         </div>
                         {svc.description && (
                           <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
@@ -1334,20 +1329,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     />
                   </div>
 
-                  {/* Label Promosi / Badge */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Label Promosi / Badge (Opsional)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Contoh: Terlaris, 1 Hari Kilat, Hemat"
-                      value={serviceForm.badge}
-                      onChange={(e) => setServiceForm({ ...serviceForm, badge: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
-                    />
-                  </div>
-
                   {/* Kategori & Satuan Unit (Dropdown) */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
@@ -1362,12 +1343,21 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                         }
                         className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-sm text-slate-900 bg-white focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600 cursor-pointer"
                       >
-                        {categoryDropdownOptions.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
+                        {categoryDropdownOptions.length === 0 ? (
+                          <option value="umum">✨ Umum (Default)</option>
+                        ) : (
+                          categoryDropdownOptions.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))
+                        )}
                       </select>
+                      {categoryDropdownOptions.length === 0 && (
+                        <p className="text-[11px] text-slate-500 mt-1">
+                          Belum ada kategori kustom. Anda bisa menambahkannya di tab "Kategori Layanan".
+                        </p>
+                      )}
                     </div>
 
                     <div>
