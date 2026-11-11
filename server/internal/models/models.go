@@ -18,15 +18,16 @@ type User struct {
 
 // Customer representation
 type Customer struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Phone       string    `json:"phone"`
-	Address     string    `json:"address"`
-	Notes       string    `json:"notes"`
-	TotalOrders int       `json:"total_orders"`
-	TotalSpent  float64   `json:"total_spent"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	Phone       string     `json:"phone"`
+	Address     string     `json:"address"`
+	Notes       string     `json:"notes"`
+	TotalOrders int        `json:"total_orders"`
+	TotalSpent  float64    `json:"total_spent"`
+	DeletedAt   *time.Time `json:"deleted_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
 // Service representation (100% Configurable laundry service)
