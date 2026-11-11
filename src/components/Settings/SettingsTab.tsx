@@ -267,8 +267,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
     setIsCategorySaving(true);
     try {
+      const derivedId = editingCategory
+        ? catFormId.trim()
+        : (catFormName.toLowerCase().trim().replace(/[^a-z0-9_]/g, '_') || undefined);
+
       const payload = {
-        id: catFormId.trim() || undefined,
+        id: derivedId,
         name: catFormName.trim(),
         icon: catFormIcon.trim() || (categoryModalType === 'service' ? '✨' : '📦'),
         description: catFormDescription.trim(),
@@ -1625,7 +1629,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
                         <th className="py-3 px-4">Ikon & Nama Kategori</th>
-                        <th className="py-3 px-4">Slug ID</th>
                         <th className="py-3 px-4">Deskripsi</th>
                         <th className="py-3 px-4 text-center">Jumlah Layanan</th>
                         <th className="py-3 px-4 text-center">Urutan</th>
@@ -1635,7 +1638,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     <tbody className="divide-y divide-slate-100 font-medium">
                       {serviceCategories.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="py-12 text-center text-slate-400">
+                          <td colSpan={5} className="py-12 text-center text-slate-400">
                             Belum ada kategori layanan. Klik tombol di atas untuk menambah.
                           </td>
                         </tr>
@@ -1652,7 +1655,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                                   <span className="font-bold text-slate-900 text-sm">{cat.name}</span>
                                 </div>
                               </td>
-                              <td className="py-3 px-4 font-mono text-slate-500 text-[11px]">{cat.id}</td>
                               <td className="py-3 px-4 text-slate-600 max-w-xs truncate">{cat.description || '-'}</td>
                               <td className="py-3 px-4 text-center">
                                 <span className="px-2 py-0.5 rounded-full bg-slate-100 font-bold text-slate-700 text-[11px]">
@@ -1727,7 +1729,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
                         <th className="py-3 px-4">Ikon & Nama Kategori</th>
-                        <th className="py-3 px-4">Slug ID</th>
                         <th className="py-3 px-4">Deskripsi</th>
                         <th className="py-3 px-4 text-center">Urutan</th>
                         <th className="py-3 px-4 text-center">Aksi</th>
@@ -1736,7 +1737,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     <tbody className="divide-y divide-slate-100 font-medium">
                       {productCategories.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="py-12 text-center text-slate-400">
+                          <td colSpan={4} className="py-12 text-center text-slate-400">
                             Belum ada kategori produk. Klik tombol di atas untuk menambah.
                           </td>
                         </tr>
@@ -1749,7 +1750,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                                 <span className="font-bold text-slate-900 text-sm">{cat.name}</span>
                               </div>
                             </td>
-                            <td className="py-3 px-4 font-mono text-slate-500 text-[11px]">{cat.id}</td>
                             <td className="py-3 px-4 text-slate-600 max-w-xs truncate">{cat.description || '-'}</td>
                             <td className="py-3 px-4 text-center font-bold text-slate-500">{cat.sort_order ?? 0}</td>
                             <td className="py-3 px-4 text-center">
@@ -1849,23 +1849,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                         ))}
                       </div>
                     </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      ID / Slug Sistem (Unik)
-                    </label>
-                    <input
-                      type="text"
-                      disabled={Boolean(editingCategory)}
-                      placeholder="contoh: cuci_sepatu"
-                      value={catFormId}
-                      onChange={(e) => setCatFormId(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'))}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs text-slate-900 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600 disabled:opacity-60"
-                    />
-                    <span className="text-[10px] text-slate-400 mt-1 block">
-                      Digunakan untuk relasi database internal. Hanya huruf kecil, angka, dan underscore.
-                    </span>
                   </div>
 
                   <div>

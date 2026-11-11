@@ -433,7 +433,15 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
 
                   <div>
                     <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 mb-1">
-                      <span className="uppercase tracking-wider">{item.category}</span>
+                      {(() => {
+                        const catObj = categoriesList.find((c) => c.id.toLowerCase() === item.category?.toLowerCase());
+                        return (
+                          <span className="flex items-center gap-1 font-semibold text-slate-500">
+                            <span>{catObj?.icon || '📦'}</span>
+                            <span>{catObj?.name || 'Retail'}</span>
+                          </span>
+                        );
+                      })()}
                     </div>
 
                     <h3 className="font-bold text-slate-900 text-xs sm:text-sm leading-snug line-clamp-2">

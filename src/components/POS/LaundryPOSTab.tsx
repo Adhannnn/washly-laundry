@@ -1516,7 +1516,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                             return (
                               <span className="text-[9px] font-extrabold uppercase tracking-wider text-slate-500 truncate flex items-center gap-1">
                                 <span>{catObj?.icon || '📦'}</span>
-                                <span>{catObj?.name || item.category}</span>
+                                <span>{catObj?.name || 'Retail'}</span>
                               </span>
                             );
                           })()}

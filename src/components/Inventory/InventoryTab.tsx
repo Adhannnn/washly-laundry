@@ -409,7 +409,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                         <td className="py-3.5 px-4 text-xs">
                           <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 flex items-center gap-1 w-fit">
                             <span>{catObj?.icon || '📦'}</span>
-                            <span>{catObj?.name || item.category}</span>
+                            <span>{catObj?.name || 'Produk Umum'}</span>
                           </span>
                         </td>
 
