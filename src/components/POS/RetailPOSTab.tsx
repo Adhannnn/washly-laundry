@@ -7,7 +7,6 @@ import {
   Check,
   Search,
   Package,
-  Clock,
   Shirt,
   Banknote,
   QrCode,
@@ -60,7 +59,7 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
   // Modal State Tambah Barang Baru
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
   const [newItemName, setNewItemName] = useState<string>('');
-  const [newItemCategory, setNewItemCategory] = useState<ProductCategory>('snack');
+  const [newItemCategory, setNewItemCategory] = useState<string>('');
   const [newItemSellingPrice, setNewItemSellingPrice] = useState<number>(5000);
   const [newItemCostPrice, setNewItemCostPrice] = useState<number>(0);
   const [newItemStock, setNewItemStock] = useState<number>(10);
@@ -68,30 +67,30 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
   const [newItemMinStock, setNewItemMinStock] = useState<number>(5);
   const [newItemSku, setNewItemSku] = useState<string>('');
 
-  const generateSku = (cat: ProductCategory) => {
-    const prefix = cat === 'snack' ? 'MKN' : cat === 'beverage' ? 'MNM' : cat === 'soap' ? 'SBN' : 'RTL';
+  const generateSku = (cat?: string) => {
+    const prefix = cat ? cat.replace(/[^a-zA-Z0-9]/g, '').slice(0, 3).toUpperCase() : 'RTL';
     const rand = Math.floor(100 + Math.random() * 900);
-    return `${prefix}-${rand}`;
+    return `${prefix || 'RTL'}-${rand}`;
   };
 
-  const handleOpenAddModal = (defaultCat: ProductCategory = 'snack') => {
-    const cat = defaultCat === ('all' as any) ? 'snack' : defaultCat;
-    setNewItemCategory(cat);
+  const handleOpenAddModal = (defaultCat?: string) => {
+    const initialCat =
+      defaultCat && defaultCat !== 'all'
+        ? defaultCat
+        : categoriesList[0]?.id || 'umum';
+    setNewItemCategory(initialCat);
     setNewItemName('');
     setNewItemSellingPrice(5000);
     setNewItemCostPrice(0);
     setNewItemStock(10);
-    const unit = cat === 'beverage' ? 'botol' : cat === 'soap' ? 'sachet' : 'pcs';
-    setNewItemUnit(unit);
+    setNewItemUnit('pcs');
     setNewItemMinStock(5);
-    setNewItemSku(generateSku(cat));
+    setNewItemSku(generateSku(initialCat));
     setIsAddModalOpen(true);
   };
 
-  const handleCategoryChange = (cat: ProductCategory) => {
+  const handleCategoryChange = (cat: string) => {
     setNewItemCategory(cat);
-    const unit = cat === 'beverage' ? 'botol' : cat === 'soap' ? 'sachet' : 'pcs';
-    setNewItemUnit(unit);
     setNewItemSku(generateSku(cat));
   };
 
@@ -109,7 +108,7 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
     if (onAddItem) {
       onAddItem({
         name: newItemName.trim(),
-        category: newItemCategory,
+        category: (newItemCategory || categoriesList[0]?.id || 'umum') as ProductCategory,
         sku: newItemSku.trim() || generateSku(newItemCategory),
         costPrice: newItemCostPrice || 0,
         sellingPrice: newItemSellingPrice,
@@ -120,28 +119,8 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
     }
 
     setIsAddModalOpen(false);
-    setSelectedCategory(newItemCategory);
+    setSelectedCategory(newItemCategory || 'all');
   };
-
-  // Live Clock
-  const [currentTime, setCurrentTime] = useState<string>('');
-  useEffect(() => {
-    const update = () => {
-      const now = new Date();
-      setCurrentTime(
-        now.toLocaleDateString('id-ID', {
-          weekday: 'short',
-          day: 'numeric',
-          month: 'short',
-          hour: '2-digit',
-          minute: '2-digit',
-        })
-      );
-    };
-    update();
-    const interval = setInterval(update, 30000);
-    return () => clearInterval(interval);
-  }, []);
 
   // Filter sellable products with sellingPrice > 0
   const sellableItems = inventory.filter((item) => item.sellingPrice > 0);
@@ -149,9 +128,7 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
   const filteredItems = sellableItems.filter((item) => {
     const matchCategory =
       selectedCategory === 'all' ||
-      item.category === selectedCategory ||
-      (selectedCategory === 'snack' && (item.category === 'snack' || (item.category as string) === 'food')) ||
-      (selectedCategory === 'supplies' && (item.category === 'supplies' || (item.category as string) === 'packaging'));
+      item.category?.toLowerCase() === selectedCategory.toLowerCase();
     const matchSearch =
       item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       item.sku.toLowerCase().includes(searchQuery.toLowerCase());
@@ -258,20 +235,35 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
   };
 
   const categoriesList = React.useMemo(() => {
+    const list: ProductCategoryItem[] = [];
+    const seen = new Set<string>();
+
     if (productCategories && productCategories.length > 0) {
-      return productCategories;
+      for (const cat of productCategories) {
+        if (cat.is_active !== false && !seen.has(cat.id.toLowerCase())) {
+          seen.add(cat.id.toLowerCase());
+          list.push(cat);
+        }
+      }
     }
-    return [
-      { id: 'soap', name: 'Sabun & Deterjen', icon: '🫧' },
-      { id: 'beverage', name: 'Minuman', icon: '🥤' },
-      { id: 'snack', name: 'Makanan', icon: '🍪' },
-      { id: 'supplies', name: 'Perlengkapan', icon: '📦' },
-    ];
-  }, [productCategories]);
+
+    for (const item of inventory) {
+      if (item.category && !seen.has(item.category.toLowerCase())) {
+        seen.add(item.category.toLowerCase());
+        list.push({
+          id: item.category,
+          name: item.category.charAt(0).toUpperCase() + item.category.slice(1),
+          icon: '📦',
+        });
+      }
+    }
+
+    return list;
+  }, [productCategories, inventory]);
 
   const categories = React.useMemo(() => [
     { id: 'all', label: 'Semua Produk' },
-    ...categoriesList.map((c) => ({ id: c.id, label: `${c.icon} ${c.name}` })),
+    ...categoriesList.map((c) => ({ id: c.id, label: `${c.icon ? `${c.icon} ` : ''}${c.name}` })),
   ], [categoriesList]);
 
   return (
@@ -280,19 +272,7 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
       <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Terminal Retail Aktif
-              </span>
-              {currentTime && (
-                <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                  <Clock size={12} className="text-slate-500" />
-                  <span>{currentTime}</span>
-                </span>
-              )}
-            </div>
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-0.5">
+            <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
               Kasir Retail Toko
             </h1>
           </div>
@@ -366,7 +346,7 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
               {/* Button Tambahkan Barang */}
               <button
                 type="button"
-                onClick={() => handleOpenAddModal(selectedCategory === 'all' ? 'snack' : (selectedCategory as ProductCategory))}
+                onClick={() => handleOpenAddModal(selectedCategory === 'all' ? undefined : selectedCategory)}
                 className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-800 active:scale-95 text-white font-bold text-sm shadow-xs transition-all cursor-pointer shrink-0"
               >
                 <Plus size={18} strokeWidth={2.5} />
@@ -939,26 +919,43 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
                   Kategori Barang *
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {categoriesList.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => handleCategoryChange(cat.id as ProductCategory)}
-                      className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between ${
-                        newItemCategory === cat.id
-                          ? 'border-cyan-600 bg-cyan-50/60 shadow-xs ring-1 ring-cyan-600'
-                          : 'border-slate-200 hover:border-slate-300 bg-white'
-                      }`}
-                    >
-                      <span className="text-2xl mb-1">{cat.icon}</span>
-                      <div>
-                        <span className="text-xs font-bold text-slate-900 block">{cat.name}</span>
-                        <span className="text-[10px] text-slate-500 line-clamp-1">{cat.description || cat.name}</span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
+                {categoriesList.length === 0 ? (
+                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-500 flex items-center justify-between">
+                    <span>Belum ada kategori produk.</span>
+                    {onNavigateToSettings && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigateToSettings('pricing')}
+                        className="text-cyan-700 font-bold hover:underline cursor-pointer"
+                      >
+                        Atur di Pengaturan &rarr;
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {categoriesList.map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => handleCategoryChange(cat.id)}
+                        className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between ${
+                          newItemCategory === cat.id
+                            ? 'border-cyan-600 bg-cyan-50/60 shadow-xs ring-1 ring-cyan-600'
+                            : 'border-slate-200 hover:border-slate-300 bg-white'
+                        }`}
+                      >
+                        <span className="text-2xl mb-1">{cat.icon || '📦'}</span>
+                        <div>
+                          <span className="text-xs font-bold text-slate-900 block">{cat.name}</span>
+                          {cat.description && (
+                            <span className="text-[10px] text-slate-500 line-clamp-1">{cat.description}</span>
+                          )}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Nama Barang */}
@@ -969,13 +966,7 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                 <input
                   type="text"
                   required
-                  placeholder={
-                    newItemCategory === 'beverage'
-                      ? 'Misal: Le Minerale 600ml / Kopi Good Day'
-                      : newItemCategory === 'soap'
-                      ? 'Misal: Deterjen Sachet Attack / So Klin'
-                      : 'Misal: Chitato Sapi Panggang / Roti Sobek'
-                  }
+                  placeholder="Misal: Air Mineral 600ml / Deterjen Sachet"
                   value={newItemName}
                   onChange={(e) => setNewItemName(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600"

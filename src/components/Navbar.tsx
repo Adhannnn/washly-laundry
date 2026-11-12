@@ -82,10 +82,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     const updateTime = () => {
       const now = new Date();
       setCurrentTime(
-        now.toLocaleDateString('id-ID', {
-          weekday: 'short',
-          day: 'numeric',
-          month: 'short',
+        now.toLocaleTimeString('id-ID', {
           hour: '2-digit',
           minute: '2-digit',
         })

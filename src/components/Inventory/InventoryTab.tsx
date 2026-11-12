@@ -53,24 +53,38 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeSubTab, setActiveSubTab] = useState<'items' | 'movements'>('items');
 
-  // Dynamic Product Categories list
+  // Dynamic Product Categories list (no hardcoded fallbacks)
   const categoriesList = useMemo(() => {
+    const list: ProductCategoryItem[] = [];
+    const seen = new Set<string>();
+
     if (productCategories && productCategories.length > 0) {
-      return productCategories;
+      for (const cat of productCategories) {
+        if (cat.is_active !== false && !seen.has(cat.id.toLowerCase())) {
+          seen.add(cat.id.toLowerCase());
+          list.push(cat);
+        }
+      }
     }
-    return [
-      { id: 'soap', name: 'Sabun & Pewangi', icon: '🫧' },
-      { id: 'beverage', name: 'Minuman Dingin', icon: '🥤' },
-      { id: 'snack', name: 'Snack & Makanan', icon: '🍪' },
-      { id: 'supplies', name: 'Plastik / Supplies', icon: '📦' },
-      { id: 'other', name: 'Lainnya', icon: '🏷️' },
-    ];
-  }, [productCategories]);
+
+    for (const item of inventory) {
+      if (item.category && !seen.has(item.category.toLowerCase())) {
+        seen.add(item.category.toLowerCase());
+        list.push({
+          id: item.category,
+          name: item.category.charAt(0).toUpperCase() + item.category.slice(1),
+          icon: '📦',
+        });
+      }
+    }
+
+    return list;
+  }, [productCategories, inventory]);
 
   // Add Item Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [name, setName] = useState('');
-  const [category, setCategory] = useState<ProductCategory>('soap');
+  const [category, setCategory] = useState<ProductCategory>('');
   const [sku, setSku] = useState('');
   const [costPrice, setCostPrice] = useState<number>(0);
   const [sellingPrice, setSellingPrice] = useState<number>(0);
@@ -83,7 +97,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
   // Edit Item Modal State
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
   const [editName, setEditName] = useState('');
-  const [editCategory, setEditCategory] = useState<ProductCategory>('soap');
+  const [editCategory, setEditCategory] = useState<ProductCategory>('');
   const [editSku, setEditSku] = useState('');
   const [editCostPrice, setEditCostPrice] = useState<number>(0);
   const [editSellingPrice, setEditSellingPrice] = useState<number>(0);
@@ -131,7 +145,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
 
   const handleOpenAddItem = () => {
     setName('');
-    setCategory('soap');
+    setCategory((categoriesList[0]?.id || 'umum') as ProductCategory);
     setSku('PRD-' + Math.floor(100 + Math.random() * 900));
     setCostPrice(0);
     setSellingPrice(0);
@@ -622,11 +636,15 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                     onChange={(e) => setCategory(e.target.value as ProductCategory)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"
                   >
-                    {categoriesList.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.icon} {c.name}
-                      </option>
-                    ))}
+                    {categoriesList.length === 0 ? (
+                      <option value="">(Belum ada kategori)</option>
+                    ) : (
+                      categoriesList.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.icon ? `${c.icon} ` : ''}{c.name}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
 
@@ -799,11 +817,15 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                     onChange={(e) => setEditCategory(e.target.value as ProductCategory)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
                   >
-                    {categoriesList.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.icon} {c.name}
-                      </option>
-                    ))}
+                    {categoriesList.length === 0 ? (
+                      <option value="">(Belum ada kategori)</option>
+                    ) : (
+                      categoriesList.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.icon ? `${c.icon} ` : ''}{c.name}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
 

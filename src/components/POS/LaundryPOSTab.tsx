@@ -152,26 +152,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   // Mobile Bottom Sheet State
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
 
-  // Live Time
-  const [currentTime, setCurrentTime] = useState<string>('');
-  useEffect(() => {
-    const update = () => {
-      const now = new Date();
-      setCurrentTime(
-        now.toLocaleDateString('id-ID', {
-          weekday: 'short',
-          day: 'numeric',
-          month: 'short',
-          hour: '2-digit',
-          minute: '2-digit',
-        })
-      );
-    };
-    update();
-    const interval = setInterval(update, 30000);
-    return () => clearInterval(interval);
-  }, []);
-
   // Dynamic active services from prop or fallback storage
   const activeServices = React.useMemo(() => {
     const list = services && services.length > 0 ? services : storage.getServices();
@@ -189,11 +169,33 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
   // Dynamic product categories list for Step 4 Retail items (100% configurable, no hardcoded fallbacks)
   const productCategoriesList = React.useMemo(() => {
+    const list: ProductCategoryItem[] = [];
+    const seen = new Set<string>();
+
     if (productCategoriesProp && productCategoriesProp.length > 0) {
-      return productCategoriesProp.filter((c) => c.is_active !== false);
+      for (const cat of productCategoriesProp) {
+        if (cat.is_active !== false && !seen.has(cat.id.toLowerCase())) {
+          seen.add(cat.id.toLowerCase());
+          list.push(cat);
+        }
+      }
     }
-    return [];
-  }, [productCategoriesProp]);
+
+    if (inventory && inventory.length > 0) {
+      for (const item of inventory) {
+        if (item.category && !seen.has(item.category.toLowerCase())) {
+          seen.add(item.category.toLowerCase());
+          list.push({
+            id: item.category,
+            name: item.category.charAt(0).toUpperCase() + item.category.slice(1),
+            icon: '📦',
+          });
+        }
+      }
+    }
+
+    return list;
+  }, [productCategoriesProp, inventory]);
 
   const serviceOptions = React.useMemo(() => {
     return activeServices.map((s) => {
@@ -581,21 +583,8 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
       {/* 1. Header Kasir & Mode Switcher */}
       <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          {/* Outlet Info & Live Clock */}
           <div>
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Terminal Kasir Aktif
-              </span>
-              {currentTime && (
-                <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                  <Clock size={12} className="text-slate-500" />
-                  <span>{currentTime}</span>
-                </span>
-              )}
-            </div>
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-0.5">
+            <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
               Kasir Laundry Washly
             </h1>
           </div>
@@ -1185,7 +1174,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                   {/* Digital Scale Direct Manual Input Display */}
                   <div className="space-y-1.5 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse" />
                       <label
                         htmlFor="manual-weight-scale-input"
                         className="text-[11px] font-mono tracking-wider text-cyan-300 font-bold uppercase"
