@@ -1042,7 +1042,7 @@ class ApiService {
   }
 
   // ==========================================
-  // WHATSAPP AUTOMATION (WAHA - Baileys)
+  // WHATSAPP AUTOMATION
   // ==========================================
 
   async getWhatsAppStatus(): Promise<WhatsAppStatus> {
@@ -1053,13 +1053,13 @@ class ApiService {
       return {
         connected: false,
         status: 'OFFLINE',
-        error: e.message || 'Backend API tidak dapat dihubungi atau WAHA offline',
+        error: e.message || 'Layanan WhatsApp tidak dapat dihubungi atau sedang offline',
       };
     }
     return {
       connected: false,
       status: 'OFFLINE',
-      error: 'Backend API tidak dapat dihubungi atau WAHA offline',
+      error: 'Layanan WhatsApp tidak dapat dihubungi atau sedang offline',
     };
   }
 

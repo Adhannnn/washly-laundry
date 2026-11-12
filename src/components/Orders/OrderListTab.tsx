@@ -552,7 +552,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                               onClick={() => handleResendWA(order.id)}
                               disabled={resendingId === order.id}
                               className="inline-flex items-center gap-1 text-[10px] text-amber-800 bg-amber-50 hover:bg-amber-100 px-1.5 py-0.5 rounded font-medium border border-amber-200 transition-colors cursor-pointer"
-                              title="Kirim notifikasi WhatsApp via bot WAHA"
+                              title="Kirim notifikasi WhatsApp ke pelanggan"
                             >
                               {resendingId === order.id ? (
                                 <Loader2 size={10} className="animate-spin" />
