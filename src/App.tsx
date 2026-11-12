@@ -386,9 +386,9 @@ export function App() {
     setActiveTab('dashboard');
   };
 
-  // Cashier role protection: restrict access to owner-only tabs
+  // Cashier role protection: restrict access to owner-only tabs (dashboard, settings, inventory)
   useEffect(() => {
-    if (currentUser?.role === 'cashier' && ['dashboard', 'settings', 'inventory', 'reports'].includes(activeTab)) {
+    if (currentUser?.role === 'cashier' && ['dashboard', 'settings', 'inventory'].includes(activeTab)) {
       setActiveTab('laundry_pos');
     }
   }, [currentUser, activeTab]);
@@ -1046,8 +1046,7 @@ export function App() {
                 onUpdatePayment={handleUpdateOrderPayment}
                 onDeleteOrder={handleDeleteOrder}
                 onSelectOrder={handleOpenReceipt}
-
-
+                expenses={expenses}
               />
             )}
 
@@ -1093,16 +1092,14 @@ export function App() {
               />
             )}
 
-            {activeTab === 'reports' && currentUser.role !== 'cashier' && (
+            {/* Halaman Laporan / Riwayat Keuangan - Akses Kasir & Owner */}
+            {activeTab === 'reports' && (
               <FinancialReportsTab
                 expenses={expenses}
                 orders={orders}
                 inventory={inventory}
-
                 storeProfile={storeProfile}
                 onSelectOrder={handleOpenReceipt}
-
-
               />
             )}
 

@@ -10,15 +10,18 @@ import {
   MessageSquare,
   CheckCircle2,
   Loader2, // UI spinner for server-side pagination & debounce search
+  FileSpreadsheet,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { notify } from '../../services/notification';
+import { exportFinancialReportToExcel } from '../../services/excelExportService';
 import {
   LaundryOrder,
   OrderStatus,
   PaymentStatus,
   PaymentMethod,
   StoreProfile,
+  DailyExpense,
 } from '../../types';
 import {
   formatRupiah,
@@ -40,6 +43,7 @@ interface OrderListTabProps {
   ) => Promise<void> | void;
   onDeleteOrder: (orderId: string) => Promise<void> | void;
   onSelectOrder: (order: LaundryOrder, mode?: 'receipt' | 'tag') => void;
+  expenses?: DailyExpense[];
 }
 
 export const OrderListTab: React.FC<OrderListTabProps> = ({
@@ -49,6 +53,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
   onUpdatePayment,
   onDeleteOrder,
   onSelectOrder,
+  expenses = [],
 }) => {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [paymentFilter, setPaymentFilter] = useState<string>('all');
@@ -234,10 +239,95 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
     }
   };
 
+  const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
+
+  const handleExportExcel = async () => {
+    const targetOrders = orders.length > 0 ? orders : serverOrders;
+    if (targetOrders.length === 0) {
+      notify('info', 'Data Kosong', 'Tidak ada data transaksi untuk diekspor ke Excel.');
+      return;
+    }
+
+    setIsExportingExcel(true);
+    try {
+      let totalGrossRevenue = 0;
+      let totalRealCashIn = 0;
+      let totalUnpaidReceivables = 0;
+      let totalLaundryKg = 0;
+      let totalRetailRevenue = 0;
+      let totalLaundryRevenue = 0;
+      let paidOrdersCount = 0;
+      let unpaidOrdersCount = 0;
+      let cashAmount = 0;
+      let qrisAmount = 0;
+      let transferAmount = 0;
+
+      targetOrders.forEach((o) => {
+        if (o.status === 'canceled') return;
+        totalGrossRevenue += o.totalAmount;
+        if (o.paymentStatus === 'paid') {
+          paidOrdersCount += 1;
+          totalRealCashIn += o.totalAmount;
+          if (o.paymentMethod === 'cash') cashAmount += o.totalAmount;
+          else if (o.paymentMethod === 'qris') qrisAmount += o.totalAmount;
+          else if (o.paymentMethod === 'transfer') transferAmount += o.totalAmount;
+        } else {
+          unpaidOrdersCount += 1;
+          const received = o.amountPaid || 0;
+          totalRealCashIn += received;
+          totalUnpaidReceivables += Math.max(0, o.totalAmount - received);
+          if (received > 0) {
+            if (o.paymentMethod === 'cash') cashAmount += received;
+            else if (o.paymentMethod === 'qris') qrisAmount += received;
+            else if (o.paymentMethod === 'transfer') transferAmount += received;
+          }
+        }
+        totalLaundryKg += o.weightKg || 0;
+        totalRetailRevenue += o.retailTotal || 0;
+        totalLaundryRevenue += o.totalAmount - (o.retailTotal || 0);
+      });
+
+      const totalPeriodExpenses = (expenses || []).reduce((acc, e) => acc + e.amount, 0);
+      const netProfit = totalGrossRevenue - totalPeriodExpenses;
+      const netCashIn = totalRealCashIn - totalPeriodExpenses;
+
+      await exportFinancialReportToExcel({
+        orders: targetOrders,
+        expenses: expenses || [],
+        metrics: {
+          totalGrossRevenue,
+          totalRealCashIn,
+          totalUnpaidReceivables,
+          totalLaundryKg,
+          totalLaundryRevenue,
+          totalRetailRevenue,
+          totalOrdersCount: targetOrders.length,
+          paidOrdersCount,
+          unpaidOrdersCount,
+          cashAmount,
+          qrisAmount,
+          transferAmount,
+          totalPeriodExpenses,
+          netProfit,
+          netCashIn,
+        },
+        periodLabel: 'Riwayat Seluruh Pesanan',
+        storeProfile,
+      });
+
+      notify('success', 'Export Excel Berhasil', 'File rekap transaksi pesanan berhasil diunduh.');
+    } catch (err: any) {
+      console.error('[Export Orders Excel Error]:', err);
+      notify('error', 'Gagal Export Excel', err?.message || 'Terjadi kesalahan saat memproses ekspor Excel.');
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
+
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 pb-3 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
             Daftar Pesanan Cucian
@@ -245,6 +335,21 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
           <p className="text-xs text-slate-500">
             Kelola tahapan cucian, status pembayaran, dan nota pelanggan
           </p>
+        </div>
+        <div>
+          <button
+            onClick={handleExportExcel}
+            disabled={isExportingExcel}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+            title="Unduh rekap transaksi & laporan dalam format Excel (.xlsx)"
+          >
+            {isExportingExcel ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <FileSpreadsheet className="w-4 h-4" />
+            )}
+            <span>Export Excel</span>
+          </button>
         </div>
       </div>
 
