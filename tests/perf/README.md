@@ -159,3 +159,24 @@ http_req_failed................: 0.00%   ✓ 0        ✗ 450
 3. **`http_req_failed` (Harus < 1%)**:
    - Menunjukkan persentase error HTTP (status non-200/201).
    - Nilai di atas 1% pada saat stress test menandakan server mulai mengalami *exhaustion* (misal: timeout koneksi DB PostgreSQL atau CPU throttling).
+
+---
+
+## 7. Postman Collection & Performance Runner
+
+Tersedia file koleksi Postman siap pakai di:
+- `tests/perf/Washly_Laundry_API.postman_collection.json`
+- `postman/Washly_Laundry_API.postman_collection.json`
+
+### Struktur Koleksi Postman:
+- **`0. Setup`**: Endpoint login (`POST /api/auth/login`) yang otomatis mengekstrak token JWT ke variabel `{{token}}`.
+- **`1. Reads`**: Seluruh endpoint read-heavy (`dashboard`, `orders`, `customers`, `services`, `inventory`, `expenses`, `categories`, `store`, `auth`, `whatsapp`).
+- **`2. Writes`**: Endpoint transaksi (`orders`, `expenses`, `customers`).
+
+### Cara Menggunakan di Postman:
+1. Buka aplikasi Postman, klik tombol **Import** di pojok kiri atas.
+2. Pilih file `tests/perf/Washly_Laundry_API.postman_collection.json`.
+3. Jalankan request `POST Login` di folder `0. Setup` satu kali agar variabel `{{token}}` terisi otomatis.
+4. Klik kanan nama collection `Washly Laundry API - Performance` > pilih **Run collection**.
+5. Pilih tab **Performance**, atur Virtual Users (misal: 5 - 20 VUs) dan durasi (misal: 2 - 5 menit), lalu klik **Run**.
+
