@@ -25,7 +25,10 @@ import {
   Building,
   Wallet,
   TrendingDown,
+  Loader2,
 } from 'lucide-react';
+import { exportFinancialReportToExcel } from '../../services/excelExportService';
+import { notify } from '../../services/notification';
 import {
   LaundryOrder,
   InventoryItem,
@@ -299,6 +302,41 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
       netCashIn,
     };
   }, [filteredOrders, inventory, filteredExpenses]);
+
+  // Excel (.xlsx) Multi-Sheet Export State & Handler
+  const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
+
+  const handleExportExcel = async () => {
+    if (filteredOrders.length === 0 && filteredExpenses.length === 0) {
+      notify('info', 'Data Tidak Ditemukan', 'Tidak ada data transaksi atau pengeluaran pada periode ini untuk diexport.');
+      return;
+    }
+
+    setIsExportingExcel(true);
+    try {
+      await exportFinancialReportToExcel({
+        orders: filteredOrders,
+        expenses: filteredExpenses,
+        metrics,
+        periodLabel,
+        storeProfile,
+      });
+      notify(
+        'success',
+        'Export Excel Berhasil',
+        `File rekap multi-sheet periode ${periodLabel} berhasil diunduh.`
+      );
+    } catch (err: any) {
+      console.error('[Export Excel Error]:', err);
+      notify(
+        'error',
+        'Gagal Export Excel',
+        err?.message || 'Terjadi kesalahan saat memproses file Excel.'
+      );
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
 
   // Export to Excel / CSV with UTF-8 BOM
   const handleExportCSV = () => {
@@ -576,14 +614,19 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
             Cetak Laporan
           </button>
 
-          {/* Export CSV / Excel */}
+          {/* Export Excel (.xlsx Multi-Sheet) */}
           <button
-            onClick={handleExportCSV}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer"
-            title="Unduh file format Excel/CSV"
+            onClick={handleExportExcel}
+            disabled={isExportingExcel}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+            title="Unduh laporan komprehensif Excel (Multi-Sheet: Rekap Transaksi, Pengeluaran Harian, Ringkasan Arus Kas)"
           >
-            <FileSpreadsheet className="w-4 h-4" />
-            Export Excel / CSV
+            {isExportingExcel ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <FileSpreadsheet className="w-4 h-4" />
+            )}
+            <span>Export Excel</span>
           </button>
         </div>
       </div>
