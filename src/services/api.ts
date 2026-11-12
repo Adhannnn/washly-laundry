@@ -389,12 +389,12 @@ class ApiService {
     storage.deleteOrder(orderId);
   }
 
-  // PUBLIC TRACKING (No login required - protected by 4-digit customer WhatsApp verification)
-  async trackOrder(identifier: string, phone4: string): Promise<{ order: any; store: any }> {
+  // PUBLIC TRACKING (No login required - optional 4-digit customer WhatsApp verification)
+  async trackOrder(identifier: string, phone4 = ''): Promise<{ order: any; store: any }> {
     const cleanIdent = encodeURIComponent(identifier.trim());
-    const cleanP4 = encodeURIComponent(phone4.trim());
+    const query = phone4.trim() ? `?phone4=${encodeURIComponent(phone4.trim())}` : '';
     const data = await this.request<{ order: any; store: any }>(
-      `/api/track/${cleanIdent}?phone4=${cleanP4}`
+      `/api/track/${cleanIdent}${query}`
     );
     if (!data || !data.order) {
       throw new ApiError('Pesanan tidak ditemukan atau verifikasi nomor telepon tidak sesuai.', 404);

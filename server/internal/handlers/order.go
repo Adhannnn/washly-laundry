@@ -240,8 +240,8 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		customerAddress, _ = body["customerAddress"].(string)
 	}
 
-	if customerName == "" || customerPhone == "" {
-		utils.RespondError(w, http.StatusBadRequest, "Nama dan nomor telepon pelanggan wajib diisi.")
+	if customerName == "" {
+		utils.RespondError(w, http.StatusBadRequest, "Nama pelanggan wajib diisi.")
 		return
 	}
 
@@ -252,25 +252,40 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 
-	// 1. Link or Auto-Create Customer (Normalize to pure digits)
+	// 1. Link or Auto-Create Customer (if phone is provided)
 	customerPhone = utils.CleanPhoneDigits(customerPhone)
-	var customerID string
-	err = tx.QueryRow(r.Context(), `SELECT id FROM customers WHERE phone = $1 LIMIT 1`, customerPhone).Scan(&customerID)
-	if err == pgx.ErrNoRows || customerID == "" {
-		customerID = "cst_" + uuid.New().String()
-		_, err = tx.Exec(r.Context(), `
-			INSERT INTO customers (id, name, phone, address)
-			VALUES ($1, $2, $3, $4)
-			ON CONFLICT (phone) DO UPDATE SET name = EXCLUDED.name, address = EXCLUDED.address
-		`, customerID, customerName, customerPhone, customerAddress)
-		if err != nil {
-			_ = tx.QueryRow(r.Context(), `SELECT id FROM customers WHERE phone = $1 LIMIT 1`, customerPhone).Scan(&customerID)
-		}
-	}
-
 	var customerIDPtr *string
-	if customerID != "" {
-		customerIDPtr = &customerID
+	if customerPhone != "" {
+		var customerID string
+		err = tx.QueryRow(r.Context(), `SELECT id FROM customers WHERE phone = $1 LIMIT 1`, customerPhone).Scan(&customerID)
+		if err == pgx.ErrNoRows || customerID == "" {
+			customerID = "cst_" + uuid.New().String()
+			_, err = tx.Exec(r.Context(), `
+				INSERT INTO customers (id, name, phone, address)
+				VALUES ($1, $2, $3, $4)
+				ON CONFLICT (phone) DO UPDATE SET name = EXCLUDED.name, address = EXCLUDED.address
+			`, customerID, customerName, customerPhone, customerAddress)
+			if err != nil {
+				_ = tx.QueryRow(r.Context(), `SELECT id FROM customers WHERE phone = $1 LIMIT 1`, customerPhone).Scan(&customerID)
+			}
+		}
+		if customerID != "" {
+			customerIDPtr = &customerID
+		}
+	} else {
+		// Customer without phone: link by existing name if exists without phone, or create customer
+		var customerID string
+		_ = tx.QueryRow(r.Context(), `SELECT id FROM customers WHERE LOWER(name) = LOWER($1) AND (phone IS NULL OR phone = '') LIMIT 1`, customerName).Scan(&customerID)
+		if customerID == "" {
+			customerID = "cst_" + uuid.New().String()
+			_, _ = tx.Exec(r.Context(), `
+				INSERT INTO customers (id, name, address)
+				VALUES ($1, $2, $3)
+			`, customerID, customerName, customerAddress)
+		}
+		if customerID != "" {
+			customerIDPtr = &customerID
+		}
 	}
 
 	// 2. Determine Cashier Info
@@ -619,15 +634,13 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 8. Update Customer Statistics
-	_, err = tx.Exec(r.Context(), `
-		UPDATE customers 
-		SET total_orders = total_orders + 1, total_spent = total_spent + $1, updated_at = NOW()
-		WHERE id = $2
-	`, totalAmount, customerID)
-	if err != nil {
-		utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui data statistik pelanggan.")
-		return
+	// 8. Update Customer Statistics (if customer is linked)
+	if customerIDPtr != nil && *customerIDPtr != "" {
+		_, _ = tx.Exec(r.Context(), `
+			UPDATE customers 
+			SET total_orders = total_orders + 1, total_spent = total_spent + $1, updated_at = NOW()
+			WHERE id = $2
+		`, totalAmount, *customerIDPtr)
 	}
 
 	if err := tx.Commit(r.Context()); err != nil {
@@ -1139,15 +1152,21 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 		utils.RespondError(w, http.StatusNotFound, "Pesanan tidak ditemukan atau verifikasi nomor telepon tidak sesuai.")
 	}
 
-	// 3. Customer WhatsApp 4-digit phone is mandatory
-	if len(cleanPhone4) != 4 {
+	// 3. Customer WhatsApp 4-digit phone is optional
+	// If provided, it must be exactly 4 digits.
+	if cleanPhone4 != "" && len(cleanPhone4) != 4 {
 		respondIdenticalNotFound()
 		return
 	}
 
+	cachePhoneKey := cleanPhone4
+	if cachePhoneKey == "" {
+		cachePhoneKey = "nophone"
+	}
+
 	identLower := strings.ToLower(identifier)
 	negKey := fmt.Sprintf("neg:%s", identLower)
-	posKey := fmt.Sprintf("pos:%s:%s", identLower, cleanPhone4)
+	posKey := fmt.Sprintf("pos:%s:%s", identLower, cachePhoneKey)
 
 	// 4. Negative Cache Check (TTL 10s)
 	if _, isNegative := h.TrackSecurity.Cache.Get(negKey); isNegative {
@@ -1206,18 +1225,20 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 7. Customer 4-digit Phone Verification
-	if !VerifyCustomerPhone(custPhone, cleanPhone4) {
-		// Record wrong verification attempt for token locking (5 wrong -> lock 15 min across all IPs)
-		h.TrackSecurity.TokenLock.RecordFailedVerification(identifier)
-		if o.TrackingToken != "" && o.TrackingToken != identifier {
-			h.TrackSecurity.TokenLock.RecordFailedVerification(o.TrackingToken)
+	// 7. Customer 4-digit Phone Verification (only verified if phone4 is provided by user)
+	if cleanPhone4 != "" {
+		if custPhone != "" && !VerifyCustomerPhone(custPhone, cleanPhone4) {
+			// Record wrong verification attempt for token locking (5 wrong -> lock 15 min across all IPs)
+			h.TrackSecurity.TokenLock.RecordFailedVerification(identifier)
+			if o.TrackingToken != "" && o.TrackingToken != identifier {
+				h.TrackSecurity.TokenLock.RecordFailedVerification(o.TrackingToken)
+			}
+			if o.InvoiceNo != "" && o.InvoiceNo != identifier {
+				h.TrackSecurity.TokenLock.RecordFailedVerification(o.InvoiceNo)
+			}
+			respondIdenticalNotFound()
+			return
 		}
-		if o.InvoiceNo != "" && o.InvoiceNo != identifier {
-			h.TrackSecurity.TokenLock.RecordFailedVerification(o.InvoiceNo)
-		}
-		respondIdenticalNotFound()
-		return
 	}
 
 	// Verification succeeded: reset failed attempts
@@ -1324,10 +1345,10 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 	// Cache verified response in LRU cache (TTL 45s) for both token and invoice_no
 	h.TrackSecurity.Cache.Set(posKey, respData, 45*time.Second)
 	if o.TrackingToken != "" {
-		h.TrackSecurity.Cache.Set(fmt.Sprintf("pos:%s:%s", strings.ToLower(o.TrackingToken), cleanPhone4), respData, 45*time.Second)
+		h.TrackSecurity.Cache.Set(fmt.Sprintf("pos:%s:%s", strings.ToLower(o.TrackingToken), cachePhoneKey), respData, 45*time.Second)
 	}
 	if o.InvoiceNo != "" {
-		h.TrackSecurity.Cache.Set(fmt.Sprintf("pos:%s:%s", strings.ToLower(o.InvoiceNo), cleanPhone4), respData, 45*time.Second)
+		h.TrackSecurity.Cache.Set(fmt.Sprintf("pos:%s:%s", strings.ToLower(o.InvoiceNo), cachePhoneKey), respData, 45*time.Second)
 	}
 
 	utils.RespondJSON(w, http.StatusOK, respData)

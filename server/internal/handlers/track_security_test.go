@@ -296,5 +296,16 @@ func TestTrackOrderHTTP_AcceptanceCriteria(t *testing.T) {
 	if !strings.Contains(recCache.Body.String(), "WSH-2026-CACHED") {
 		t.Fatalf("Cache hit: expected cached body, got %s", recCache.Body.String())
 	}
+
+	// 5. Tracking with NO phone (phone4 is optional) hits cache
+	noPhoneKey := fmt.Sprintf("pos:%s:nophone", validToken)
+	h.TrackSecurity.Cache.Set(noPhoneKey, cachedPayload, 45*time.Second)
+	recNoPhone := makeReq(validToken, "", "192.0.2.22")
+	if recNoPhone.Code != http.StatusOK {
+		t.Fatalf("Cache hit without phone: expected HTTP 200, got %d (body: %s)", recNoPhone.Code, recNoPhone.Body.String())
+	}
+	if !strings.Contains(recNoPhone.Body.String(), "WSH-2026-CACHED") {
+		t.Fatalf("Cache hit without phone: expected cached body, got %s", recNoPhone.Body.String())
+	}
 }
 

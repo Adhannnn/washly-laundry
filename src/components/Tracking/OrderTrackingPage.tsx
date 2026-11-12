@@ -103,16 +103,16 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
     return `${m}:${s < 10 ? '0' : ''}${s}`;
   };
 
-  const fetchTracking = useCallback(async (invNo: string, p4: string) => {
+  const fetchTracking = useCallback(async (invNo: string, p4 = '') => {
     const trimmed = invNo.trim();
-    const cleanP4 = p4.replace(/\D/g, '').slice(0, 4);
+    const cleanP4 = p4 ? p4.replace(/\D/g, '').slice(0, 4) : '';
 
     if (!trimmed) {
       setErrorMsg('Silakan masukkan nomor nota atau token tracking cucian Anda.');
       return;
     }
-    if (cleanP4.length !== 4) {
-      setErrorMsg('Silakan masukkan 4 digit terakhir nomor WhatsApp yang terdaftar saat membuat pesanan.');
+    if (cleanP4.length > 0 && cleanP4.length !== 4) {
+      setErrorMsg('Jika diisi, verifikasi nomor WhatsApp harus berupa 4 digit terakhir.');
       return;
     }
 
@@ -154,8 +154,9 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
   useEffect(() => {
     if (initialInvoiceNo) {
       setSearchQuery(initialInvoiceNo);
+      fetchTracking(initialInvoiceNo, '');
     }
-  }, [initialInvoiceNo]);
+  }, [initialInvoiceNo, fetchTracking]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -257,16 +258,19 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  4 Digit Terakhir No. WhatsApp
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    4 Digit Terakhir No. WhatsApp
+                  </label>
+                  <span className="text-[10px] text-slate-400 font-medium">Opsional</span>
+                </div>
                 <div className="relative">
                   <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
                     inputMode="numeric"
                     maxLength={4}
-                    placeholder="Contoh: 1234"
+                    placeholder="Contoh: 1234 (Boleh kosong)"
                     value={phone4}
                     onChange={(e) => {
                       const val = e.target.value.replace(/\D/g, '').slice(0, 4);
@@ -281,18 +285,18 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
 
             <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
               <ShieldCheck size={14} className="text-teal-600 shrink-0" />
-              <span>Verifikasi 4 digit terakhir nomor WhatsApp melindungi kerahasiaan data cucian Anda.</span>
+              <span>Bisa dikosongkan jika saat memesan pelanggan tidak memiliki nomor WhatsApp.</span>
             </p>
 
             <button
               type="submit"
-              disabled={loading || !searchQuery.trim() || phone4.length !== 4 || (retryCountdown !== null && retryCountdown > 0)}
+              disabled={loading || !searchQuery.trim() || (phone4.length > 0 && phone4.length !== 4) || (retryCountdown !== null && retryCountdown > 0)}
               className="w-full py-3 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
               {loading ? (
                 <>
                   <Loader2 size={16} className="animate-spin" />
-                  <span>Memverifikasi & Memeriksa...</span>
+                  <span>Memeriksa Status...</span>
                 </>
               ) : retryCountdown !== null && retryCountdown > 0 ? (
                 <>

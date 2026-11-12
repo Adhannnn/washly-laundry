@@ -80,24 +80,32 @@ type CreateCustomerRequest struct {
 
 func (h *CustomerHandler) CreateCustomer(w http.ResponseWriter, r *http.Request) {
 	var req CreateCustomerRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" || req.Phone == "" {
-		utils.RespondError(w, http.StatusBadRequest, "Nama dan nomor telepon wajib diisi.")
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
+		utils.RespondError(w, http.StatusBadRequest, "Nama pelanggan wajib diisi.")
 		return
 	}
 
 	cleanPhone := utils.CleanPhoneDigits(req.Phone)
-	if len(cleanPhone) < 6 {
+	if req.Phone != "" && len(cleanPhone) < 6 {
 		utils.RespondError(w, http.StatusBadRequest, "Nomor telepon minimal 6 digit.")
 		return
 	}
 
 	id := uuid.New().String()
-	_, err := h.DB.Pool.Exec(r.Context(), `
-		INSERT INTO customers (id, name, phone, address, notes)
-		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (phone) DO UPDATE 
-		SET name = EXCLUDED.name, address = COALESCE(EXCLUDED.address, customers.address), deleted_at = NULL, updated_at = NOW()
-	`, id, req.Name, cleanPhone, req.Address, req.Notes)
+	var err error
+	if cleanPhone != "" {
+		_, err = h.DB.Pool.Exec(r.Context(), `
+			INSERT INTO customers (id, name, phone, address, notes)
+			VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (phone) DO UPDATE 
+			SET name = EXCLUDED.name, address = COALESCE(EXCLUDED.address, customers.address), deleted_at = NULL, updated_at = NOW()
+		`, id, req.Name, cleanPhone, req.Address, req.Notes)
+	} else {
+		_, err = h.DB.Pool.Exec(r.Context(), `
+			INSERT INTO customers (id, name, address, notes)
+			VALUES ($1, $2, $3, $4)
+		`, id, req.Name, req.Address, req.Notes)
+	}
 
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal menyimpan data pelanggan.")

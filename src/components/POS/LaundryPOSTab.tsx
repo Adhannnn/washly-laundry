@@ -445,17 +445,13 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
             return matchName || matchPhone;
           })
         : []);
-  const isCustomerSelected = Boolean(customerName.trim() && customerPhone.trim());
+  const isCustomerSelected = Boolean(customerName.trim());
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (isSubmitting) return;
     if (!customerName.trim()) {
       alert('Mohon masukkan nama pelanggan.');
-      return;
-    }
-    if (!customerPhone.trim()) {
-      alert('Mohon masukkan nomor WhatsApp pelanggan.');
       return;
     }
     if (selectedServices.length === 0) {
@@ -704,7 +700,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                     </span>
                     <p className="text-sm font-bold font-mono text-emerald-900 flex items-center gap-1.5">
                       <Phone size={13} className="text-emerald-600 shrink-0" />
-                      <span>{customerPhone}</span>
+                      <span>{customerPhone || <span className="text-slate-400 font-sans italic font-normal text-xs">Tanpa No. WhatsApp</span>}</span>
                     </p>
                   </div>
 
@@ -763,19 +759,21 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                   </div>
 
                   <div>
-                    <label htmlFor={customerPhoneId} className="block text-xs font-bold text-slate-800 mb-1">
-                      Nomor WhatsApp <span className="text-rose-600">*</span>
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label htmlFor={customerPhoneId} className="block text-xs font-bold text-slate-800">
+                        Nomor WhatsApp
+                      </label>
+                      <span className="text-[10px] text-slate-400 font-medium">Opsional</span>
+                    </div>
                     <div className="relative">
                       <Phone size={16} className="absolute left-3.5 top-3.5 text-slate-400 pointer-events-none" />
                       <input
                         id={customerPhoneId}
                         type="tel"
-                        required
-                        placeholder="08123456789"
+                        placeholder="08123456789 (Boleh kosong jika pelanggan tidak hafal)"
                         value={customerPhone}
                         onChange={(e) => setCustomerPhone(e.target.value)}
-                        className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 transition-all bg-white font-mono"
+                        className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 transition-all bg-white font-mono placeholder:font-sans"
                       />
                     </div>
                   </div>
@@ -798,7 +796,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                   </div>
                 </div>
 
-                {customerName.trim() && customerPhone.trim() && (
+                {customerName.trim() && (
                   <div className="flex justify-end pt-1">
                     <button
                       type="button"
