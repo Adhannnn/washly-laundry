@@ -16,6 +16,7 @@ Performance testing suite menggunakan [k6](https://k6.io/) untuk menguji perform
 | **Load Test** | `tests/perf/load-test.js` | Ramp-up 0 → 50 VU (2m), tahan di 50 VU (5m), ramp-down (30s) | Mengukur stabilitas server dan throughput di bawah beban operasional jam sibuk |
 | **Stress Test** | `tests/perf/stress-test.js` | Bertahap naik: 50 VU (2m) → 100 VU (2m) → 150 VU (2m) → 200 VU (2m) → tahan 200 VU (3m) → selesai (1m) | Mencari batas kapasitas maksimal sistem (*breaking point*) dan ketahanan pool koneksi DB |
 | **Spike Test** | `tests/perf/spike-test.js` | Baseline 10 VU (30s) → lonjakan mendadak ke 150 VU (10s) → tahan 150 VU (1m) → turun ke 10 VU (10s) → pemulihan (30s) | Menguji respon sistem terhadap lonjakan trafik ekstrem yang datang tiba-tiba |
+| **Track Order Test** | `tests/perf/track-test.js` | 20 → 50 → 100 VU pelanggan simultan (~6 menit) | Uji khusus endpoint publik cek resi nota (`/api/track/:invoiceNo`) yang diakses pelanggan |
 
 ---
 
@@ -80,6 +81,9 @@ k6 run tests/perf/stress-test.js
 
 # 4. Jalankan Spike Test (~2.5 menit)
 k6 run tests/perf/spike-test.js
+
+# 5. Jalankan Track Order / Cek Resi Pelanggan (~6 menit)
+k6 run tests/perf/track-test.js
 ```
 
 ### B. Menyesuaikan Target URL & Akun Uji

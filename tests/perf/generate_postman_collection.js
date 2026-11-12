@@ -134,6 +134,11 @@ const collection = {
       value: '',
       type: 'string',
     },
+    {
+      key: 'sampleInvoiceNo',
+      value: 'INV-SAMPLE',
+      type: 'string',
+    },
   ],
   item: [
     // 0. Setup
@@ -325,6 +330,26 @@ const collection = {
               name: 'GET WhatsApp Message Templates',
               url: '{{baseUrl}}/api/whatsapp/templates',
               tests: standardTests(200, 'WA templates retrieved'),
+            }),
+          ],
+        },
+        {
+          name: 'tracking',
+          item: [
+            makeRequestItem({
+              name: 'GET Track Order (Cek Resi Pelanggan)',
+              url: '{{baseUrl}}/api/track/{{sampleInvoiceNo}}',
+              auth: {
+                type: 'noauth',
+              },
+              tests: [
+                ...standardTests(200, 'Order tracking retrieved'),
+                'pm.test("Contains order and store info", function () {',
+                '    const res = pm.response.json();',
+                '    pm.expect(res.order).to.be.an("object");',
+                '    pm.expect(res.store).to.be.an("object");',
+                '});',
+              ],
             }),
           ],
         },

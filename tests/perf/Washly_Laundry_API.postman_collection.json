@@ -36,6 +36,11 @@
       "key": "token",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "sampleInvoiceNo",
+      "value": "INV-SAMPLE",
+      "type": "string"
     }
   ],
   "item": [
@@ -739,6 +744,59 @@
                       "});",
                       "pm.test(\"Response time is under 500ms\", function () {",
                       "    pm.expect(pm.response.responseTime).to.be.below(500);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "tracking",
+          "item": [
+            {
+              "name": "GET Track Order (Cek Resi Pelanggan)",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/track/{{sampleInvoiceNo}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "track",
+                    "{{sampleInvoiceNo}}"
+                  ]
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Order tracking retrieved (200)\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test(\"Response time is under 500ms\", function () {",
+                      "    pm.expect(pm.response.responseTime).to.be.below(500);",
+                      "});",
+                      "pm.test(\"Contains order and store info\", function () {",
+                      "    const res = pm.response.json();",
+                      "    pm.expect(res.order).to.be.an(\"object\");",
+                      "    pm.expect(res.store).to.be.an(\"object\");",
                       "});"
                     ]
                   }
