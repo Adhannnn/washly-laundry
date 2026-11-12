@@ -83,7 +83,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   currentUser,
 }) => {
   const [date, setDate] = useState<string>(() => toLocalDateString());
-  const [category, setCategory] = useState<ExpenseCategory>('detergent_chemical');
+  const [category, setCategory] = useState<string>('');
   const [amount, setAmount] = useState<number>(0);
   const [notes, setNotes] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
@@ -95,12 +95,13 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   useEffect(() => {
     if (initialData) {
       setDate(initialData.date || toLocalDateString(initialData.createdAt));
-      setCategory(initialData.category || 'detergent_chemical');
+      const legacyCategory = EXPENSE_CATEGORIES.find((c) => c.id === initialData.category);
+      setCategory(initialData.categoryName || legacyCategory?.name || initialData.category || '');
       setAmount(initialData.amount || 0);
       setNotes(initialData.notes || '');
     } else {
       setDate(toLocalDateString());
-      setCategory('detergent_chemical');
+      setCategory('');
       setAmount(0);
       setNotes('');
     }
@@ -125,6 +126,11 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanCategory = category.trim();
+    if (!cleanCategory) {
+      setError('Jenis / keterangan pengeluaran wajib diisi.');
+      return;
+    }
     if (!amount || amount <= 0) {
       setError('Nominal pengeluaran harus lebih besar dari Rp 0.');
       return;
@@ -134,16 +140,14 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
       return;
     }
 
-    const categoryObj = EXPENSE_CATEGORIES.find((c) => c.id === category);
-
     setError(null);
     setIsSubmitting(true);
     try {
       await onSave(
         {
           date,
-          category,
-          categoryName: categoryObj?.name || 'Pengeluaran',
+          category: cleanCategory,
+          categoryName: cleanCategory,
           amount,
           notes: notes.trim(),
           recordedBy: currentUser?.name || 'Kasir Outlet',
@@ -225,47 +229,31 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
             </p>
           </div>
 
-          {/* 2. Kategori Pengeluaran */}
+          {/* 2. Jenis / Keterangan Pengeluaran (Teks Bebas) */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+            <label
+              htmlFor="expense-category-input"
+              className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
+            >
               <Tag className="w-3.5 h-3.5 text-cyan-600" />
-              <span>Kategori Pengeluaran</span>
+              <span>Jenis / Keterangan Pengeluaran</span>
               <span className="text-rose-500">*</span>
             </label>
-
-            {/* Quick Badge Chips */}
-            <div className="flex flex-wrap gap-1.5 mb-2.5">
-              {EXPENSE_CATEGORIES.map((cat) => {
-                const isSelected = category === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setCategory(cat.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-                      isSelected
-                        ? 'bg-cyan-600 text-white border-cyan-600 shadow-xs ring-2 ring-cyan-200'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 hover:border-slate-300'
-                    }`}
-                  >
-                    {cat.name}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Dropdown Fallback */}
-            <select
+            <input
+              id="expense-category-input"
+              type="text"
+              required
               value={category}
-              onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
-              className="w-full h-11 px-3.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-cyan-600 transition-all"
-            >
-              {EXPENSE_CATEGORIES.map((cat) => (
-                <option key={cat.id} value={cat.id}>
-                  {cat.name}
-                </option>
-              ))}
-            </select>
+              onChange={(e) => {
+                setCategory(e.target.value);
+                if (error) setError(null);
+              }}
+              placeholder="Misal: Beli kopi sachet, Tambal ban motor kurir, Token listrik..."
+              className="w-full h-11 px-3.5 bg-slate-50 border border-slate-300 rounded-xl text-xs sm:text-sm font-semibold text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-cyan-600 transition-all"
+            />
+            <p className="text-[11px] text-slate-400 mt-1">
+              Ketik bebas jenis atau keperluan pengeluaran kas tanpa batasan kategori kaku.
+            </p>
           </div>
 
           {/* 3. Nominal Pengeluaran (dengan CurrencyInput auto dot-formatting) */}
@@ -307,17 +295,17 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
             </div>
           </div>
 
-          {/* 4. Keterangan / Catatan (Opsional) */}
+          {/* 4. Catatan Tambahan (Opsional) */}
           <div>
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
               <FileText className="w-3.5 h-3.5 text-cyan-600" />
-              <span>Keterangan / Catatan (Opsional)</span>
+              <span>Catatan Tambahan (Opsional)</span>
             </label>
             <textarea
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Contoh: Beli sabun cuci cair 5 liter di grosir"
+              placeholder="Contoh: Beli di warung sebelah, nota nomor 123, dll."
               className="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-cyan-600 transition-all"
             />
           </div>
