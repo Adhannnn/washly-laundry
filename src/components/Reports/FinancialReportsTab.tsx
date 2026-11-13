@@ -493,107 +493,109 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Printable Report View (Visible only when printing) */}
-      <div id="printable-report" className="hidden">
-        <div className="p-6 font-sans text-slate-900 max-w-4xl mx-auto space-y-4">
-          <div className="flex justify-between items-start border-b border-slate-300 pb-4">
-            <div>
-              <h1 className="text-2xl font-black text-slate-900">{storeProfile.storeName}</h1>
-              <p className="text-sm text-slate-600">{storeProfile.tagline}</p>
-              <p className="text-xs text-slate-500 mt-1">{storeProfile.address} • WA: {storeProfile.phone}</p>
+      {/* Printable Report View (Visible only when printing and NOT in closing slip mode) */}
+      {!showClosingSlip && (
+        <div id="printable-report" className="hidden">
+          <div className="p-6 font-sans text-slate-900 max-w-4xl mx-auto space-y-4">
+            <div className="flex justify-between items-start border-b border-slate-300 pb-4">
+              <div>
+                <h1 className="text-2xl font-black text-slate-900">{storeProfile.storeName}</h1>
+                <p className="text-sm text-slate-600">{storeProfile.tagline}</p>
+                <p className="text-xs text-slate-500 mt-1">{storeProfile.address} • WA: {storeProfile.phone}</p>
+              </div>
+              <div className="text-right">
+                <span className="inline-block px-3 py-1 bg-slate-100 text-slate-800 font-bold text-xs rounded border border-slate-300">
+                  LAPORAN KEUANGAN & PEMBUKUAN
+                </span>
+                <p className="text-xs text-slate-600 mt-1">Periode: <strong>{periodLabel}</strong></p>
+                <p className="text-[11px] text-slate-400">Dicetak: {formatDateTime(new Date())}</p>
+              </div>
             </div>
-            <div className="text-right">
-              <span className="inline-block px-3 py-1 bg-slate-100 text-slate-800 font-bold text-xs rounded border border-slate-300">
-                LAPORAN KEUANGAN & PEMBUKUAN
-              </span>
-              <p className="text-xs text-slate-600 mt-1">Periode: <strong>{periodLabel}</strong></p>
-              <p className="text-[11px] text-slate-400">Dicetak: {formatDateTime(new Date())}</p>
-            </div>
-          </div>
 
-          {/* Print Metrics Summary */}
-          <div className="grid grid-cols-4 gap-3 py-2 border-b border-slate-200 text-center">
-            <div className="p-2 border border-slate-200 rounded">
-              <p className="text-[11px] text-slate-500 font-semibold uppercase">Total Omzet</p>
-              <p className="text-base font-bold text-slate-900">{formatRupiah(metrics.totalGrossRevenue)}</p>
+            {/* Print Metrics Summary */}
+            <div className="grid grid-cols-4 gap-3 py-2 border-b border-slate-200 text-center">
+              <div className="p-2 border border-slate-200 rounded">
+                <p className="text-[11px] text-slate-500 font-semibold uppercase">Total Omzet</p>
+                <p className="text-base font-bold text-slate-900">{formatRupiah(metrics.totalGrossRevenue)}</p>
+              </div>
+              <div className="p-2 border border-slate-200 rounded">
+                <p className="text-[11px] text-slate-500 font-semibold uppercase">Uang Diterima</p>
+                <p className="text-base font-bold text-emerald-700">{formatRupiah(metrics.totalRealCashIn)}</p>
+              </div>
+              <div className="p-2 border border-slate-200 rounded">
+                <p className="text-[11px] text-slate-500 font-semibold uppercase">Sisa Piutang</p>
+                <p className="text-base font-bold text-amber-700">{formatRupiah(metrics.totalUnpaidReceivables)}</p>
+              </div>
+              <div className="p-2 border border-slate-200 rounded">
+                <p className="text-[11px] text-slate-500 font-semibold uppercase">Total Cucian</p>
+                <p className="text-base font-bold text-slate-900">{metrics.totalLaundryKg.toFixed(1)} Kg ({metrics.totalOrdersCount} Nota)</p>
+              </div>
             </div>
-            <div className="p-2 border border-slate-200 rounded">
-              <p className="text-[11px] text-slate-500 font-semibold uppercase">Uang Diterima</p>
-              <p className="text-base font-bold text-emerald-700">{formatRupiah(metrics.totalRealCashIn)}</p>
-            </div>
-            <div className="p-2 border border-slate-200 rounded">
-              <p className="text-[11px] text-slate-500 font-semibold uppercase">Sisa Piutang</p>
-              <p className="text-base font-bold text-amber-700">{formatRupiah(metrics.totalUnpaidReceivables)}</p>
-            </div>
-            <div className="p-2 border border-slate-200 rounded">
-              <p className="text-[11px] text-slate-500 font-semibold uppercase">Total Cucian</p>
-              <p className="text-base font-bold text-slate-900">{metrics.totalLaundryKg.toFixed(1)} Kg ({metrics.totalOrdersCount} Nota)</p>
-            </div>
-          </div>
 
-          {/* Print Payment Channel Breakdown */}
-          <div className="p-3 bg-slate-50 border border-slate-200 rounded text-xs flex justify-between">
-            <div><strong>Kas Fisik (Tunai):</strong> {formatRupiah(metrics.cashAmount)}</div>
-            <div><strong>QRIS Masuk:</strong> {formatRupiah(metrics.qrisAmount)}</div>
-            <div><strong>Transfer Bank:</strong> {formatRupiah(metrics.transferAmount)}</div>
-            <div><strong>Estimasi Laba Kotor:</strong> {formatRupiah(metrics.estimatedGrossProfit)}</div>
-          </div>
+            {/* Print Payment Channel Breakdown */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded text-xs flex justify-between">
+              <div><strong>Kas Fisik (Tunai):</strong> {formatRupiah(metrics.cashAmount)}</div>
+              <div><strong>QRIS Masuk:</strong> {formatRupiah(metrics.qrisAmount)}</div>
+              <div><strong>Transfer Bank:</strong> {formatRupiah(metrics.transferAmount)}</div>
+              <div><strong>Estimasi Laba Kotor:</strong> {formatRupiah(metrics.estimatedGrossProfit)}</div>
+            </div>
 
-          {/* Print Transactions Table */}
-          <table className="w-full text-left text-xs border border-slate-300 border-collapse mt-4">
-            <thead>
-              <tr className="bg-slate-100 border-b border-slate-300">
-                <th className="p-2 border border-slate-300">No. Nota</th>
-                <th className="p-2 border border-slate-300">Waktu</th>
-                <th className="p-2 border border-slate-300">Pelanggan</th>
-                <th className="p-2 border border-slate-300">Layanan</th>
-                <th className="p-2 border border-slate-300 text-center">Berat</th>
-                <th className="p-2 border border-slate-300 text-right">Tagihan</th>
-                <th className="p-2 border border-slate-300 text-center">Metode</th>
-                <th className="p-2 border border-slate-300 text-center">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredOrders.map((ord) => (
-                <tr key={ord.id} className="border-b border-slate-200">
-                  <td className="p-2 font-mono text-[11px] border border-slate-300">{ord.invoiceNo}</td>
-                  <td className="p-2 text-[11px] border border-slate-300">{formatDateTime(ord.createdAt)}</td>
-                  <td className="p-2 font-semibold border border-slate-300">{ord.customerName}</td>
-                  <td className="p-2 border border-slate-300">{ord.serviceName}</td>
-                  <td className="p-2 text-center border border-slate-300">{ord.weightKg > 0 ? `${ord.weightKg} kg` : '-'}</td>
-                  <td className="p-2 text-right font-bold border border-slate-300">{formatRupiah(ord.totalAmount)}</td>
-                  <td className="p-2 text-center uppercase text-[10px] border border-slate-300">{ord.paymentMethod}</td>
-                  <td className="p-2 text-center text-[10px] font-bold border border-slate-300">
-                    {ord.paymentStatus === 'paid' ? 'LUNAS' : 'BELUM'}
-                  </td>
+            {/* Print Transactions Table */}
+            <table className="w-full text-left text-xs border border-slate-300 border-collapse mt-4">
+              <thead>
+                <tr className="bg-slate-100 border-b border-slate-300">
+                  <th className="p-2 border border-slate-300">No. Nota</th>
+                  <th className="p-2 border border-slate-300">Waktu</th>
+                  <th className="p-2 border border-slate-300">Pelanggan</th>
+                  <th className="p-2 border border-slate-300">Layanan</th>
+                  <th className="p-2 border border-slate-300 text-center">Berat</th>
+                  <th className="p-2 border border-slate-300 text-right">Tagihan</th>
+                  <th className="p-2 border border-slate-300 text-center">Metode</th>
+                  <th className="p-2 border border-slate-300 text-center">Status</th>
                 </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="bg-slate-100 font-bold border-t-2 border-slate-400">
-                <td colSpan={4} className="p-2 text-right">TOTAL</td>
-                <td className="p-2 text-center">{metrics.totalLaundryKg.toFixed(1)} kg</td>
-                <td className="p-2 text-right text-emerald-700">{formatRupiah(metrics.totalGrossRevenue)}</td>
-                <td colSpan={2} className="p-2 text-center">Lunas: {formatRupiah(metrics.totalRealCashIn)}</td>
-              </tr>
-            </tfoot>
-          </table>
+              </thead>
+              <tbody>
+                {filteredOrders.map((ord) => (
+                  <tr key={ord.id} className="border-b border-slate-200">
+                    <td className="p-2 font-mono text-[11px] border border-slate-300">{ord.invoiceNo}</td>
+                    <td className="p-2 text-[11px] border border-slate-300">{formatDateTime(ord.createdAt)}</td>
+                    <td className="p-2 font-semibold border border-slate-300">{ord.customerName}</td>
+                    <td className="p-2 border border-slate-300">{ord.serviceName}</td>
+                    <td className="p-2 text-center border border-slate-300">{ord.weightKg > 0 ? `${ord.weightKg} kg` : '-'}</td>
+                    <td className="p-2 text-right font-bold border border-slate-300">{formatRupiah(ord.totalAmount)}</td>
+                    <td className="p-2 text-center uppercase text-[10px] border border-slate-300">{ord.paymentMethod}</td>
+                    <td className="p-2 text-center text-[10px] font-bold border border-slate-300">
+                      {ord.paymentStatus === 'paid' ? 'LUNAS' : 'BELUM'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="bg-slate-100 font-bold border-t-2 border-slate-400">
+                  <td colSpan={4} className="p-2 text-right">TOTAL</td>
+                  <td className="p-2 text-center">{metrics.totalLaundryKg.toFixed(1)} kg</td>
+                  <td className="p-2 text-right text-emerald-700">{formatRupiah(metrics.totalGrossRevenue)}</td>
+                  <td colSpan={2} className="p-2 text-center">Lunas: {formatRupiah(metrics.totalRealCashIn)}</td>
+                </tr>
+              </tfoot>
+            </table>
 
-          {/* Signatures */}
-          <div className="grid grid-cols-2 gap-8 pt-8 text-center text-xs">
-            <div>
-              <p className="text-slate-500">Penanggung Jawab Shift / Kasir</p>
-              <div className="h-16"></div>
-              <p className="font-bold border-t border-slate-300 pt-1 w-44 mx-auto">( ........................................ )</p>
-            </div>
-            <div>
-              <p className="text-slate-500">Owner / Pengelola Washly</p>
-              <div className="h-16"></div>
-              <p className="font-bold border-t border-slate-300 pt-1 w-44 mx-auto">{storeProfile.ownerName || '( ........................................ )'}</p>
+            {/* Signatures */}
+            <div className="grid grid-cols-2 gap-8 pt-8 text-center text-xs">
+              <div>
+                <p className="text-slate-500">Penanggung Jawab Shift / Kasir</p>
+                <div className="h-16"></div>
+                <p className="font-bold border-t border-slate-300 pt-1 w-44 mx-auto">( ........................................ )</p>
+              </div>
+              <div>
+                <p className="text-slate-500">Owner / Pengelola Washly</p>
+                <div className="h-16"></div>
+                <p className="font-bold border-t border-slate-300 pt-1 w-44 mx-auto">{storeProfile.ownerName || '( ........................................ )'}</p>
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Screen Header & Top Action Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
