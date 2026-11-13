@@ -26,8 +26,10 @@ import {
   Wallet,
   TrendingDown,
   Loader2,
+  Bluetooth,
 } from 'lucide-react';
 import { exportFinancialReportToExcel } from '../../services/excelExportService';
+import { printerService, PrinterState } from '../../services/printerService';
 import { notify } from '../../services/notification';
 import {
   LaundryOrder,
@@ -79,8 +81,18 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
   const [filterServiceType, setFilterServiceType] = useState<'all' | 'laundry' | 'retail'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Shift Closing Slip Modal state
+  // Shift Closing Slip Modal state & Bluetooth state
   const [showClosingSlip, setShowClosingSlip] = useState<boolean>(false);
+  const [closingScope, setClosingScope] = useState<'today' | 'period'>('today');
+  const [printerState, setPrinterState] = useState<PrinterState>(() => printerService.getState());
+  const [isBluetoothPrinting, setIsBluetoothPrinting] = useState<boolean>(false);
+
+  React.useEffect(() => {
+    const unsub = printerService.subscribe((state) => {
+      setPrinterState(state);
+    });
+    return unsub;
+  }, []);
 
   // Calculate Date Bounds
   const { dateStart, dateEnd, periodLabel } = useMemo(() => {
@@ -138,15 +150,19 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
     return { dateStart: start, dateEnd: end, periodLabel: label };
   }, [periodPreset, customStartDate, customEndDate]);
 
-  // Filter Orders based on selected period & options
-  const filteredOrders = useMemo(() => {
+  // Orders strictly within the selected date bounds (unaffected by table search/filter)
+  const periodOrders = useMemo(() => {
     return orders.filter((order) => {
       const orderDate = new Date(order.createdAt);
       if (orderDate < dateStart || orderDate > dateEnd) return false;
-
-      // Ignore canceled orders from financial calculation
       if (order.status === 'canceled') return false;
+      return true;
+    });
+  }, [orders, dateStart, dateEnd]);
 
+  // Filter Orders for Table View based on payment, service type, and search query
+  const filteredOrders = useMemo(() => {
+    return periodOrders.filter((order) => {
       // Filter Payment Status
       if (filterPaymentStatus !== 'all' && order.paymentStatus !== filterPaymentStatus) {
         return false;
@@ -167,17 +183,15 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
         const q = searchQuery.toLowerCase();
         const matchInvoice = order.invoiceNo.toLowerCase().includes(q);
         const matchCustomer = order.customerName.toLowerCase().includes(q);
-        const matchPhone = order.customerPhone.includes(q);
-        const matchService = order.serviceName.toLowerCase().includes(q);
+        const matchPhone = (order.customerPhone || '').includes(q);
+        const matchService = (order.serviceName || '').toLowerCase().includes(q);
         if (!matchInvoice && !matchCustomer && !matchPhone && !matchService) return false;
       }
 
       return true;
     });
   }, [
-    orders,
-    dateStart,
-    dateEnd,
+    periodOrders,
     filterPaymentStatus,
     filterPaymentMethod,
     filterServiceType,
@@ -192,7 +206,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
     });
   }, [expenses, dateStart, dateEnd]);
 
-  // Calculate High-level Financial Metrics
+  // Calculate High-level Financial Metrics (based on periodOrders for accurate store reporting)
   const metrics = useMemo(() => {
     let totalGrossRevenue = 0;      // Total nilai tagihan
     let totalRealCashIn = 0;         // Uang masuk fisik/real
@@ -200,7 +214,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
     let totalLaundryKg = 0;          // Total berat cucian
     let totalLaundryRevenue = 0;     // Omset laundry
     let totalRetailRevenue = 0;      // Omset retail barang
-    let totalOrdersCount = filteredOrders.length;
+    let totalOrdersCount = periodOrders.length;
     let paidOrdersCount = 0;
     let unpaidOrdersCount = 0;
 
@@ -216,7 +230,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
     const inventoryMap = new Map<string, InventoryItem>();
     inventory.forEach((i) => inventoryMap.set(i.id, i));
 
-    filteredOrders.forEach((order) => {
+    periodOrders.forEach((order) => {
       totalGrossRevenue += order.totalAmount;
 
       if (order.paymentStatus === 'paid') {
@@ -301,7 +315,95 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
       netProfit,
       netCashIn,
     };
-  }, [filteredOrders, inventory, filteredExpenses]);
+  }, [periodOrders, inventory, filteredExpenses]);
+
+  // Today's shift data for cashier closing (independent of page period filter)
+  const todayShiftData = useMemo(() => {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+
+    const todayOrders = orders.filter((o) => {
+      if (o.status === 'canceled') return false;
+      const d = new Date(o.createdAt);
+      return d >= startOfToday && d <= endOfToday;
+    });
+
+    const todayExpenses = expenses.filter((e) => {
+      const d = new Date(e.date ? `${e.date}T00:00:00` : e.createdAt);
+      return d >= startOfToday && d <= endOfToday;
+    });
+
+    let totalGrossRevenue = 0;
+    let totalRealCashIn = 0;
+    let totalUnpaidReceivables = 0;
+    let totalLaundryKg = 0;
+    let cashAmount = 0;
+    let qrisAmount = 0;
+    let transferAmount = 0;
+
+    todayOrders.forEach((order) => {
+      totalGrossRevenue += order.totalAmount;
+      if (order.paymentStatus === 'paid') {
+        totalRealCashIn += order.totalAmount;
+        if (order.paymentMethod === 'cash') cashAmount += order.totalAmount;
+        else if (order.paymentMethod === 'qris') qrisAmount += order.totalAmount;
+        else if (order.paymentMethod === 'transfer') transferAmount += order.totalAmount;
+      } else {
+        const received = order.amountPaid || 0;
+        totalRealCashIn += received;
+        totalUnpaidReceivables += Math.max(0, order.totalAmount - received);
+        if (received > 0) {
+          if (order.paymentMethod === 'cash') cashAmount += received;
+          else if (order.paymentMethod === 'qris') qrisAmount += received;
+          else if (order.paymentMethod === 'transfer') transferAmount += received;
+        }
+      }
+      totalLaundryKg += order.weightKg || 0;
+    });
+
+    const totalPeriodExpenses = todayExpenses.reduce((sum, e) => sum + e.amount, 0);
+    const netProfit = totalGrossRevenue - totalPeriodExpenses;
+    const netCashIn = totalRealCashIn - totalPeriodExpenses;
+    const cashBalanceInDrawer = cashAmount - totalPeriodExpenses;
+
+    return {
+      periodLabel: `Hari Ini (${formatDate(startOfToday)})`,
+      totalOrdersCount: todayOrders.length,
+      totalLaundryKg,
+      totalGrossRevenue,
+      totalRealCashIn,
+      totalPeriodExpenses,
+      netProfit,
+      netCashIn,
+      totalUnpaidReceivables,
+      cashAmount,
+      qrisAmount,
+      transferAmount,
+      cashBalanceInDrawer,
+    };
+  }, [orders, expenses]);
+
+  const periodClosingData = useMemo(() => {
+    const cashBalanceInDrawer = metrics.cashAmount - metrics.totalPeriodExpenses;
+    return {
+      periodLabel,
+      totalOrdersCount: metrics.totalOrdersCount,
+      totalLaundryKg: metrics.totalLaundryKg,
+      totalGrossRevenue: metrics.totalGrossRevenue,
+      totalRealCashIn: metrics.totalRealCashIn,
+      totalPeriodExpenses: metrics.totalPeriodExpenses,
+      netProfit: metrics.netProfit,
+      netCashIn: metrics.netCashIn,
+      totalUnpaidReceivables: metrics.totalUnpaidReceivables,
+      cashAmount: metrics.cashAmount,
+      qrisAmount: metrics.qrisAmount,
+      transferAmount: metrics.transferAmount,
+      cashBalanceInDrawer,
+    };
+  }, [periodLabel, metrics]);
+
+  const activeClosingData = closingScope === 'today' ? todayShiftData : periodClosingData;
 
   // Excel (.xlsx) Multi-Sheet Export State & Handler
   const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
@@ -444,9 +546,61 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  // Trigger standard window print
+  // Trigger standard window print for A4 report (suppresses thermal closing slip)
   const handlePrintReport = () => {
+    document.body.classList.add('print-a4-report');
+    const cleanup = () => {
+      document.body.classList.remove('print-a4-report');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
     window.print();
+    setTimeout(cleanup, 2000);
+  };
+
+  // Trigger browser print for thermal closing slip (suppresses printable-report from overlapping)
+  const handleSystemPrintClosingSlip = () => {
+    document.body.classList.add('print-thermal-closing');
+    const cleanup = () => {
+      document.body.classList.remove('print-thermal-closing');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    window.print();
+    setTimeout(cleanup, 2000);
+  };
+
+  // Trigger Bluetooth Eppos direct print for closing shift receipt
+  const handleBluetoothPrintClosingSlip = async () => {
+    setIsBluetoothPrinting(true);
+    try {
+      if (!printerService.isConnected()) {
+        await printerService.connect();
+      }
+      await printerService.printClosingSlipReceipt({
+        storeProfile,
+        periodLabel: activeClosingData.periodLabel,
+        printTime: formatDateTime(new Date()),
+        totalOrdersCount: activeClosingData.totalOrdersCount,
+        totalLaundryKg: activeClosingData.totalLaundryKg,
+        totalGrossRevenue: activeClosingData.totalGrossRevenue,
+        totalRealCashIn: activeClosingData.totalRealCashIn,
+        totalPeriodExpenses: activeClosingData.totalPeriodExpenses,
+        netCashIn: activeClosingData.netCashIn,
+        netProfit: activeClosingData.netProfit,
+        totalUnpaidReceivables: activeClosingData.totalUnpaidReceivables,
+        cashAmount: activeClosingData.cashAmount,
+        qrisAmount: activeClosingData.qrisAmount,
+        transferAmount: activeClosingData.transferAmount,
+        cashBalanceInDrawer: activeClosingData.cashBalanceInDrawer,
+      });
+      notify('success', 'Struk Dicetak', 'Struk tutup kasir berhasil dikirim ke printer thermal Eppos.');
+    } catch (err: any) {
+      console.error('[Bluetooth Closing Slip Error]:', err);
+      notify('error', 'Gagal Mencetak', err?.message || 'Pastikan printer Bluetooth Eppos aktif dan terhubung.');
+    } finally {
+      setIsBluetoothPrinting(false);
+    }
   };
 
   const getStatusBadge = (status: OrderStatus) => {
@@ -1083,15 +1237,15 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
                       <p className="text-[11px] text-slate-400 mt-1">{formatDateTime(order.createdAt)}</p>
                     </td>
 
-                    <td className="py-3 px-4">
-                      <p className="font-semibold text-slate-800">{order.customerName}</p>
-                      <p className="text-[11px] text-slate-400 font-mono">{order.customerPhone}</p>
+                    <td className="py-3 px-4 max-w-[190px] break-words">
+                      <p className="font-semibold text-slate-800 break-words whitespace-normal">{order.customerName}</p>
+                      <p className="text-[11px] text-slate-400 font-mono break-all">{order.customerPhone}</p>
                     </td>
 
-                    <td className="py-3 px-4">
-                      <p className="font-medium text-slate-800">{order.serviceName}</p>
+                    <td className="py-3 px-4 max-w-[260px] break-words">
+                      <p className="font-medium text-slate-800 break-words whitespace-normal">{order.serviceName}</p>
                       {order.retailItems && order.retailItems.length > 0 && (
-                        <p className="text-[10px] text-teal-700 mt-0.5">
+                        <p className="text-[10px] text-teal-700 mt-0.5 break-words whitespace-normal">
                           +{order.retailItems.length} item retail ({formatRupiah(order.retailTotal)})
                         </p>
                       )}
@@ -1160,16 +1314,16 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
               <tfoot>
                 <tr className="bg-slate-100/80 font-bold border-t-2 border-slate-200 text-slate-800 text-xs">
                   <td colSpan={3} className="py-3 px-4">
-                    TOTAL KESELURUHAN ({filteredOrders.length} Transaksi)
+                    TOTAL RINGKASAN TABEL ({filteredOrders.length} Pesanan)
                   </td>
                   <td className="py-3 px-4 text-center text-teal-800 font-bold">
-                    {metrics.totalLaundryKg.toFixed(1)} kg
+                    {filteredOrders.reduce((sum, o) => sum + (o.weightKg || 0), 0).toFixed(1)} kg
                   </td>
                   <td className="py-3 px-4 text-right text-emerald-700 text-sm font-black">
-                    {formatRupiah(metrics.totalGrossRevenue)}
+                    {formatRupiah(filteredOrders.reduce((sum, o) => sum + o.totalAmount, 0))}
                   </td>
                   <td colSpan={4} className="py-3 px-4 text-slate-600 text-right">
-                    Uang Masuk: <strong className="text-emerald-700">{formatRupiah(metrics.totalRealCashIn)}</strong> • Piutang: <strong className="text-amber-700">{formatRupiah(metrics.totalUnpaidReceivables)}</strong>
+                    Uang Masuk: <strong className="text-emerald-700">{formatRupiah(filteredOrders.reduce((sum, o) => sum + (o.paymentStatus === 'paid' ? o.totalAmount : (o.amountPaid || 0)), 0))}</strong> • Piutang: <strong className="text-amber-700">{formatRupiah(filteredOrders.reduce((sum, o) => sum + (o.paymentStatus === 'paid' ? 0 : Math.max(0, o.totalAmount - (o.amountPaid || 0))), 0))}</strong>
                   </td>
                 </tr>
               </tfoot>
@@ -1196,18 +1350,44 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
               </button>
             </div>
 
+            {/* Scope Switcher Tabs */}
+            <div className="px-4 py-2 bg-slate-900 border-t border-slate-800 flex gap-1.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setClosingScope('today')}
+                className={`flex-1 py-1.5 px-2 rounded-lg font-bold text-center transition-all cursor-pointer ${
+                  closingScope === 'today'
+                    ? 'bg-teal-500 text-slate-950 shadow-xs'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                }`}
+              >
+                Shift Hari Ini
+              </button>
+              <button
+                type="button"
+                onClick={() => setClosingScope('period')}
+                className={`flex-1 py-1.5 px-2 rounded-lg font-bold text-center transition-all cursor-pointer ${
+                  closingScope === 'period'
+                    ? 'bg-teal-500 text-slate-950 shadow-xs'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                }`}
+              >
+                Periode Laporan
+              </button>
+            </div>
+
             {/* Printable Thermal Shift Slip */}
-            <div id="thermal-closing-slip" className="p-6 font-mono text-xs text-slate-800 space-y-3 bg-white">
+            <div id="thermal-closing-slip" className="p-5 font-mono text-xs text-slate-800 space-y-3 bg-white">
               <div className="text-center space-y-0.5 border-b border-dashed border-slate-300 pb-2">
-                <h3 className="font-bold text-sm tracking-tight">{storeProfile.storeName}</h3>
-                <p className="text-[11px] text-slate-500">LAPORAN TUTUP KASIR / SHIFT</p>
-                <p className="text-[10px] text-slate-400">{storeProfile.address}</p>
+                <h3 className="font-bold text-sm tracking-tight text-slate-900">{storeProfile.storeName || 'WASHLY LAUNDRY'}</h3>
+                <p className="text-[11px] font-bold text-slate-700">LAPORAN TUTUP KASIR / SHIFT</p>
+                {storeProfile.address && <p className="text-[10px] text-slate-500">{storeProfile.address}</p>}
               </div>
 
               <div className="space-y-1 text-[11px]">
                 <div className="flex justify-between">
                   <span className="text-slate-500">Periode:</span>
-                  <span className="font-bold">{periodLabel}</span>
+                  <span className="font-bold text-slate-900">{activeClosingData.periodLabel}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Waktu Cetak:</span>
@@ -1215,11 +1395,11 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Total Transaksi:</span>
-                  <span className="font-bold">{metrics.totalOrdersCount} Nota</span>
+                  <span className="font-bold text-slate-900">{activeClosingData.totalOrdersCount} Nota</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Total Berat:</span>
-                  <span className="font-bold">{metrics.totalLaundryKg.toFixed(1)} Kg</span>
+                  <span className="font-bold text-slate-900">{activeClosingData.totalLaundryKg.toFixed(1)} Kg</span>
                 </div>
               </div>
 
@@ -1227,55 +1407,65 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
               <div className="border-t border-b border-dashed border-slate-300 py-2 space-y-1 text-[11px]">
                 <div className="flex justify-between font-bold text-xs">
                   <span>TOTAL OMZET:</span>
-                  <span>{formatRupiah(metrics.totalGrossRevenue)}</span>
+                  <span>{formatRupiah(activeClosingData.totalGrossRevenue)}</span>
                 </div>
                 <div className="flex justify-between text-emerald-700 font-bold">
                   <span>UANG DITERIMA:</span>
-                  <span>{formatRupiah(metrics.totalRealCashIn)}</span>
+                  <span>{formatRupiah(activeClosingData.totalRealCashIn)}</span>
                 </div>
-                <div className="flex justify-between text-amber-700">
+                <div className="flex justify-between text-rose-700">
                   <span>PENGELUARAN KAS:</span>
-                  <span>-{formatRupiah(metrics.totalPeriodExpenses)}</span>
+                  <span>-{formatRupiah(activeClosingData.totalPeriodExpenses)}</span>
                 </div>
-                <div className="flex justify-between font-bold text-slate-900 border-t border-dashed border-slate-200 pt-0.5">
-                  <span>PENDAPATAN BERSIH:</span>
-                  <span>{formatRupiah(metrics.netProfit)}</span>
+                <div className="flex justify-between font-bold text-slate-900 border-t border-dashed border-slate-200 pt-1">
+                  <span>ARUS KAS BERSIH:</span>
+                  <span>{formatRupiah(activeClosingData.netCashIn)}</span>
                 </div>
                 <div className="flex justify-between text-amber-700">
                   <span>PIUTANG TERTUNDA:</span>
-                  <span>{formatRupiah(metrics.totalUnpaidReceivables)}</span>
+                  <span>{formatRupiah(activeClosingData.totalUnpaidReceivables)}</span>
                 </div>
               </div>
 
               {/* Physical Cash Drawer Match */}
-              <div className="space-y-1 text-[11px] bg-slate-50 p-2 rounded">
-                <p className="font-bold text-[10px] text-slate-500 uppercase tracking-wider">RINCIAN KAS MASUK:</p>
-                <div className="flex justify-between font-bold">
-                  <span>1. Tunai di Laci Kas:</span>
-                  <span className="text-emerald-700">{formatRupiah(metrics.cashAmount)}</span>
+              <div className="space-y-1.5 text-[11px] bg-slate-50 p-2.5 rounded-xl border border-slate-200/60">
+                <p className="font-bold text-[10px] text-slate-500 uppercase tracking-wider">REKONSILIASI KAS LACI:</p>
+                <div className="flex justify-between">
+                  <span>1. Kas Tunai Masuk:</span>
+                  <span className="font-bold text-emerald-700">{formatRupiah(activeClosingData.cashAmount)}</span>
                 </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>2. QRIS (Digital):</span>
-                  <span>{formatRupiah(metrics.qrisAmount)}</span>
+                <div className="flex justify-between text-rose-600">
+                  <span>2. Pengeluaran Tunai:</span>
+                  <span>-{formatRupiah(activeClosingData.totalPeriodExpenses)}</span>
                 </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>3. Transfer Bank:</span>
-                  <span>{formatRupiah(metrics.transferAmount)}</span>
+                <div className="flex justify-between font-bold border-t border-slate-200 pt-1">
+                  <span>Sisa Kas Fisik di Laci:</span>
+                  <span className={activeClosingData.cashBalanceInDrawer < 0 ? 'text-rose-600 font-black' : 'text-emerald-800'}>
+                    {formatRupiah(activeClosingData.cashBalanceInDrawer)}
+                  </span>
                 </div>
-                <div className="flex justify-between text-rose-600 font-semibold border-t border-slate-200 pt-1">
-                  <span>4. Pengeluaran Kas Tunai:</span>
-                  <span>-{formatRupiah(metrics.totalPeriodExpenses)}</span>
-                </div>
-                <div className="flex justify-between font-bold text-emerald-800">
-                  <span>Sisa Kas Fisik Laci:</span>
-                  <span>{formatRupiah(Math.max(0, metrics.cashAmount - metrics.totalPeriodExpenses))}</span>
+              </div>
 
+              {/* Digital & Non-Cash Channels */}
+              <div className="space-y-1 text-[11px] bg-slate-50/70 p-2 rounded-lg border border-slate-200/50">
+                <p className="font-bold text-[10px] text-slate-500 uppercase tracking-wider">NON-TUNAI (DIGITAL):</p>
+                <div className="flex justify-between text-slate-600">
+                  <span>• QRIS (Digital):</span>
+                  <span>{formatRupiah(activeClosingData.qrisAmount)}</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>• Transfer Bank:</span>
+                  <span>{formatRupiah(activeClosingData.transferAmount)}</span>
+                </div>
+                <div className="flex justify-between font-bold text-slate-800 border-t border-slate-200/80 pt-0.5">
+                  <span>Total Non-Tunai:</span>
+                  <span>{formatRupiah(activeClosingData.qrisAmount + activeClosingData.transferAmount)}</span>
                 </div>
               </div>
 
               {/* Signatures for Shift Handover */}
               <div className="pt-3 border-t border-dashed border-slate-300 text-center text-[10px] text-slate-500 space-y-6">
-                <div className="flex justify-between">
+                <div className="flex justify-between px-2">
                   <div>
                     <p>Kasir Bertugas</p>
                     <div className="h-8"></div>
@@ -1292,17 +1482,39 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
             </div>
 
             {/* Modal Actions */}
-            <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2">
+            <div className="p-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2">
               <button
-                onClick={() => window.print()}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors shadow-xs cursor-pointer"
+                type="button"
+                onClick={handleBluetoothPrintClosingSlip}
+                disabled={isBluetoothPrinting}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-semibold bg-teal-600 text-white hover:bg-teal-700 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
+                title="Cetak langsung ke printer thermal Eppos via Bluetooth"
               >
-                <Printer className="w-4 h-4" />
-                Cetak ke Printer Thermal
+                {isBluetoothPrinting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Mencetak...</span>
+                  </>
+                ) : (
+                  <>
+                    <Bluetooth className="w-4 h-4" />
+                    <span>{printerState.connected ? 'Cetak Bluetooth' : 'Hubungkan & Cetak'}</span>
+                  </>
+                )}
               </button>
               <button
+                type="button"
+                onClick={handleSystemPrintClosingSlip}
+                className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors cursor-pointer shadow-2xs"
+                title="Cetak lewat dialog browser"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Sistem</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setShowClosingSlip(false)}
-                className="py-2.5 px-4 rounded-xl text-xs font-semibold bg-slate-200 text-slate-700 hover:bg-slate-300 transition-colors cursor-pointer"
+                className="py-2.5 px-3.5 rounded-xl text-xs font-semibold bg-slate-200 text-slate-700 hover:bg-slate-300 transition-colors cursor-pointer"
               >
                 Tutup
               </button>

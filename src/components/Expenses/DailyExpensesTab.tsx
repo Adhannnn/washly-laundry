@@ -418,14 +418,14 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
                       </div>
                     </td>
 
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-slate-900 text-xs sm:text-sm">
+                    <td className="py-3.5 px-4 max-w-[220px] break-words">
+                      <div className="font-bold text-slate-900 text-xs sm:text-sm break-words whitespace-normal">
                         {getExpenseLabel(expense)}
                       </div>
                     </td>
 
-                    <td className="py-3.5 px-4">
-                      <div className="font-normal text-slate-600 max-w-md text-xs">
+                    <td className="py-3.5 px-4 max-w-md break-words">
+                      <div className="font-normal text-slate-600 text-xs break-words whitespace-normal">
                         {expense.notes || <span className="text-slate-300 italic">-</span>}
                       </div>
                     </td>

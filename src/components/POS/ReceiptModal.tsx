@@ -90,7 +90,14 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   const waUrl = generateWhatsAppReceiptUrl(order, storeProfile);
 
   const handleSystemPrint = () => {
+    document.body.classList.add('print-thermal-receipt');
+    const cleanup = () => {
+      document.body.classList.remove('print-thermal-receipt');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
     window.print();
+    setTimeout(cleanup, 2000);
   };
 
   return (

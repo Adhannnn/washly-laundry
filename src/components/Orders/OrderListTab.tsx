@@ -473,21 +473,21 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                     </td>
 
                     {/* Customer */}
-                    <td className="py-3 px-3.5">
-                      <div className="font-semibold text-slate-900">{order.customerName}</div>
+                    <td className="py-3 px-3.5 max-w-[200px] break-words">
+                      <div className="font-semibold text-slate-900 break-words whitespace-normal">{order.customerName}</div>
                       <div className="text-[10px] text-slate-400 font-mono">
                         {order.customerPhone}
                       </div>
                       {order.customerAddress && (
-                        <div className="text-[10px] text-slate-500 truncate max-w-xs mt-0.5">
+                        <div className="text-[10px] text-slate-500 break-words whitespace-normal mt-0.5">
                           {order.customerAddress}
                         </div>
                       )}
                     </td>
 
                     {/* Service Details */}
-                    <td className="py-3 px-3.5">
-                      <div className="font-medium text-slate-800">{order.serviceName}</div>
+                    <td className="py-3 px-3.5 max-w-[240px] break-words">
+                      <div className="font-medium text-slate-800 break-words whitespace-normal">{order.serviceName}</div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
                         <strong className="text-slate-700">{order.weightKg} kg</strong> &bull;{' '}
                         {needsIroning(order) ? 'Setrika' : 'Lipat'} &bull;{' '}

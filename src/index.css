@@ -21,11 +21,58 @@
   body * {
     visibility: hidden;
   }
-  #thermal-receipt, #thermal-receipt *,
-  #thermal-closing-slip, #thermal-closing-slip *,
-  #printable-report, #printable-report * {
-    visibility: visible;
+
+  /* Specific targeting: ensures thermal slips, receipts, and A4 reports NEVER overlap */
+  body.print-thermal-closing #thermal-closing-slip,
+  body.print-thermal-closing #thermal-closing-slip * {
+    visibility: visible !important;
   }
+  body.print-thermal-closing #printable-report,
+  body.print-thermal-closing #thermal-receipt {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  body.print-thermal-receipt #thermal-receipt,
+  body.print-thermal-receipt #thermal-receipt * {
+    visibility: visible !important;
+  }
+  body.print-thermal-receipt #printable-report,
+  body.print-thermal-receipt #thermal-closing-slip {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  body.print-a4-report #printable-report,
+  body.print-a4-report #printable-report * {
+    visibility: visible !important;
+  }
+  body.print-a4-report #thermal-closing-slip,
+  body.print-a4-report #thermal-receipt {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  /* Fallback if no specific class is set on body */
+  body:not(.print-thermal-closing):not(.print-thermal-receipt):not(.print-a4-report):has(#thermal-closing-slip) #thermal-closing-slip,
+  body:not(.print-thermal-closing):not(.print-thermal-receipt):not(.print-a4-report):has(#thermal-closing-slip) #thermal-closing-slip * {
+    visibility: visible !important;
+  }
+  body:not(.print-thermal-closing):not(.print-thermal-receipt):not(.print-a4-report):has(#thermal-closing-slip) #printable-report {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  body:not(.print-thermal-closing):not(.print-thermal-receipt):not(.print-a4-report):not(:has(#thermal-closing-slip)):has(#thermal-receipt) #thermal-receipt,
+  body:not(.print-thermal-closing):not(.print-thermal-receipt):not(.print-a4-report):not(:has(#thermal-closing-slip)):has(#thermal-receipt) #thermal-receipt * {
+    visibility: visible !important;
+  }
+
+  body:not(.print-thermal-closing):not(.print-thermal-receipt):not(.print-a4-report):not(:has(#thermal-closing-slip)):not(:has(#thermal-receipt)) #printable-report,
+  body:not(.print-thermal-closing):not(.print-thermal-receipt):not(.print-a4-report):not(:has(#thermal-closing-slip)):not(:has(#thermal-receipt)) #printable-report * {
+    visibility: visible !important;
+  }
+
   #thermal-receipt, #thermal-closing-slip {
     position: absolute;
     left: 0;
@@ -41,6 +88,7 @@
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     word-break: break-word;
   }
+
   #printable-report {
     display: block !important;
     position: absolute;
@@ -51,10 +99,6 @@
     padding: 15px;
     background: #ffffff;
     color: #000000;
-  }
-  @page {
-    size: 58mm auto;
-    margin: 0;
   }
 }
 
