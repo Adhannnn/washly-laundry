@@ -346,13 +346,12 @@ class PrinterService {
 
     b.divider();
 
-    // 7. QR Code Cek Resi / Tracking URL
+    // 7. QR Code Cek Resi / Tracking
     const trackingUrl = getOrderTrackingUrl(order.invoiceNo);
     b.alignCenter();
     b.bold(true).text('SCAN UNTUK CEK STATUS:').feed().bold(false);
     b.qrCode(trackingUrl);
     b.feed();
-    b.text(trackingUrl).feed();
 
     b.divider();
 

@@ -336,9 +336,6 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 Membuat QR...
               </div>
             )}
-            <p className="text-[9px] font-mono text-slate-500 mt-1 break-all select-all">
-              {trackingUrl}
-            </p>
           </div>
 
           <div className="border-t border-dashed border-slate-300 pt-2 text-center text-[11px] text-slate-500 leading-relaxed">
