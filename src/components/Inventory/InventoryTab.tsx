@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Boxes,
   Plus,
@@ -22,6 +22,7 @@ import {
 } from '../../types';
 import { formatRupiah, formatDateTime } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
+import { PaginationBar } from '../common/PaginationBar';
 
 interface InventoryTabProps {
   inventory: InventoryItem[];
@@ -52,6 +53,14 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeSubTab, setActiveSubTab] = useState<'items' | 'movements'>('items');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const itemsPerPage = 15;
+  const [movementsPage, setMovementsPage] = useState<number>(1);
+  const movementsPerPage = 15;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedCategory, searchQuery]);
 
   // Dynamic Product Categories list (no hardcoded fallbacks)
   const categoriesList = useMemo(() => {
@@ -136,6 +145,18 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
       item.sku.toLowerCase().includes(searchQuery.toLowerCase());
     return matchCategory && matchSearch;
   });
+
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / itemsPerPage));
+  const paginatedItems = useMemo(() => {
+    const start = (currentPage - 1) * itemsPerPage;
+    return filteredItems.slice(start, start + itemsPerPage);
+  }, [filteredItems, currentPage, itemsPerPage]);
+
+  const movementsTotalPages = Math.max(1, Math.ceil(movements.length / movementsPerPage));
+  const paginatedMovements = useMemo(() => {
+    const start = (movementsPage - 1) * movementsPerPage;
+    return movements.slice(start, start + movementsPerPage);
+  }, [movements, movementsPage, movementsPerPage]);
 
   const lowStockItems = inventory.filter(i => i.stockQuantity <= i.minStockAlert);
   const totalStockValuation = inventory.reduce(
@@ -405,7 +426,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredItems.map((item) => {
+                  {paginatedItems.map((item) => {
                     const isLow = item.stockQuantity <= item.minStockAlert;
                     const catObj = categoriesList.find((c) => c.id.toLowerCase() === item.category.toLowerCase());
                     return (
@@ -511,6 +532,16 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
               </table>
             </div>
 
+            <PaginationBar
+              currentPage={currentPage}
+              totalPages={totalPages}
+              totalItems={filteredItems.length}
+              itemsPerPage={itemsPerPage}
+              itemCountOnPage={paginatedItems.length}
+              onPageChange={setCurrentPage}
+              entityName="produk"
+            />
+
             {filteredItems.length === 0 && (
               <div className="text-center py-10 text-slate-400 text-sm">
                 Belum ada produk dalam kategori ini.
@@ -545,7 +576,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {movements.map((mov) => {
+                {paginatedMovements.map((mov) => {
                   const isPositive = mov.type === 'in';
                   return (
                     <tr key={mov.id} className="hover:bg-slate-50/70 transition-colors text-xs">
@@ -594,6 +625,16 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
               </tbody>
             </table>
           </div>
+
+          <PaginationBar
+            currentPage={movementsPage}
+            totalPages={movementsTotalPages}
+            totalItems={movements.length}
+            itemsPerPage={movementsPerPage}
+            itemCountOnPage={paginatedMovements.length}
+            onPageChange={setMovementsPage}
+            entityName="riwayat mutasi"
+          />
         </div>
       )}
 

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   TrendingUp,
   DollarSign,
@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { exportFinancialReportToExcel } from '../../services/excelExportService';
 import { notify } from '../../services/notification';
+import { PaginationBar } from '../common/PaginationBar';
 import {
   LaundryOrder,
   InventoryItem,
@@ -78,6 +79,20 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
   const [filterPaymentMethod, setFilterPaymentMethod] = useState<'all' | PaymentMethod>('all');
   const [filterServiceType, setFilterServiceType] = useState<'all' | 'laundry' | 'retail'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const itemsPerPage = 15;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    periodPreset,
+    customStartDate,
+    customEndDate,
+    filterPaymentStatus,
+    filterPaymentMethod,
+    filterServiceType,
+    searchQuery,
+  ]);
 
   // Shift Closing Slip Modal state
   const [showClosingSlip, setShowClosingSlip] = useState<boolean>(false);
@@ -183,6 +198,12 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
     filterServiceType,
     searchQuery,
   ]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / itemsPerPage));
+  const paginatedOrders = useMemo(() => {
+    const start = (currentPage - 1) * itemsPerPage;
+    return filteredOrders.slice(start, start + itemsPerPage);
+  }, [filteredOrders, currentPage, itemsPerPage]);
 
   // Filter Expenses in Period
   const filteredExpenses = useMemo(() => {
@@ -1074,7 +1095,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredOrders.map((order) => (
+                paginatedOrders.map((order) => (
                   <tr key={order.id} className="hover:bg-slate-50/60 transition-colors">
                     <td className="py-3 px-4">
                       <span className="font-mono font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
@@ -1176,6 +1197,16 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
             )}
           </table>
         </div>
+
+        <PaginationBar
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={filteredOrders.length}
+          itemsPerPage={itemsPerPage}
+          itemCountOnPage={paginatedOrders.length}
+          onPageChange={setCurrentPage}
+          entityName="transaksi"
+        />
       </div>
 
       {/* Modal: Struk Tutup Kasir / Closing Shift Slip (Thermal Preview) */}

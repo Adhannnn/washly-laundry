@@ -329,9 +329,10 @@ class ApiService {
   async getCustomers(query?: string): Promise<{ id: string; name: string; phone: string; address?: string }[]> {
     try {
       const q = query ? `?q=${encodeURIComponent(query)}` : '';
-      const data = await this.request<any[]>(`/api/customers${q}`);
-      if (Array.isArray(data)) {
-        return data.map((c) => ({
+      const data = await this.request<any>(`/api/customers${q}`);
+      const rawList = Array.isArray(data) ? data : data?.customers;
+      if (Array.isArray(rawList)) {
+        return rawList.map((c: any) => ({
           id: c.id,
           name: c.name,
           phone: c.phone,
@@ -404,16 +405,17 @@ class ApiService {
 
   // INVENTORY
   async getInventory(): Promise<InventoryItem[]> {
-    const data = await this.request<any[]>('/api/inventory');
-    if (Array.isArray(data)) {
-      const mapped = data.map((i) => ({
+    const data = await this.request<any>('/api/inventory');
+    const rawList = Array.isArray(data) ? data : (data?.items || data?.inventory);
+    if (Array.isArray(rawList)) {
+      const mapped = rawList.map((i: any) => ({
         id: i.id,
         name: i.name,
         category: i.category,
         sku: i.sku,
         costPrice: parseFloat(i.cost_price) || 0,
         sellingPrice: parseFloat(i.selling_price) || 0,
-        stockQuantity: parseFloat(i.stock_quantity) || 0,
+        stockQuantity: parseFloat(i.stock_quantity ?? i.current_stock) || 0,
         unit: i.unit,
         minStockAlert: parseFloat(i.min_stock_alert) || 0,
         autoDeductOnWashKg: parseFloat(i.auto_deduct_on_wash_kg) || 0,
@@ -854,9 +856,10 @@ class ApiService {
 
   // EXPENSES (Catat Pengeluaran Harian)
   async getExpenses(): Promise<DailyExpense[]> {
-    const data = await this.request<any[]>('/api/expenses');
-    if (Array.isArray(data)) {
-      const mapped = data.map((e) => ({
+    const data = await this.request<any>('/api/expenses');
+    const rawList = Array.isArray(data) ? data : data?.expenses;
+    if (Array.isArray(rawList)) {
+      const mapped = rawList.map((e: any) => ({
         id: e.id,
         date: e.date || toLocalDateString(e.created_at),
         category: e.category,

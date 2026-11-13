@@ -30,6 +30,7 @@ import {
   generateReadyWhatsAppUrl,
 } from '../../utils/formatters';
 import { getNextOrderStatus, needsIroning } from '../../utils/orderWorkflow';
+import { PaginationBar } from '../common/PaginationBar';
 
 interface OrderListTabProps {
   orders: LaundryOrder[];
@@ -647,40 +648,16 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
         </div>
 
         {/* Pagination Bar */}
-        {totalItems > 0 && (
-          <div className="px-4 py-3 bg-slate-50/80 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
-            <div className="flex items-center gap-2">
-              {isLoadingOrders && <Loader2 size={13} className="animate-spin text-teal-700" />}
-              <span>
-                Menampilkan <span className="font-bold text-slate-900">{(currentPage - 1) * itemsPerPage + 1}</span>–<span className="font-bold text-slate-900">{Math.min((currentPage - 1) * itemsPerPage + serverOrders.length, totalItems)}</span> dari <span className="font-bold text-slate-900">{totalItems}</span> pesanan
-              </span>
-            </div>
-
-            {totalPages > 1 && (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={currentPage <= 1 || isLoadingOrders}
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors cursor-pointer min-h-[36px] flex items-center gap-1"
-                >
-                  &larr; Sebelumnya
-                </button>
-                <div className="px-2 font-semibold text-slate-700">
-                  Hal. {currentPage} / {totalPages}
-                </div>
-                <button
-                  type="button"
-                  disabled={currentPage >= totalPages || isLoadingOrders}
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors cursor-pointer min-h-[36px] flex items-center gap-1"
-                >
-                  Berikutnya &rarr;
-                </button>
-              </div>
-            )}
-          </div>
-        )}
+        <PaginationBar
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          itemsPerPage={itemsPerPage}
+          itemCountOnPage={serverOrders.length}
+          onPageChange={setCurrentPage}
+          entityName="pesanan"
+          isLoading={isLoadingOrders}
+        />
 
         {!isLoadingOrders && serverOrders.length === 0 && (
           <div className="text-center py-10 text-slate-400 text-xs">

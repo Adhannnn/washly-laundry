@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Wallet,
   Plus,
@@ -20,6 +20,7 @@ import {
 import { DailyExpense, ExpenseCategory, StoreProfile, UserSession } from '../../types';
 import { formatRupiah, formatDate, formatDateTime, toLocalDateString, toLocalMonthString } from '../../utils/formatters';
 import { EXPENSE_CATEGORIES } from './ExpenseModal';
+import { PaginationBar } from '../common/PaginationBar';
 
 interface DailyExpensesTabProps {
   expenses: DailyExpense[];
@@ -46,6 +47,12 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
 
   // Search filter
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const itemsPerPage = 15;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [periodFilter, customDate, searchQuery]);
 
   // Delete confirmation modal state
   const [expenseToDelete, setExpenseToDelete] = useState<DailyExpense | null>(null);
@@ -97,6 +104,12 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
       return true;
     });
   }, [expenses, periodFilter, customDate, todayStr, yesterdayStr, monthStr, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredExpenses.length / itemsPerPage));
+  const paginatedExpenses = useMemo(() => {
+    const start = (currentPage - 1) * itemsPerPage;
+    return filteredExpenses.slice(start, start + itemsPerPage);
+  }, [filteredExpenses, currentPage, itemsPerPage]);
 
   // Overall KPI Metrics for Expenses
   const metrics = useMemo(() => {
@@ -407,7 +420,7 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredExpenses.map((expense) => (
+                paginatedExpenses.map((expense) => (
                   <tr key={expense.id} className="hover:bg-slate-50/70 transition-colors">
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <div className="font-semibold text-slate-900">
@@ -486,6 +499,16 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
             )}
           </table>
         </div>
+
+        <PaginationBar
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={filteredExpenses.length}
+          itemsPerPage={itemsPerPage}
+          itemCountOnPage={paginatedExpenses.length}
+          onPageChange={setCurrentPage}
+          entityName="pengeluaran"
+        />
       </div>
 
       {/* Delete Confirmation Modal */}

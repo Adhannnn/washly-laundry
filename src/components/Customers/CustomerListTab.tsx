@@ -17,6 +17,7 @@ import {
 import { LaundryOrder, CustomerSummary, StoreProfile } from '../../types';
 import { normalizeWhatsApp } from '../../utils/formatters';
 import { api } from '../../services/api';
+import { PaginationBar } from '../common/PaginationBar';
 
 interface CustomerListTabProps {
   orders: LaundryOrder[];
@@ -36,6 +37,12 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
   const [sortBy, setSortBy] = useState<'orders' | 'spent' | 'recent' | 'name'>('orders');
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerSummary | null>(null);
   const [dbCustomers, setDbCustomers] = useState<{ id: string; name: string; phone: string; address?: string }[]>([]);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const itemsPerPage = 12;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, filterType, sortBy]);
 
   useEffect(() => {
     let isMounted = true;
@@ -145,6 +152,12 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
         return 0;
       });
   }, [customerList, searchQuery, filterType, sortBy]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredCustomers.length / itemsPerPage));
+  const paginatedCustomers = useMemo(() => {
+    const start = (currentPage - 1) * itemsPerPage;
+    return filteredCustomers.slice(start, start + itemsPerPage);
+  }, [filteredCustomers, currentPage, itemsPerPage]);
 
   // Overall statistics
   const stats = useMemo(() => {
@@ -340,118 +353,132 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredCustomers.map((cust) => {
-            const initials = getCustomerInitials(cust.name);
-            const stableKey = cust.phone && cust.phone !== '-' ? cust.phone : cust.name;
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {paginatedCustomers.map((cust) => {
+              const initials = getCustomerInitials(cust.name);
+              const stableKey = cust.phone && cust.phone !== '-' ? cust.phone : cust.name;
 
-            return (
-              <div
-                key={stableKey}
-                className="bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md hover:border-cyan-300 transition-all p-5 flex flex-col justify-between"
-              >
-                <div>
-                  {/* Top: Avatar, Name & Loyalty Badge */}
-                  <div className="flex items-start justify-between gap-3 mb-3">
-                    <div className="flex items-center gap-3">
-                      <div className="w-11 h-11 rounded-full bg-gradient-to-tr from-cyan-600 to-blue-500 text-white font-bold flex items-center justify-center text-sm shadow-sm shrink-0">
-                        {initials || 'PL'}
+              return (
+                <div
+                  key={stableKey}
+                  className="bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md hover:border-cyan-300 transition-all p-5 flex flex-col justify-between"
+                >
+                  <div>
+                    {/* Top: Avatar, Name & Loyalty Badge */}
+                    <div className="flex items-start justify-between gap-3 mb-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-11 h-11 rounded-full bg-gradient-to-tr from-cyan-600 to-blue-500 text-white font-bold flex items-center justify-center text-sm shadow-sm shrink-0">
+                          {initials || 'PL'}
+                        </div>
+                        <div>
+                          <h3 className="font-semibold text-slate-800 text-base leading-snug">
+                            {cust.name}
+                          </h3>
+                          <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
+                            <Phone className="w-3 h-3 text-slate-400" />
+                            {cust.phone}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Active Status Badge if currently washing */}
+                    {cust.hasActiveOrder && (
+                      <div className="mb-3">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <Sparkles className="w-3 h-3" />
+                          Sedang Ada Cucian
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Stats Grid */}
+                    <div className="bg-slate-50 rounded-lg p-3 grid grid-cols-3 gap-2 text-center mb-4 border border-slate-100">
+                      <div>
+                        <p className="text-[10px] text-slate-400 font-medium">FREKUENSI</p>
+                        <p className="text-sm font-bold text-slate-800 mt-0.5">
+                          {cust.orderCount}x
+                        </p>
+                        <p className="text-[10px] text-slate-500">cuci</p>
                       </div>
                       <div>
-                        <h3 className="font-semibold text-slate-800 text-base leading-snug">
-                          {cust.name}
-                        </h3>
-                        <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
-                          <Phone className="w-3 h-3 text-slate-400" />
-                          {cust.phone}
+                        <p className="text-[10px] text-slate-400 font-medium">TOTAL BERAT</p>
+                        <p className="text-sm font-bold text-slate-800 mt-0.5">
+                          {cust.totalKg.toFixed(1)}
+                        </p>
+                        <p className="text-[10px] text-slate-500">kg</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-slate-400 font-medium">TOTAL BELANJA</p>
+                        <p className="text-xs font-bold text-emerald-600 mt-1 truncate">
+                          {formatRupiah(cust.totalSpent)}
                         </p>
                       </div>
                     </div>
-                  </div>
 
-                  {/* Active Status Badge if currently washing */}
-                  {cust.hasActiveOrder && (
-                    <div className="mb-3">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        <Sparkles className="w-3 h-3" />
-                        Sedang Ada Cucian
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Stats Grid */}
-                  <div className="bg-slate-50 rounded-lg p-3 grid grid-cols-3 gap-2 text-center mb-4 border border-slate-100">
-                    <div>
-                      <p className="text-[10px] text-slate-400 font-medium">FREKUENSI</p>
-                      <p className="text-sm font-bold text-slate-800 mt-0.5">
-                        {cust.orderCount}x
-                      </p>
-                      <p className="text-[10px] text-slate-500">cuci</p>
-                    </div>
-                    <div>
-                      <p className="text-[10px] text-slate-400 font-medium">TOTAL BERAT</p>
-                      <p className="text-sm font-bold text-slate-800 mt-0.5">
-                        {cust.totalKg.toFixed(1)}
-                      </p>
-                      <p className="text-[10px] text-slate-500">kg</p>
-                    </div>
-                    <div>
-                      <p className="text-[10px] text-slate-400 font-medium">TOTAL BELANJA</p>
-                      <p className="text-xs font-bold text-emerald-600 mt-1 truncate">
-                        {formatRupiah(cust.totalSpent)}
+                    {/* Address & Last Visit */}
+                    <div className="space-y-1 text-xs text-slate-500 mb-4">
+                      {cust.address && (
+                        <p className="flex items-start gap-1.5 truncate">
+                          <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                          <span className="truncate">{cust.address}</span>
+                        </p>
+                      )}
+                      <p className="flex items-center gap-1.5 text-slate-400 text-[11px]">
+                        <Calendar className="w-3.5 h-3.5 shrink-0" />
+                        {cust.lastOrderDate ? `Terakhir cuci: ${formatDate(cust.lastOrderDate)}` : 'Belum ada transaksi'}
                       </p>
                     </div>
                   </div>
 
-                  {/* Address & Last Visit */}
-                  <div className="space-y-1 text-xs text-slate-500 mb-4">
-                    {cust.address && (
-                      <p className="flex items-start gap-1.5 truncate">
-                        <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                        <span className="truncate">{cust.address}</span>
-                      </p>
+                  {/* Bottom Actions */}
+                  <div className="pt-3 border-t border-slate-100 flex items-center gap-2">
+                    <button
+                      onClick={() => handleOpenWhatsApp(cust)}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition-colors"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      Chat WhatsApp
+                    </button>
+
+                    {cust.orders.length > 0 && (
+                      <button
+                        onClick={() => setSelectedCustomer(cust)}
+                        className="inline-flex items-center justify-center gap-1 py-2 px-3 rounded-lg text-xs font-medium bg-cyan-50 text-cyan-700 hover:bg-cyan-100 border border-cyan-200 transition-colors"
+                      >
+                        <History className="w-3.5 h-3.5" />
+                        Riwayat ({cust.orders.length})
+                      </button>
                     )}
-                    <p className="flex items-center gap-1.5 text-slate-400 text-[11px]">
-                      <Calendar className="w-3.5 h-3.5 shrink-0" />
-                      {cust.lastOrderDate ? `Terakhir cuci: ${formatDate(cust.lastOrderDate)}` : 'Belum ada transaksi'}
-                    </p>
+
+                    {onNewOrderForCustomer && (
+                      <button
+                        onClick={() => onNewOrderForCustomer({ name: cust.name, phone: cust.phone, address: cust.address })}
+                        className="inline-flex items-center justify-center gap-1 py-2 px-2.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition-colors cursor-pointer"
+                        title="Buat Order Baru"
+                      >
+                        <Plus className="w-3.5 h-3.5 text-slate-600" />
+                        Order
+                      </button>
+                    )}
                   </div>
                 </div>
+              );
+            })}
+          </div>
 
-                {/* Bottom Actions */}
-                <div className="pt-3 border-t border-slate-100 flex items-center gap-2">
-                  <button
-                    onClick={() => handleOpenWhatsApp(cust)}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition-colors"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    Chat WhatsApp
-                  </button>
-
-                  {cust.orders.length > 0 && (
-                    <button
-                      onClick={() => setSelectedCustomer(cust)}
-                      className="inline-flex items-center justify-center gap-1 py-2 px-3 rounded-lg text-xs font-medium bg-cyan-50 text-cyan-700 hover:bg-cyan-100 border border-cyan-200 transition-colors"
-                    >
-                      <History className="w-3.5 h-3.5" />
-                      Riwayat ({cust.orders.length})
-                    </button>
-                  )}
-
-                  {onNewOrderForCustomer && (
-                    <button
-                      onClick={() => onNewOrderForCustomer({ name: cust.name, phone: cust.phone, address: cust.address })}
-                      className="inline-flex items-center justify-center gap-1 py-2 px-2.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition-colors cursor-pointer"
-                      title="Buat Order Baru"
-                    >
-                      <Plus className="w-3.5 h-3.5 text-slate-600" />
-                      Order
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+            <PaginationBar
+              currentPage={currentPage}
+              totalPages={totalPages}
+              totalItems={filteredCustomers.length}
+              itemsPerPage={itemsPerPage}
+              itemCountOnPage={paginatedCustomers.length}
+              onPageChange={setCurrentPage}
+              entityName="pelanggan"
+            />
+          </div>
         </div>
       )}
 

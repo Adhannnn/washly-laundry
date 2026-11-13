@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -48,8 +49,10 @@ func GetExpenseCategoryName(category string) string {
 	}
 }
 
-// GetExpenses returns list of daily operational expenses with optional filters
+// GetExpenses returns list of daily operational expenses with optional filters and pagination
 func (h *ExpenseHandler) GetExpenses(w http.ResponseWriter, r *http.Request) {
+	pageStr := r.URL.Query().Get("page")
+	limitStr := r.URL.Query().Get("limit")
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	category := strings.TrimSpace(r.URL.Query().Get("category"))
 	startDate := strings.TrimSpace(r.URL.Query().Get("start_date"))
@@ -61,39 +64,69 @@ func (h *ExpenseHandler) GetExpenses(w http.ResponseWriter, r *http.Request) {
 		endDate = strings.TrimSpace(r.URL.Query().Get("endDate"))
 	}
 
-	query := `
-		SELECT id, TO_CHAR(date, 'YYYY-MM-DD') AS date_str, category, amount, notes, recorded_by, created_at, updated_at
-		FROM expenses
-		WHERE 1=1
-	`
+	isPaginated := pageStr != "" || limitStr != ""
+	page := 1
+	limit := 500
+	if isPaginated {
+		limit = 25
+		if p, err := strconv.Atoi(pageStr); err == nil && p > 0 {
+			page = p
+		}
+		if l, err := strconv.Atoi(limitStr); err == nil && l > 0 {
+			if l > 100 {
+				limit = 100
+			} else {
+				limit = l
+			}
+		}
+	}
+	offset := (page - 1) * limit
+
+	whereSQL := ""
 	var args []interface{}
 	argIdx := 1
 
 	if category != "" && category != "all" {
-		query += fmt.Sprintf(" AND category = $%d", argIdx)
+		whereSQL += fmt.Sprintf(" AND category = $%d", argIdx)
 		args = append(args, category)
 		argIdx++
 	}
 
 	if startDate != "" {
-		query += fmt.Sprintf(" AND date >= $%d::date", argIdx)
+		whereSQL += fmt.Sprintf(" AND date >= $%d::date", argIdx)
 		args = append(args, startDate)
 		argIdx++
 	}
 
 	if endDate != "" {
-		query += fmt.Sprintf(" AND date <= $%d::date", argIdx)
+		whereSQL += fmt.Sprintf(" AND date <= $%d::date", argIdx)
 		args = append(args, endDate)
 		argIdx++
 	}
 
 	if q != "" {
-		query += fmt.Sprintf(" AND (notes ILIKE $%d OR recorded_by ILIKE $%d)", argIdx, argIdx)
+		whereSQL += fmt.Sprintf(" AND (notes ILIKE $%d OR recorded_by ILIKE $%d)", argIdx, argIdx)
 		args = append(args, "%"+q+"%")
 		argIdx++
 	}
 
-	query += " ORDER BY date DESC, created_at DESC LIMIT 500"
+	var totalItems int
+	if isPaginated {
+		countQuery := "SELECT COUNT(*) FROM expenses WHERE 1=1" + whereSQL
+		_ = h.DB.Pool.QueryRow(r.Context(), countQuery, args...).Scan(&totalItems)
+	}
+
+	query := `
+		SELECT id, TO_CHAR(date, 'YYYY-MM-DD') AS date_str, category, amount, notes, recorded_by, created_at, updated_at
+		FROM expenses
+		WHERE 1=1` + whereSQL + ` ORDER BY date DESC, created_at DESC`
+
+	if isPaginated {
+		query += fmt.Sprintf(" LIMIT $%d OFFSET $%d", argIdx, argIdx+1)
+		args = append(args, limit, offset)
+	} else {
+		query += " LIMIT 500"
+	}
 
 	rows, err := h.DB.Pool.Query(r.Context(), query, args...)
 	if err != nil {
@@ -127,7 +160,26 @@ func (h *ExpenseHandler) GetExpenses(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	utils.RespondJSON(w, http.StatusOK, expenses)
+	if isPaginated {
+		totalPages := 1
+		if limit > 0 {
+			totalPages = (totalItems + limit - 1) / limit
+			if totalPages < 1 {
+				totalPages = 1
+			}
+		}
+		utils.RespondJSON(w, http.StatusOK, map[string]interface{}{
+			"expenses": expenses,
+			"pagination": map[string]interface{}{
+				"page":        page,
+				"limit":       limit,
+				"total_items": totalItems,
+				"total_pages": totalPages,
+			},
+		})
+	} else {
+		utils.RespondJSON(w, http.StatusOK, expenses)
+	}
 }
 
 type ExpensePayload struct {
