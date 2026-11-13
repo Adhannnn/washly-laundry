@@ -91,8 +91,14 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
 
   const handleSystemPrint = () => {
     document.body.classList.add('print-thermal-receipt');
+    const styleEl = document.createElement('style');
+    styleEl.id = 'thermal-receipt-page-style';
+    styleEl.innerHTML = '@media print { @page { size: 58mm auto !important; margin: 0 !important; } }';
+    document.head.appendChild(styleEl);
+
     const cleanup = () => {
       document.body.classList.remove('print-thermal-receipt');
+      styleEl.remove();
       window.removeEventListener('afterprint', cleanup);
     };
     window.addEventListener('afterprint', cleanup);

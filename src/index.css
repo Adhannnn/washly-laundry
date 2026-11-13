@@ -16,89 +16,151 @@
   }
 }
 
-/* Print styles for thermal receipts, closing slips, and A4 reports */
+/* Print styles for A4 reports, thermal receipts, and closing slips */
 @media print {
-  body * {
-    visibility: hidden;
+  /* 1. Global Page Settings: Default to standard A4 */
+  @page {
+    size: A4 portrait;
+    margin: 10mm 10mm 12mm 10mm;
   }
 
-  /* Specific targeting: ensures thermal slips, receipts, and A4 reports NEVER overlap */
-  body.print-thermal-closing #thermal-closing-slip,
-  body.print-thermal-closing #thermal-closing-slip * {
-    visibility: visible !important;
+  /* 2. Global Print Canvas Reset */
+  html, body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    font-size: 10pt;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
-  body.print-thermal-closing #printable-report,
-  body.print-thermal-closing #thermal-receipt {
+
+  /* 3. Suppress all application screen UI completely using display: none !important
+        This removes navigation, sidebar, floating action bars, and screen tables
+        from the layout flow, preventing phantom heights and eliminating dozens of empty pages */
+  nav,
+  aside,
+  header,
+  footer,
+  button,
+  input,
+  select,
+  .no-print,
+  #screen-reports-view,
+  .fixed,
+  body:not(.print-thermal-closing):not(.print-thermal-receipt) #screen-reports-view,
+  body:not(.print-thermal-closing):not(.print-thermal-receipt) .fixed,
+  body:not(.print-thermal-closing):not(.print-thermal-receipt) #thermal-closing-slip,
+  body:not(.print-thermal-closing):not(.print-thermal-receipt) #thermal-receipt {
     display: none !important;
     visibility: hidden !important;
+    height: 0 !important;
+    max-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
   }
 
-  body.print-thermal-receipt #thermal-receipt,
-  body.print-thermal-receipt #thermal-receipt * {
-    visibility: visible !important;
-  }
-  body.print-thermal-receipt #printable-report,
-  body.print-thermal-receipt #thermal-closing-slip {
-    display: none !important;
-    visibility: hidden !important;
-  }
-
-  body.print-a4-report #printable-report,
-  body.print-a4-report #printable-report * {
-    visibility: visible !important;
-  }
-  body.print-a4-report #thermal-closing-slip,
-  body.print-a4-report #thermal-receipt {
-    display: none !important;
-    visibility: hidden !important;
+  /* Reset App wrapper layout in print mode */
+  #root,
+  #root > div,
+  main,
+  main > div {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-height: 0 !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
   }
 
-  /* Fallback if no specific class is set on body */
-  body:not(.print-thermal-closing):not(.print-thermal-receipt):not(.print-a4-report):has(#thermal-closing-slip) #thermal-closing-slip,
-  body:not(.print-thermal-closing):not(.print-thermal-receipt):not(.print-a4-report):has(#thermal-closing-slip) #thermal-closing-slip * {
-    visibility: visible !important;
-  }
-  body:not(.print-thermal-closing):not(.print-thermal-receipt):not(.print-a4-report):has(#thermal-closing-slip) #printable-report {
-    display: none !important;
-    visibility: hidden !important;
-  }
-
-  body:not(.print-thermal-closing):not(.print-thermal-receipt):not(.print-a4-report):not(:has(#thermal-closing-slip)):has(#thermal-receipt) #thermal-receipt,
-  body:not(.print-thermal-closing):not(.print-thermal-receipt):not(.print-a4-report):not(:has(#thermal-closing-slip)):has(#thermal-receipt) #thermal-receipt * {
-    visibility: visible !important;
-  }
-
-  body:not(.print-thermal-closing):not(.print-thermal-receipt):not(.print-a4-report):not(:has(#thermal-closing-slip)):not(:has(#thermal-receipt)) #printable-report,
-  body:not(.print-thermal-closing):not(.print-thermal-receipt):not(.print-a4-report):not(:has(#thermal-closing-slip)):not(:has(#thermal-receipt)) #printable-report * {
-    visibility: visible !important;
-  }
-
-  #thermal-receipt, #thermal-closing-slip {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 48mm;
-    max-width: 48mm;
-    margin: 0;
-    padding: 0;
-    background: #ffffff;
-    color: #000000;
-    font-size: 11px;
-    line-height: 1.25;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    word-break: break-word;
-  }
-
+  /* 4. A4 Printable Report (Normal static document flow for natural pagination without overlapping) */
   #printable-report {
     display: block !important;
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-    margin: 0;
-    padding: 15px;
-    background: #ffffff;
-    color: #000000;
+    visibility: visible !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-sizing: border-box !important;
+  }
+
+  #printable-report * {
+    visibility: visible !important;
+  }
+
+  /* 5. Table Print Optimization */
+  table.print-table {
+    width: 100% !important;
+    max-width: 100% !important;
+    border-collapse: collapse !important;
+    table-layout: fixed !important;
+    margin-top: 6px !important;
+  }
+
+  table.print-table thead {
+    display: table-header-group !important;
+  }
+
+  table.print-table tfoot {
+    display: table-footer-group !important;
+  }
+
+  table.print-table tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  table.print-table th,
+  table.print-table td {
+    box-sizing: border-box !important;
+    padding: 4px 6px !important;
+    font-size: 8.5pt !important;
+    line-height: 1.25 !important;
+    border: 1px solid #cbd5e1 !important;
+    word-break: break-word !important;
+    overflow-wrap: break-word !important;
+  }
+
+  /* Prevent page breaks inside cards, summary boxes, and signature areas */
+  .break-inside-avoid {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  /* 6. Thermal Receipts & Slips (Only active when explicitly in thermal print mode) */
+  body.print-thermal-closing #thermal-closing-slip,
+  body.print-thermal-receipt #thermal-receipt {
+    display: block !important;
+    visibility: visible !important;
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 48mm !important;
+    max-width: 48mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 11px !important;
+    line-height: 1.25 !important;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+    word-break: break-word !important;
+  }
+
+  body.print-thermal-closing #printable-report,
+  body.print-thermal-receipt #printable-report {
+    display: none !important;
+    visibility: hidden !important;
   }
 }
 
