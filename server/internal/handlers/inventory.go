@@ -2,8 +2,10 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/Adhannnn/washly-laundry/server/internal/database"
 	"github.com/Adhannnn/washly-laundry/server/internal/middleware"
@@ -11,7 +13,6 @@ import (
 	"github.com/Adhannnn/washly-laundry/server/internal/utils"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 )
 
 type InventoryHandler struct {
@@ -26,6 +27,11 @@ func NewInventoryHandler(db *database.DB) *InventoryHandler {
 func (h *InventoryHandler) GetProducts(w http.ResponseWriter, r *http.Request) {
 	pageStr := r.URL.Query().Get("page")
 	limitStr := r.URL.Query().Get("limit")
+	category := strings.TrimSpace(r.URL.Query().Get("category"))
+	search := strings.TrimSpace(r.URL.Query().Get("q"))
+	if search == "" {
+		search = strings.TrimSpace(r.URL.Query().Get("search"))
+	}
 
 	isPaginated := pageStr != "" || limitStr != ""
 	page := 1
@@ -45,28 +51,45 @@ func (h *InventoryHandler) GetProducts(w http.ResponseWriter, r *http.Request) {
 	}
 	offset := (page - 1) * limit
 
+	whereClauses := []string{"is_active = TRUE"}
+	var args []interface{}
+	argIdx := 1
+
+	if category != "" && category != "all" {
+		whereClauses = append(whereClauses, fmt.Sprintf("category = $%d", argIdx))
+		args = append(args, category)
+		argIdx++
+	}
+
+	if search != "" {
+		whereClauses = append(whereClauses, fmt.Sprintf("(name ILIKE $%d OR COALESCE(sku, '') ILIKE $%d)", argIdx, argIdx))
+		args = append(args, "%"+search+"%")
+		argIdx++
+	}
+
+	whereSQL := " WHERE " + strings.Join(whereClauses, " AND ")
+
 	var totalItems int
 	if isPaginated {
-		countQuery := `SELECT COUNT(*) FROM products WHERE is_active = TRUE`
-		_ = h.DB.Pool.QueryRow(r.Context(), countQuery).Scan(&totalItems)
+		countQuery := "SELECT COUNT(*) FROM products" + whereSQL
+		_ = h.DB.Pool.QueryRow(r.Context(), countQuery, args...).Scan(&totalItems)
 	}
 
-	query := `
+	query := fmt.Sprintf(`
 		SELECT id, sku, name, category, unit, cost_price, selling_price, current_stock, min_stock_alert, is_active, created_at, updated_at
 		FROM products
-		WHERE is_active = TRUE
+		%s
 		ORDER BY category ASC, name ASC
-	`
-	var rows pgx.Rows
-	var err error
+	`, whereSQL)
 
 	if isPaginated {
-		query += " LIMIT $1 OFFSET $2"
-		rows, err = h.DB.Pool.Query(r.Context(), query, limit, offset)
+		query += fmt.Sprintf(" LIMIT $%d OFFSET $%d", argIdx, argIdx+1)
+		args = append(args, limit, offset)
 	} else {
-		rows, err = h.DB.Pool.Query(r.Context(), query)
+		query += " LIMIT 500"
 	}
 
+	rows, err := h.DB.Pool.Query(r.Context(), query, args...)
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal mengambil daftar inventaris.")
 		return

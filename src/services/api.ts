@@ -345,6 +345,55 @@ class ApiService {
     }
   }
 
+  async getCustomersPaginated(
+    page = 1,
+    limit = 12,
+    query?: string
+  ): Promise<{
+    customers: {
+      id: string;
+      name: string;
+      phone: string;
+      address?: string;
+      notes?: string;
+      total_orders: number;
+      total_spent: number;
+      created_at: string;
+      updated_at: string;
+    }[];
+    pagination: {
+      page: number;
+      limit: number;
+      total_items: number;
+      total_pages: number;
+    };
+  }> {
+    let url = `/api/customers?page=${page}&limit=${limit}`;
+    if (query) url += `&q=${encodeURIComponent(query)}`;
+    const data = await this.request<any>(url);
+    const rawList = Array.isArray(data) ? data : data?.customers || [];
+    const pagination = data?.pagination || {
+      page,
+      limit,
+      total_items: rawList.length,
+      total_pages: Math.max(1, Math.ceil(rawList.length / limit)),
+    };
+    return {
+      customers: rawList.map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        phone: c.phone || '',
+        address: c.address || '',
+        notes: c.notes || '',
+        total_orders: c.total_orders || 0,
+        total_spent: parseFloat(c.total_spent) || 0,
+        created_at: c.created_at || new Date().toISOString(),
+        updated_at: c.updated_at || new Date().toISOString(),
+      })),
+      pagination,
+    };
+  }
+
   async createOrder(order: Omit<LaundryOrder, 'id' | 'invoiceNo' | 'createdAt'>): Promise<LaundryOrder> {
     const data = await this.request<any>('/api/orders', {
       method: 'POST',
@@ -426,6 +475,49 @@ class ApiService {
       return mapped;
     }
     return storage.getInventory();
+  }
+
+  async getInventoryPaginated(
+    page = 1,
+    limit = 15,
+    category?: string,
+    search?: string
+  ): Promise<{
+    items: InventoryItem[];
+    pagination: {
+      page: number;
+      limit: number;
+      total_items: number;
+      total_pages: number;
+    };
+  }> {
+    let url = `/api/inventory?page=${page}&limit=${limit}`;
+    if (category && category !== 'all') url += `&category=${encodeURIComponent(category)}`;
+    if (search) url += `&q=${encodeURIComponent(search)}`;
+
+    const data = await this.request<any>(url);
+    const rawList = Array.isArray(data) ? data : (data?.items || data?.inventory || []);
+    const pagination = data?.pagination || {
+      page,
+      limit,
+      total_items: rawList.length,
+      total_pages: Math.max(1, Math.ceil(rawList.length / limit)),
+    };
+    const mapped = rawList.map((i: any) => ({
+      id: i.id,
+      name: i.name,
+      category: i.category,
+      sku: i.sku,
+      costPrice: parseFloat(i.cost_price) || 0,
+      sellingPrice: parseFloat(i.selling_price) || 0,
+      stockQuantity: parseFloat(i.stock_quantity ?? i.current_stock) || 0,
+      unit: i.unit,
+      minStockAlert: parseFloat(i.min_stock_alert) || 0,
+      autoDeductOnWashKg: parseFloat(i.auto_deduct_on_wash_kg) || 0,
+      notes: i.notes,
+      updatedAt: i.updated_at,
+    }));
+    return { items: mapped, pagination };
   }
 
   async addInventoryItem(item: Omit<InventoryItem, 'id' | 'updatedAt'>): Promise<InventoryItem> {
@@ -874,6 +966,50 @@ class ApiService {
       return mapped;
     }
     return storage.getExpenses();
+  }
+
+  async getExpensesPaginated(
+    page = 1,
+    limit = 15,
+    category?: string,
+    startDate?: string,
+    endDate?: string,
+    q?: string
+  ): Promise<{
+    expenses: DailyExpense[];
+    pagination: {
+      page: number;
+      limit: number;
+      total_items: number;
+      total_pages: number;
+    };
+  }> {
+    let url = `/api/expenses?page=${page}&limit=${limit}`;
+    if (category && category !== 'all') url += `&category=${encodeURIComponent(category)}`;
+    if (startDate) url += `&start_date=${encodeURIComponent(startDate)}`;
+    if (endDate) url += `&end_date=${encodeURIComponent(endDate)}`;
+    if (q) url += `&q=${encodeURIComponent(q)}`;
+
+    const data = await this.request<any>(url);
+    const rawList = Array.isArray(data) ? data : data?.expenses || [];
+    const pagination = data?.pagination || {
+      page,
+      limit,
+      total_items: rawList.length,
+      total_pages: Math.max(1, Math.ceil(rawList.length / limit)),
+    };
+    const mapped = rawList.map((e: any) => ({
+      id: e.id,
+      date: e.date || toLocalDateString(e.created_at),
+      category: e.category,
+      categoryName: e.category_name,
+      amount: parseFloat(e.amount) || 0,
+      notes: e.notes || '',
+      recordedBy: e.recorded_by || e.cashier_name || '',
+      createdAt: e.created_at || new Date().toISOString(),
+      updatedAt: e.updated_at,
+    }));
+    return { expenses: mapped, pagination };
   }
 
   async addExpense(expense: Omit<DailyExpense, 'id' | 'createdAt'>): Promise<DailyExpense> {

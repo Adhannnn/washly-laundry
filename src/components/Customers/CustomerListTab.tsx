@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Users,
   Search,
@@ -158,6 +158,57 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
     const start = (currentPage - 1) * itemsPerPage;
     return filteredCustomers.slice(start, start + itemsPerPage);
   }, [filteredCustomers, currentPage, itemsPerPage]);
+
+  // Real Server-Side DB Pagination with LIMIT & OFFSET
+  const [serverCustomers, setServerCustomers] = useState<CustomerSummary[]>([]);
+  const [totalServerCustomers, setTotalServerCustomers] = useState<number>(0);
+  const [totalServerPages, setTotalServerPages] = useState<number>(1);
+  const [isLoadingServerCustomers, setIsLoadingServerCustomers] = useState<boolean>(false);
+
+  const fetchServerCustomers = useCallback(async (page: number) => {
+    setIsLoadingServerCustomers(true);
+    try {
+      const res = await api.getCustomersPaginated(
+        page,
+        itemsPerPage,
+        searchQuery.trim() || undefined
+      );
+      const mapped: CustomerSummary[] = res.customers.map((c) => {
+        const cleanPhone = c.phone?.replace(/\D/g, '') || '';
+        const matchingOrders = orders.filter((o) => {
+          const oPhone = o.customerPhone?.replace(/\D/g, '') || '';
+          return (cleanPhone && oPhone === cleanPhone) || o.customerName?.toLowerCase() === c.name.toLowerCase();
+        });
+        const hasActiveOrder = matchingOrders.some((o) => !['completed', 'canceled'].includes(o.status));
+        return {
+          name: c.name,
+          phone: c.phone || '-',
+          address: c.address || '',
+          orderCount: c.total_orders || matchingOrders.length,
+          totalKg: matchingOrders.reduce((sum, o) => sum + (o.weightKg || 0), 0),
+          totalSpent: c.total_spent || matchingOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0),
+          lastOrderDate: matchingOrders[0]?.createdAt || c.created_at,
+          hasActiveOrder,
+          orders: matchingOrders,
+        };
+      });
+      setServerCustomers(mapped);
+      setTotalServerCustomers(res.pagination.total_items);
+      setTotalServerPages(res.pagination.total_pages);
+    } catch {
+      setServerCustomers(paginatedCustomers);
+      setTotalServerCustomers(filteredCustomers.length);
+      setTotalServerPages(totalPages);
+    } finally {
+      setIsLoadingServerCustomers(false);
+    }
+  }, [itemsPerPage, searchQuery, orders, paginatedCustomers, filteredCustomers.length, totalPages]);
+
+  useEffect(() => {
+    fetchServerCustomers(currentPage);
+  }, [currentPage, fetchServerCustomers]);
+
+  const displayedCustomers = serverCustomers.length > 0 || totalServerCustomers === 0 ? serverCustomers : paginatedCustomers;
 
   // Overall statistics
   const stats = useMemo(() => {
@@ -355,7 +406,7 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
       ) : (
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {paginatedCustomers.map((cust) => {
+            {displayedCustomers.map((cust) => {
               const initials = getCustomerInitials(cust.name);
               const stableKey = cust.phone && cust.phone !== '-' ? cust.phone : cust.name;
 
@@ -471,11 +522,12 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
             <PaginationBar
               currentPage={currentPage}
-              totalPages={totalPages}
-              totalItems={filteredCustomers.length}
+              totalPages={totalServerPages}
+              totalItems={totalServerCustomers}
               itemsPerPage={itemsPerPage}
-              itemCountOnPage={paginatedCustomers.length}
+              itemCountOnPage={displayedCustomers.length}
               onPageChange={setCurrentPage}
+              isLoading={isLoadingServerCustomers}
               entityName="pelanggan"
             />
           </div>

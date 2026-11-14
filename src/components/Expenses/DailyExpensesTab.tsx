@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Wallet,
   Plus,
@@ -21,6 +21,7 @@ import { DailyExpense, ExpenseCategory, StoreProfile, UserSession } from '../../
 import { formatRupiah, formatDate, formatDateTime, toLocalDateString, toLocalMonthString } from '../../utils/formatters';
 import { EXPENSE_CATEGORIES } from './ExpenseModal';
 import { PaginationBar } from '../common/PaginationBar';
+import { api } from '../../services/api';
 
 interface DailyExpensesTabProps {
   expenses: DailyExpense[];
@@ -111,6 +112,57 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
     return filteredExpenses.slice(start, start + itemsPerPage);
   }, [filteredExpenses, currentPage, itemsPerPage]);
 
+  // Real Server-Side DB Pagination with LIMIT & OFFSET
+  const [serverExpenses, setServerExpenses] = useState<DailyExpense[]>([]);
+  const [totalServerExpenses, setTotalServerExpenses] = useState<number>(expenses.length);
+  const [totalServerPages, setTotalServerPages] = useState<number>(1);
+  const [isLoadingServer, setIsLoadingServer] = useState<boolean>(false);
+
+  const fetchServerExpenses = useCallback(async (page: number) => {
+    setIsLoadingServer(true);
+    let startDate = '';
+    let endDate = '';
+    if (periodFilter === 'today') {
+      startDate = todayStr;
+      endDate = todayStr;
+    } else if (periodFilter === 'yesterday') {
+      startDate = yesterdayStr;
+      endDate = yesterdayStr;
+    } else if (periodFilter === 'thisMonth') {
+      startDate = `${monthStr}-01`;
+      endDate = `${monthStr}-31`;
+    } else if (periodFilter === 'custom') {
+      startDate = customDate;
+      endDate = customDate;
+    }
+
+    try {
+      const res = await api.getExpensesPaginated(
+        page,
+        itemsPerPage,
+        undefined,
+        startDate || undefined,
+        endDate || undefined,
+        searchQuery.trim() || undefined
+      );
+      setServerExpenses(res.expenses);
+      setTotalServerExpenses(res.pagination.total_items);
+      setTotalServerPages(res.pagination.total_pages);
+    } catch {
+      setServerExpenses(paginatedExpenses);
+      setTotalServerExpenses(filteredExpenses.length);
+      setTotalServerPages(totalPages);
+    } finally {
+      setIsLoadingServer(false);
+    }
+  }, [periodFilter, customDate, searchQuery, todayStr, yesterdayStr, monthStr, itemsPerPage, paginatedExpenses, filteredExpenses.length, totalPages]);
+
+  useEffect(() => {
+    fetchServerExpenses(currentPage);
+  }, [currentPage, fetchServerExpenses]);
+
+  const displayedExpenses = serverExpenses.length > 0 || totalServerExpenses === 0 ? serverExpenses : paginatedExpenses;
+
   // Overall KPI Metrics for Expenses
   const metrics = useMemo(() => {
     let todayTotal = 0;
@@ -165,6 +217,7 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
     try {
       await onDeleteExpense(expenseToDelete.id);
       setExpenseToDelete(null);
+      await fetchServerExpenses(currentPage);
     } catch (err: any) {
       alert('Gagal menghapus pengeluaran: ' + (err?.message || 'Terjadi kesalahan'));
     } finally {
@@ -420,7 +473,7 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
                   </td>
                 </tr>
               ) : (
-                paginatedExpenses.map((expense) => (
+                displayedExpenses.map((expense) => (
                   <tr key={expense.id} className="hover:bg-slate-50/70 transition-colors">
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <div className="font-semibold text-slate-900">
@@ -502,11 +555,12 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
 
         <PaginationBar
           currentPage={currentPage}
-          totalPages={totalPages}
-          totalItems={filteredExpenses.length}
+          totalPages={totalServerPages}
+          totalItems={totalServerExpenses}
           itemsPerPage={itemsPerPage}
-          itemCountOnPage={paginatedExpenses.length}
+          itemCountOnPage={displayedExpenses.length}
           onPageChange={setCurrentPage}
+          isLoading={isLoadingServer}
           entityName="pengeluaran"
         />
       </div>

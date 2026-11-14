@@ -62,7 +62,7 @@ func (h *CustomerHandler) GetCustomers(w http.ResponseWriter, r *http.Request) {
 			_ = h.DB.Pool.QueryRow(r.Context(), countQuery, param, cleanParam).Scan(&totalItems)
 
 			query := `
-				SELECT id, name, phone, address, notes, total_orders, total_spent, created_at, updated_at
+				SELECT id, name, COALESCE(phone, ''), address, notes, total_orders, total_spent, created_at, updated_at
 				FROM customers
 				WHERE deleted_at IS NULL AND (name ILIKE $1 OR phone ILIKE $1 OR ($2 != '%%' AND phone ILIKE $2))
 				ORDER BY total_orders DESC, name ASC
@@ -71,7 +71,7 @@ func (h *CustomerHandler) GetCustomers(w http.ResponseWriter, r *http.Request) {
 			rows, err = h.DB.Pool.Query(r.Context(), query, param, cleanParam, limit, offset)
 		} else {
 			rows, err = h.DB.Pool.Query(r.Context(), `
-				SELECT id, name, phone, address, notes, total_orders, total_spent, created_at, updated_at
+				SELECT id, name, COALESCE(phone, ''), address, notes, total_orders, total_spent, created_at, updated_at
 				FROM customers
 				WHERE deleted_at IS NULL AND (name ILIKE $1 OR phone ILIKE $1 OR ($2 != '%%' AND phone ILIKE $2))
 				ORDER BY total_orders DESC, name ASC
@@ -84,7 +84,7 @@ func (h *CustomerHandler) GetCustomers(w http.ResponseWriter, r *http.Request) {
 			_ = h.DB.Pool.QueryRow(r.Context(), countQuery).Scan(&totalItems)
 
 			query := `
-				SELECT id, name, phone, address, notes, total_orders, total_spent, created_at, updated_at
+				SELECT id, name, COALESCE(phone, ''), address, notes, total_orders, total_spent, created_at, updated_at
 				FROM customers
 				WHERE deleted_at IS NULL
 				ORDER BY total_orders DESC, created_at DESC
@@ -93,7 +93,7 @@ func (h *CustomerHandler) GetCustomers(w http.ResponseWriter, r *http.Request) {
 			rows, err = h.DB.Pool.Query(r.Context(), query, limit, offset)
 		} else {
 			rows, err = h.DB.Pool.Query(r.Context(), `
-				SELECT id, name, phone, address, notes, total_orders, total_spent, created_at, updated_at
+				SELECT id, name, COALESCE(phone, ''), address, notes, total_orders, total_spent, created_at, updated_at
 				FROM customers
 				WHERE deleted_at IS NULL
 				ORDER BY total_orders DESC, created_at DESC
@@ -201,7 +201,7 @@ func (h *CustomerHandler) GetCustomer(w http.ResponseWriter, r *http.Request) {
 	var c models.Customer
 	var addr, notes *string
 	err := h.DB.Pool.QueryRow(r.Context(), `
-		SELECT id, name, phone, address, notes, total_orders, total_spent, created_at, updated_at
+		SELECT id, name, COALESCE(phone, ''), address, notes, total_orders, total_spent, created_at, updated_at
 		FROM customers WHERE id = $1 AND deleted_at IS NULL
 	`, id).Scan(&c.ID, &c.Name, &c.Phone, &addr, &notes, &c.TotalOrders, &c.TotalSpent, &c.CreatedAt, &c.UpdatedAt)
 
