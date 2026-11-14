@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Boxes,
   Plus,
@@ -22,6 +22,8 @@ import {
 } from '../../types';
 import { formatRupiah, formatDateTime } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
+import { PaginationBar } from '../common/PaginationBar';
+import { api } from '../../services/api';
 
 interface InventoryTabProps {
   inventory: InventoryItem[];
@@ -52,25 +54,47 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeSubTab, setActiveSubTab] = useState<'items' | 'movements'>('items');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const itemsPerPage = 15;
+  const [movementsPage, setMovementsPage] = useState<number>(1);
+  const movementsPerPage = 15;
 
-  // Dynamic Product Categories list
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedCategory, searchQuery]);
+
+  // Dynamic Product Categories list (no hardcoded fallbacks)
   const categoriesList = useMemo(() => {
+    const list: ProductCategoryItem[] = [];
+    const seen = new Set<string>();
+
     if (productCategories && productCategories.length > 0) {
-      return productCategories;
+      for (const cat of productCategories) {
+        if (cat.is_active !== false && !seen.has(cat.id.toLowerCase())) {
+          seen.add(cat.id.toLowerCase());
+          list.push(cat);
+        }
+      }
     }
-    return [
-      { id: 'soap', name: 'Sabun & Pewangi', icon: '🫧' },
-      { id: 'beverage', name: 'Minuman Dingin', icon: '🥤' },
-      { id: 'snack', name: 'Snack & Makanan', icon: '🍪' },
-      { id: 'supplies', name: 'Plastik / Supplies', icon: '📦' },
-      { id: 'other', name: 'Lainnya', icon: '🏷️' },
-    ];
-  }, [productCategories]);
+
+    for (const item of inventory) {
+      if (item.category && !seen.has(item.category.toLowerCase())) {
+        seen.add(item.category.toLowerCase());
+        list.push({
+          id: item.category,
+          name: item.category.charAt(0).toUpperCase() + item.category.slice(1),
+          icon: '📦',
+        });
+      }
+    }
+
+    return list;
+  }, [productCategories, inventory]);
 
   // Add Item Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [name, setName] = useState('');
-  const [category, setCategory] = useState<ProductCategory>('soap');
+  const [category, setCategory] = useState<ProductCategory>('');
   const [sku, setSku] = useState('');
   const [costPrice, setCostPrice] = useState<number>(0);
   const [sellingPrice, setSellingPrice] = useState<number>(0);
@@ -83,7 +107,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
   // Edit Item Modal State
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
   const [editName, setEditName] = useState('');
-  const [editCategory, setEditCategory] = useState<ProductCategory>('soap');
+  const [editCategory, setEditCategory] = useState<ProductCategory>('');
   const [editSku, setEditSku] = useState('');
   const [editCostPrice, setEditCostPrice] = useState<number>(0);
   const [editSellingPrice, setEditSellingPrice] = useState<number>(0);
@@ -123,6 +147,51 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
     return matchCategory && matchSearch;
   });
 
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / itemsPerPage));
+  const paginatedItems = useMemo(() => {
+    const start = (currentPage - 1) * itemsPerPage;
+    return filteredItems.slice(start, start + itemsPerPage);
+  }, [filteredItems, currentPage, itemsPerPage]);
+
+  // Real Server-Side DB Pagination with LIMIT & OFFSET
+  const [serverItems, setServerItems] = useState<InventoryItem[]>([]);
+  const [totalServerItems, setTotalServerItems] = useState<number>(inventory.length);
+  const [totalServerPages, setTotalServerPages] = useState<number>(1);
+  const [isLoadingServerItems, setIsLoadingServerItems] = useState<boolean>(false);
+
+  const fetchServerInventory = useCallback(async (page: number) => {
+    setIsLoadingServerItems(true);
+    try {
+      const res = await api.getInventoryPaginated(
+        page,
+        itemsPerPage,
+        selectedCategory !== 'all' ? selectedCategory : undefined,
+        searchQuery.trim() || undefined
+      );
+      setServerItems(res.items);
+      setTotalServerItems(res.pagination.total_items);
+      setTotalServerPages(res.pagination.total_pages);
+    } catch {
+      setServerItems(paginatedItems);
+      setTotalServerItems(filteredItems.length);
+      setTotalServerPages(totalPages);
+    } finally {
+      setIsLoadingServerItems(false);
+    }
+  }, [selectedCategory, searchQuery, itemsPerPage, paginatedItems, filteredItems.length, totalPages]);
+
+  useEffect(() => {
+    fetchServerInventory(currentPage);
+  }, [currentPage, fetchServerInventory]);
+
+  const displayedItems = serverItems.length > 0 || totalServerItems === 0 ? serverItems : paginatedItems;
+
+  const movementsTotalPages = Math.max(1, Math.ceil(movements.length / movementsPerPage));
+  const paginatedMovements = useMemo(() => {
+    const start = (movementsPage - 1) * movementsPerPage;
+    return movements.slice(start, start + movementsPerPage);
+  }, [movements, movementsPage, movementsPerPage]);
+
   const lowStockItems = inventory.filter(i => i.stockQuantity <= i.minStockAlert);
   const totalStockValuation = inventory.reduce(
     (acc, curr) => acc + curr.costPrice * curr.stockQuantity,
@@ -131,7 +200,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
 
   const handleOpenAddItem = () => {
     setName('');
-    setCategory('soap');
+    setCategory((categoriesList[0]?.id || 'umum') as ProductCategory);
     setSku('PRD-' + Math.floor(100 + Math.random() * 900));
     setCostPrice(0);
     setSellingPrice(0);
@@ -163,6 +232,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
       });
 
       setIsAddModalOpen(false);
+      await fetchServerInventory(currentPage);
     } catch (err) {
       console.error('[Inventory] Gagal menambahkan barang:', err);
     } finally {
@@ -204,6 +274,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
       });
 
       setEditingItem(null);
+      await fetchServerInventory(currentPage);
     } catch (err) {
       console.error('[Inventory] Gagal memperbarui barang:', err);
     } finally {
@@ -219,6 +290,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
     try {
       await onAdjustStock(adjustItem.id, delta, adjustType, adjustNotes);
       setAdjustItem(null);
+      await fetchServerInventory(currentPage);
     } catch (err) {
       console.error('[Inventory] Gagal menyesuaikan stok:', err);
     } finally {
@@ -232,6 +304,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
       setDeletingItemId(item.id);
       try {
         await onDeleteItem(item.id);
+        await fetchServerInventory(currentPage);
       } catch (err) {
         console.error('[Inventory] Gagal menghapus barang:', err);
       } finally {
@@ -391,7 +464,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredItems.map((item) => {
+                  {displayedItems.map((item) => {
                     const isLow = item.stockQuantity <= item.minStockAlert;
                     const catObj = categoriesList.find((c) => c.id.toLowerCase() === item.category.toLowerCase());
                     return (
@@ -497,6 +570,17 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
               </table>
             </div>
 
+            <PaginationBar
+              currentPage={currentPage}
+              totalPages={totalServerPages}
+              totalItems={totalServerItems}
+              itemsPerPage={itemsPerPage}
+              itemCountOnPage={displayedItems.length}
+              onPageChange={setCurrentPage}
+              isLoading={isLoadingServerItems}
+              entityName="produk"
+            />
+
             {filteredItems.length === 0 && (
               <div className="text-center py-10 text-slate-400 text-sm">
                 Belum ada produk dalam kategori ini.
@@ -531,7 +615,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {movements.map((mov) => {
+                {paginatedMovements.map((mov) => {
                   const isPositive = mov.type === 'in';
                   return (
                     <tr key={mov.id} className="hover:bg-slate-50/70 transition-colors text-xs">
@@ -580,6 +664,16 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
               </tbody>
             </table>
           </div>
+
+          <PaginationBar
+            currentPage={movementsPage}
+            totalPages={movementsTotalPages}
+            totalItems={movements.length}
+            itemsPerPage={movementsPerPage}
+            itemCountOnPage={paginatedMovements.length}
+            onPageChange={setMovementsPage}
+            entityName="riwayat mutasi"
+          />
         </div>
       )}
 
@@ -622,11 +716,15 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                     onChange={(e) => setCategory(e.target.value as ProductCategory)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"
                   >
-                    {categoriesList.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.icon} {c.name}
-                      </option>
-                    ))}
+                    {categoriesList.length === 0 ? (
+                      <option value="">(Belum ada kategori)</option>
+                    ) : (
+                      categoriesList.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.icon ? `${c.icon} ` : ''}{c.name}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
 
@@ -799,11 +897,15 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                     onChange={(e) => setEditCategory(e.target.value as ProductCategory)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
                   >
-                    {categoriesList.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.icon} {c.name}
-                      </option>
-                    ))}
+                    {categoriesList.length === 0 ? (
+                      <option value="">(Belum ada kategori)</option>
+                    ) : (
+                      categoriesList.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.icon ? `${c.icon} ` : ''}{c.name}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
 

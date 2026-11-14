@@ -15,7 +15,6 @@ export interface LaundryService {
   description?: string;
   is_active: boolean;
   sort_order?: number;
-  badge?: string;
   deleted_at?: string | null;
 }
 
@@ -76,12 +75,13 @@ export type ExpenseCategory =
   | 'salary'              // Gaji Karyawan / Uang Makan
   | 'maintenance'         // Servis Mesin / Perawatan
   | 'packaging'           // Plastik & Kresek / Hanger
-  | 'other';              // Lain-lain
+  | 'other'               // Lain-lain
+  | string;
 
 export interface DailyExpense {
   id: string;
   date: string;               // YYYY-MM-DD
-  category: ExpenseCategory;
+  category: string;
   categoryName?: string;
   amount: number;             // Nominal rupiah
   notes?: string;             // Catatan pengeluaran (misal: "Beli sabun 5 liter")

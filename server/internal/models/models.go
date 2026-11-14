@@ -110,6 +110,7 @@ type OrderItem struct {
 type Order struct {
 	ID                    string       `json:"id"`
 	InvoiceNo             string       `json:"invoice_no"`
+	TrackingToken         string       `json:"tracking_token,omitempty"`
 	CustomerID            *string      `json:"customer_id,omitempty"`
 	CustomerName          string       `json:"customer_name"`
 	CustomerPhone         string       `json:"customer_phone"`

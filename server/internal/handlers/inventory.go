@@ -2,7 +2,10 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/Adhannnn/washly-laundry/server/internal/database"
 	"github.com/Adhannnn/washly-laundry/server/internal/middleware"
@@ -20,14 +23,73 @@ func NewInventoryHandler(db *database.DB) *InventoryHandler {
 	return &InventoryHandler{DB: db}
 }
 
-// GetProducts returns all products/inventory items formatted for frontend
+// GetProducts returns all products/inventory items formatted for frontend with optional pagination
 func (h *InventoryHandler) GetProducts(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.DB.Pool.Query(r.Context(), `
+	pageStr := r.URL.Query().Get("page")
+	limitStr := r.URL.Query().Get("limit")
+	category := strings.TrimSpace(r.URL.Query().Get("category"))
+	search := strings.TrimSpace(r.URL.Query().Get("q"))
+	if search == "" {
+		search = strings.TrimSpace(r.URL.Query().Get("search"))
+	}
+
+	isPaginated := pageStr != "" || limitStr != ""
+	page := 1
+	limit := 500
+	if isPaginated {
+		limit = 25
+		if p, err := strconv.Atoi(pageStr); err == nil && p > 0 {
+			page = p
+		}
+		if l, err := strconv.Atoi(limitStr); err == nil && l > 0 {
+			if l > 100 {
+				limit = 100
+			} else {
+				limit = l
+			}
+		}
+	}
+	offset := (page - 1) * limit
+
+	whereClauses := []string{"is_active = TRUE"}
+	var args []interface{}
+	argIdx := 1
+
+	if category != "" && category != "all" {
+		whereClauses = append(whereClauses, fmt.Sprintf("category = $%d", argIdx))
+		args = append(args, category)
+		argIdx++
+	}
+
+	if search != "" {
+		whereClauses = append(whereClauses, fmt.Sprintf("(name ILIKE $%d OR COALESCE(sku, '') ILIKE $%d)", argIdx, argIdx))
+		args = append(args, "%"+search+"%")
+		argIdx++
+	}
+
+	whereSQL := " WHERE " + strings.Join(whereClauses, " AND ")
+
+	var totalItems int
+	if isPaginated {
+		countQuery := "SELECT COUNT(*) FROM products" + whereSQL
+		_ = h.DB.Pool.QueryRow(r.Context(), countQuery, args...).Scan(&totalItems)
+	}
+
+	query := fmt.Sprintf(`
 		SELECT id, sku, name, category, unit, cost_price, selling_price, current_stock, min_stock_alert, is_active, created_at, updated_at
 		FROM products
-		WHERE is_active = TRUE
+		%s
 		ORDER BY category ASC, name ASC
-	`)
+	`, whereSQL)
+
+	if isPaginated {
+		query += fmt.Sprintf(" LIMIT $%d OFFSET $%d", argIdx, argIdx+1)
+		args = append(args, limit, offset)
+	} else {
+		query += " LIMIT 500"
+	}
+
+	rows, err := h.DB.Pool.Query(r.Context(), query, args...)
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal mengambil daftar inventaris.")
 		return
@@ -59,7 +121,26 @@ func (h *InventoryHandler) GetProducts(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	utils.RespondJSON(w, http.StatusOK, items)
+	if isPaginated {
+		totalPages := 1
+		if limit > 0 {
+			totalPages = (totalItems + limit - 1) / limit
+			if totalPages < 1 {
+				totalPages = 1
+			}
+		}
+		utils.RespondJSON(w, http.StatusOK, map[string]interface{}{
+			"items": items,
+			"pagination": map[string]interface{}{
+				"page":        page,
+				"limit":       limit,
+				"total_items": totalItems,
+				"total_pages": totalPages,
+			},
+		})
+	} else {
+		utils.RespondJSON(w, http.StatusOK, items)
+	}
 }
 
 type CreateProductRequest struct {

@@ -27,12 +27,14 @@ const API_URL_KEY = 'washly_backend_api_url';
 export class ApiError extends Error {
   status?: number;
   data?: any;
+  retryAfter?: number;
 
-  constructor(message: string, status?: number, data?: any) {
+  constructor(message: string, status?: number, data?: any, retryAfter?: number) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.data = data;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -144,8 +146,10 @@ class ApiService {
         }
       }
 
+      const retryHeader = res.headers.get('Retry-After');
+      const retryAfter = retryHeader ? parseInt(retryHeader, 10) : undefined;
       console.error(`[Washly API Error ${res.status}] ${endpoint}:`, errorMessage);
-      throw new ApiError(errorMessage, res.status, bodyData);
+      throw new ApiError(errorMessage, res.status, bodyData, retryAfter);
     }
 
     return bodyData as T;
@@ -325,9 +329,10 @@ class ApiService {
   async getCustomers(query?: string): Promise<{ id: string; name: string; phone: string; address?: string }[]> {
     try {
       const q = query ? `?q=${encodeURIComponent(query)}` : '';
-      const data = await this.request<any[]>(`/api/customers${q}`);
-      if (Array.isArray(data)) {
-        return data.map((c) => ({
+      const data = await this.request<any>(`/api/customers${q}`);
+      const rawList = Array.isArray(data) ? data : data?.customers;
+      if (Array.isArray(rawList)) {
+        return rawList.map((c: any) => ({
           id: c.id,
           name: c.name,
           phone: c.phone,
@@ -338,6 +343,55 @@ class ApiService {
     } catch {
       return [];
     }
+  }
+
+  async getCustomersPaginated(
+    page = 1,
+    limit = 12,
+    query?: string
+  ): Promise<{
+    customers: {
+      id: string;
+      name: string;
+      phone: string;
+      address?: string;
+      notes?: string;
+      total_orders: number;
+      total_spent: number;
+      created_at: string;
+      updated_at: string;
+    }[];
+    pagination: {
+      page: number;
+      limit: number;
+      total_items: number;
+      total_pages: number;
+    };
+  }> {
+    let url = `/api/customers?page=${page}&limit=${limit}`;
+    if (query) url += `&q=${encodeURIComponent(query)}`;
+    const data = await this.request<any>(url);
+    const rawList = Array.isArray(data) ? data : data?.customers || [];
+    const pagination = data?.pagination || {
+      page,
+      limit,
+      total_items: rawList.length,
+      total_pages: Math.max(1, Math.ceil(rawList.length / limit)),
+    };
+    return {
+      customers: rawList.map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        phone: c.phone || '',
+        address: c.address || '',
+        notes: c.notes || '',
+        total_orders: c.total_orders || 0,
+        total_spent: parseFloat(c.total_spent) || 0,
+        created_at: c.created_at || new Date().toISOString(),
+        updated_at: c.updated_at || new Date().toISOString(),
+      })),
+      pagination,
+    };
   }
 
   async createOrder(order: Omit<LaundryOrder, 'id' | 'invoiceNo' | 'createdAt'>): Promise<LaundryOrder> {
@@ -385,77 +439,32 @@ class ApiService {
     storage.deleteOrder(orderId);
   }
 
-  // PUBLIC TRACKING (No login required)
-  async trackOrder(invoiceNo: string): Promise<{ order: any; store: any } | null> {
-    const cleanInvoice = encodeURIComponent(invoiceNo.trim());
-    try {
-      const data = await this.request<{ order: any; store: any }>(`/api/track/${cleanInvoice}`);
-      if (data && data.order) {
-        return data;
-      }
-    } catch {
-      // Fallback to local storage if network request fails
-    }
-
-    const local = storage.getOrders().find(
-      (o) => o.invoiceNo.toLowerCase() === invoiceNo.trim().toLowerCase()
+  // PUBLIC TRACKING (No login required - optional 4-digit customer WhatsApp verification)
+  async trackOrder(identifier: string, phone4 = ''): Promise<{ order: any; store: any }> {
+    const cleanIdent = encodeURIComponent(identifier.trim());
+    const query = phone4.trim() ? `?phone4=${encodeURIComponent(phone4.trim())}` : '';
+    const data = await this.request<{ order: any; store: any }>(
+      `/api/track/${cleanIdent}${query}`
     );
-    if (local) {
-      const store = storage.getStoreProfile();
-      return {
-        order: {
-          id: local.id,
-          invoice_no: local.invoiceNo,
-          customer_name: local.customerName,
-          customer_phone_masked: local.customerPhone
-            ? (local.customerPhone.length > 7
-                ? local.customerPhone.slice(0, 4) + '****' + local.customerPhone.slice(-4)
-                : local.customerPhone)
-            : '',
-          service_name: local.serviceName,
-          weight_kg: local.weightKg,
-          production_status: local.status,
-          status: local.status,
-          payment_status: local.paymentStatus,
-          payment_method: local.paymentMethod,
-          total_amount: local.totalAmount,
-          amount_paid: local.amountPaid,
-          notes: local.notes || '',
-          rack_location: local.rackLocation || '',
-          created_at: local.createdAt,
-          estimated_completion_at: local.estimatedCompletionAt,
-          items: local.selectedServices?.map((s) => ({
-            item_name: s.name,
-            qty: s.quantity,
-            unit: 'paket',
-            price: s.price,
-            subtotal: s.amount,
-          })) || [],
-        },
-        store: {
-          store_name: store.storeName,
-          phone: store.phone,
-          address: store.address,
-          tagline: store.tagline,
-        },
-      };
+    if (!data || !data.order) {
+      throw new ApiError('Pesanan tidak ditemukan atau verifikasi nomor telepon tidak sesuai.', 404);
     }
-
-    return null;
+    return data;
   }
 
   // INVENTORY
   async getInventory(): Promise<InventoryItem[]> {
-    const data = await this.request<any[]>('/api/inventory');
-    if (Array.isArray(data)) {
-      const mapped = data.map((i) => ({
+    const data = await this.request<any>('/api/inventory');
+    const rawList = Array.isArray(data) ? data : (data?.items || data?.inventory);
+    if (Array.isArray(rawList)) {
+      const mapped = rawList.map((i: any) => ({
         id: i.id,
         name: i.name,
         category: i.category,
         sku: i.sku,
         costPrice: parseFloat(i.cost_price) || 0,
         sellingPrice: parseFloat(i.selling_price) || 0,
-        stockQuantity: parseFloat(i.stock_quantity) || 0,
+        stockQuantity: parseFloat(i.stock_quantity ?? i.current_stock) || 0,
         unit: i.unit,
         minStockAlert: parseFloat(i.min_stock_alert) || 0,
         autoDeductOnWashKg: parseFloat(i.auto_deduct_on_wash_kg) || 0,
@@ -466,6 +475,49 @@ class ApiService {
       return mapped;
     }
     return storage.getInventory();
+  }
+
+  async getInventoryPaginated(
+    page = 1,
+    limit = 15,
+    category?: string,
+    search?: string
+  ): Promise<{
+    items: InventoryItem[];
+    pagination: {
+      page: number;
+      limit: number;
+      total_items: number;
+      total_pages: number;
+    };
+  }> {
+    let url = `/api/inventory?page=${page}&limit=${limit}`;
+    if (category && category !== 'all') url += `&category=${encodeURIComponent(category)}`;
+    if (search) url += `&q=${encodeURIComponent(search)}`;
+
+    const data = await this.request<any>(url);
+    const rawList = Array.isArray(data) ? data : (data?.items || data?.inventory || []);
+    const pagination = data?.pagination || {
+      page,
+      limit,
+      total_items: rawList.length,
+      total_pages: Math.max(1, Math.ceil(rawList.length / limit)),
+    };
+    const mapped = rawList.map((i: any) => ({
+      id: i.id,
+      name: i.name,
+      category: i.category,
+      sku: i.sku,
+      costPrice: parseFloat(i.cost_price) || 0,
+      sellingPrice: parseFloat(i.selling_price) || 0,
+      stockQuantity: parseFloat(i.stock_quantity ?? i.current_stock) || 0,
+      unit: i.unit,
+      minStockAlert: parseFloat(i.min_stock_alert) || 0,
+      autoDeductOnWashKg: parseFloat(i.auto_deduct_on_wash_kg) || 0,
+      notes: i.notes,
+      updatedAt: i.updated_at,
+    }));
+    return { items: mapped, pagination };
   }
 
   async addInventoryItem(item: Omit<InventoryItem, 'id' | 'updatedAt'>): Promise<InventoryItem> {
@@ -556,7 +608,6 @@ class ApiService {
           description: s.description ?? local?.description ?? '',
           is_active: s.is_active !== false,
           sort_order: parseInt(s.sort_order, 10) || local?.sort_order || 0,
-          badge: s.badge || local?.badge || undefined,
         };
       });
       storage.saveServices(mapped);
@@ -648,7 +699,7 @@ class ApiService {
   async getServiceCategories(): Promise<ServiceCategoryItem[]> {
     try {
       const categories = await this.request<ServiceCategoryItem[]>('/api/categories/services');
-      if (Array.isArray(categories) && categories.length > 0) {
+      if (Array.isArray(categories)) {
         storage.saveServiceCategories(categories);
         return categories;
       }
@@ -724,7 +775,7 @@ class ApiService {
   async getProductCategories(): Promise<ProductCategoryItem[]> {
     try {
       const categories = await this.request<ProductCategoryItem[]>('/api/categories/products');
-      if (Array.isArray(categories) && categories.length > 0) {
+      if (Array.isArray(categories)) {
         storage.saveProductCategories(categories);
         return categories;
       }
@@ -897,9 +948,10 @@ class ApiService {
 
   // EXPENSES (Catat Pengeluaran Harian)
   async getExpenses(): Promise<DailyExpense[]> {
-    const data = await this.request<any[]>('/api/expenses');
-    if (Array.isArray(data)) {
-      const mapped = data.map((e) => ({
+    const data = await this.request<any>('/api/expenses');
+    const rawList = Array.isArray(data) ? data : data?.expenses;
+    if (Array.isArray(rawList)) {
+      const mapped = rawList.map((e: any) => ({
         id: e.id,
         date: e.date || toLocalDateString(e.created_at),
         category: e.category,
@@ -914,6 +966,50 @@ class ApiService {
       return mapped;
     }
     return storage.getExpenses();
+  }
+
+  async getExpensesPaginated(
+    page = 1,
+    limit = 15,
+    category?: string,
+    startDate?: string,
+    endDate?: string,
+    q?: string
+  ): Promise<{
+    expenses: DailyExpense[];
+    pagination: {
+      page: number;
+      limit: number;
+      total_items: number;
+      total_pages: number;
+    };
+  }> {
+    let url = `/api/expenses?page=${page}&limit=${limit}`;
+    if (category && category !== 'all') url += `&category=${encodeURIComponent(category)}`;
+    if (startDate) url += `&start_date=${encodeURIComponent(startDate)}`;
+    if (endDate) url += `&end_date=${encodeURIComponent(endDate)}`;
+    if (q) url += `&q=${encodeURIComponent(q)}`;
+
+    const data = await this.request<any>(url);
+    const rawList = Array.isArray(data) ? data : data?.expenses || [];
+    const pagination = data?.pagination || {
+      page,
+      limit,
+      total_items: rawList.length,
+      total_pages: Math.max(1, Math.ceil(rawList.length / limit)),
+    };
+    const mapped = rawList.map((e: any) => ({
+      id: e.id,
+      date: e.date || toLocalDateString(e.created_at),
+      category: e.category,
+      categoryName: e.category_name,
+      amount: parseFloat(e.amount) || 0,
+      notes: e.notes || '',
+      recordedBy: e.recorded_by || e.cashier_name || '',
+      createdAt: e.created_at || new Date().toISOString(),
+      updatedAt: e.updated_at,
+    }));
+    return { expenses: mapped, pagination };
   }
 
   async addExpense(expense: Omit<DailyExpense, 'id' | 'createdAt'>): Promise<DailyExpense> {
@@ -1085,7 +1181,7 @@ class ApiService {
   }
 
   // ==========================================
-  // WHATSAPP AUTOMATION (WAHA - Baileys)
+  // WHATSAPP AUTOMATION
   // ==========================================
 
   async getWhatsAppStatus(): Promise<WhatsAppStatus> {
@@ -1096,13 +1192,13 @@ class ApiService {
       return {
         connected: false,
         status: 'OFFLINE',
-        error: e.message || 'Backend API tidak dapat dihubungi atau WAHA offline',
+        error: e.message || 'Layanan WhatsApp tidak dapat dihubungi atau sedang offline',
       };
     }
     return {
       connected: false,
       status: 'OFFLINE',
-      error: 'Backend API tidak dapat dihubungi atau WAHA offline',
+      error: 'Layanan WhatsApp tidak dapat dihubungi atau sedang offline',
     };
   }
 

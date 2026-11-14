@@ -15,6 +15,8 @@ import {
   ChevronRight,
   ShieldCheck,
   Calendar,
+  Lock,
+  Clock,
 } from 'lucide-react';
 import { OrderStatus } from '../../types';
 import { api } from '../../services/api';
@@ -75,16 +77,42 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
   initialInvoiceNo = '',
 }) => {
   const [searchQuery, setSearchQuery] = useState(initialInvoiceNo);
+  const [phone4, setPhone4] = useState('');
   const [loading, setLoading] = useState(false);
   const [order, setOrder] = useState<any | null>(null);
   const [store, setStore] = useState<any | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
+  const [retryCountdown, setRetryCountdown] = useState<number | null>(null);
 
-  const fetchTracking = useCallback(async (invNo: string) => {
+  // Active countdown timer for HTTP 429 rate limit
+  useEffect(() => {
+    if (retryCountdown === null || retryCountdown <= 0) return;
+    const timer = setInterval(() => {
+      setRetryCountdown((prev) => {
+        if (prev === null || prev <= 1) return null;
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [retryCountdown]);
+
+  const formatSeconds = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  };
+
+  const fetchTracking = useCallback(async (invNo: string, p4 = '') => {
     const trimmed = invNo.trim();
+    const cleanP4 = p4 ? p4.replace(/\D/g, '').slice(0, 4) : '';
+
     if (!trimmed) {
-      setErrorMsg('Silakan masukkan nomor nota cucian Anda.');
+      setErrorMsg('Silakan masukkan nomor nota atau token tracking cucian Anda.');
+      return;
+    }
+    if (cleanP4.length > 0 && cleanP4.length !== 4) {
+      setErrorMsg('Jika diisi, verifikasi nomor WhatsApp harus berupa 4 digit terakhir.');
       return;
     }
 
@@ -93,23 +121,31 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
     setHasSearched(true);
 
     try {
-      const data = await api.trackOrder(trimmed);
+      const data = await api.trackOrder(trimmed, cleanP4);
       if (data && data.order) {
         setOrder(data.order);
         setStore(data.store);
+        setRetryCountdown(null);
+
         // Sync URL query without full page reload
         if (typeof window !== 'undefined' && window.history?.replaceState) {
           const url = new URL(window.location.href);
-          url.searchParams.set('track', data.order.invoice_no);
+          const trackToken = data.order.tracking_token || data.order.invoice_no;
+          url.searchParams.set('token', trackToken);
           window.history.replaceState({}, '', url.toString());
         }
       } else {
         setOrder(null);
-        setErrorMsg(`Pesanan dengan nomor nota "${trimmed}" tidak ditemukan. Pastikan nomor nota sudah benar.`);
+        setErrorMsg('Pesanan tidak ditemukan atau verifikasi nomor telepon tidak sesuai.');
       }
     } catch (err: any) {
       setOrder(null);
-      setErrorMsg(err?.message || 'Gagal memeriksa status pesanan. Silakan coba beberapa saat lagi.');
+      if (err?.status === 429 && err?.retryAfter) {
+        setRetryCountdown(err.retryAfter);
+        setErrorMsg(err.message || `Terlalu banyak percobaan. Akses diblokir sementara selama ${Math.ceil(err.retryAfter / 60)} menit.`);
+      } else {
+        setErrorMsg(err?.message || 'Pesanan tidak ditemukan atau verifikasi nomor telepon tidak sesuai.');
+      }
     } finally {
       setLoading(false);
     }
@@ -118,13 +154,13 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
   useEffect(() => {
     if (initialInvoiceNo) {
       setSearchQuery(initialInvoiceNo);
-      fetchTracking(initialInvoiceNo);
+      fetchTracking(initialInvoiceNo, '');
     }
   }, [initialInvoiceNo, fetchTracking]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    fetchTracking(searchQuery);
+    fetchTracking(searchQuery, phone4);
   };
 
   // Filter steps dynamically based on the specific laundry order workflow
@@ -198,48 +234,106 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
               Lacak Status Cucian Real-Time
             </h1>
             <p className="text-xs sm:text-sm text-slate-500">
-              Pantau progres cucian Anda dari mesin cuci hingga siap diambil dengan memasukkan nomor nota.
+              Pantau progres cucian Anda dengan memasukkan nomor nota/token dan 4 digit terakhir nomor WhatsApp terdaftar.
             </p>
           </div>
 
-          <form onSubmit={handleSearchSubmit} className="max-w-xl mx-auto">
-            <div className="flex flex-col sm:flex-row gap-2">
-              <div className="relative flex-1">
-                <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Contoh: WSH-20261024-001"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-700 font-mono tracking-wide placeholder:font-sans"
-                  disabled={loading}
-                />
+          <form onSubmit={handleSearchSubmit} className="max-w-xl mx-auto space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Nomor Nota / Token Tracking
+                </label>
+                <div className="relative">
+                  <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="WSH-XXXX atau Token"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-700 font-mono tracking-wide placeholder:font-sans"
+                    disabled={loading || (retryCountdown !== null && retryCountdown > 0)}
+                  />
+                </div>
               </div>
-              <button
-                type="submit"
-                disabled={loading || !searchQuery.trim()}
-                className="px-6 py-3 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-bold shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {loading ? (
-                  <>
-                    <Loader2 size={16} className="animate-spin" />
-                    <span>Memeriksa...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Cek Status</span>
-                    <ChevronRight size={16} />
-                  </>
-                )}
-              </button>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    4 Digit Terakhir No. WhatsApp
+                  </label>
+                  <span className="text-[10px] text-slate-400 font-medium">Opsional</span>
+                </div>
+                <div className="relative">
+                  <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    placeholder="Contoh: 1234 (Boleh kosong)"
+                    value={phone4}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '').slice(0, 4);
+                      setPhone4(val);
+                    }}
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-700 font-mono tracking-widest placeholder:font-sans placeholder:tracking-normal"
+                    disabled={loading || (retryCountdown !== null && retryCountdown > 0)}
+                  />
+                </div>
+              </div>
             </div>
+
+            <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
+              <ShieldCheck size={14} className="text-teal-600 shrink-0" />
+              <span>Bisa dikosongkan jika saat memesan pelanggan tidak memiliki nomor WhatsApp.</span>
+            </p>
+
+            <button
+              type="submit"
+              disabled={loading || !searchQuery.trim() || (phone4.length > 0 && phone4.length !== 4) || (retryCountdown !== null && retryCountdown > 0)}
+              className="w-full py-3 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
+            >
+              {loading ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" />
+                  <span>Memeriksa Status...</span>
+                </>
+              ) : retryCountdown !== null && retryCountdown > 0 ? (
+                <>
+                  <Clock size={16} />
+                  <span>Tunggu {formatSeconds(retryCountdown)}</span>
+                </>
+              ) : (
+                <>
+                  <span>Cek Status Cucian</span>
+                  <ChevronRight size={16} />
+                </>
+              )}
+            </button>
           </form>
 
-          {/* Quick error notification */}
+          {/* Error / Rate Limit notification */}
           {errorMsg && (
-            <div className="max-w-xl mx-auto mt-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-xs text-rose-800">
-              <AlertCircle size={16} className="text-rose-600 shrink-0 mt-0.5" />
-              <div className="flex-1">{errorMsg}</div>
+            <div
+              className={`max-w-xl mx-auto mt-4 p-3.5 rounded-xl border flex items-start gap-2.5 text-xs ${
+                retryCountdown !== null && retryCountdown > 0
+                  ? 'bg-amber-50 border-amber-200 text-amber-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-800'
+              }`}
+            >
+              {retryCountdown !== null && retryCountdown > 0 ? (
+                <Clock size={16} className="text-amber-600 shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle size={16} className="text-rose-600 shrink-0 mt-0.5" />
+              )}
+              <div className="flex-1">
+                <p className="font-semibold">{errorMsg}</p>
+                {retryCountdown !== null && retryCountdown > 0 && (
+                  <p className="mt-1 text-[11px] text-amber-700">
+                    Sistem keamanan mendeteksi percobaan berulang tidak valid. Silakan coba kembali setelah hitung mundur selesai (<span className="font-mono font-bold text-amber-900">{formatSeconds(retryCountdown)}</span>).
+                  </p>
+                )}
+              </div>
             </div>
           )}
         </section>
@@ -295,7 +389,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => fetchTracking(order.invoice_no)}
+                    onClick={() => fetchTracking(order.tracking_token || order.invoice_no, phone4)}
                     disabled={loading}
                     className="inline-flex items-center gap-1 text-xs text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer"
                   >

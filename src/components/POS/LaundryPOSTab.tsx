@@ -152,53 +152,50 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   // Mobile Bottom Sheet State
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
 
-  // Live Time
-  const [currentTime, setCurrentTime] = useState<string>('');
-  useEffect(() => {
-    const update = () => {
-      const now = new Date();
-      setCurrentTime(
-        now.toLocaleDateString('id-ID', {
-          weekday: 'short',
-          day: 'numeric',
-          month: 'short',
-          hour: '2-digit',
-          minute: '2-digit',
-        })
-      );
-    };
-    update();
-    const interval = setInterval(update, 30000);
-    return () => clearInterval(interval);
-  }, []);
-
   // Dynamic active services from prop or fallback storage
   const activeServices = React.useMemo(() => {
     const list = services && services.length > 0 ? services : storage.getServices();
     return list.filter((s) => s.is_active);
   }, [services]);
 
-  // Dynamic service categories
+  // Dynamic service categories (100% configurable, no hardcoded fallbacks)
   const serviceCategories = React.useMemo(() => {
     if (serviceCategoriesProp && serviceCategoriesProp.length > 0) {
       return serviceCategoriesProp.filter((c) => c.is_active !== false).map((c) => c.id);
     }
     const cats = Array.from(new Set(activeServices.map((s) => s.category))).filter(Boolean);
-    return cats.length > 0 ? cats : ['kiloan', 'satuan'];
+    return cats;
   }, [serviceCategoriesProp, activeServices]);
 
-  // Dynamic product categories list for Step 4 Retail items
+  // Dynamic product categories list for Step 4 Retail items (100% configurable, no hardcoded fallbacks)
   const productCategoriesList = React.useMemo(() => {
+    const list: ProductCategoryItem[] = [];
+    const seen = new Set<string>();
+
     if (productCategoriesProp && productCategoriesProp.length > 0) {
-      return productCategoriesProp.filter((c) => c.is_active !== false);
+      for (const cat of productCategoriesProp) {
+        if (cat.is_active !== false && !seen.has(cat.id.toLowerCase())) {
+          seen.add(cat.id.toLowerCase());
+          list.push(cat);
+        }
+      }
     }
-    return [
-      { id: 'soap', name: 'Sabun & Deterjen', icon: '🫧' },
-      { id: 'beverage', name: 'Minuman', icon: '🥤' },
-      { id: 'snack', name: 'Snack & Makanan', icon: '🍿' },
-      { id: 'supplies', name: 'Plastik / Supplies', icon: '📦' },
-    ];
-  }, [productCategoriesProp]);
+
+    if (inventory && inventory.length > 0) {
+      for (const item of inventory) {
+        if (item.category && !seen.has(item.category.toLowerCase())) {
+          seen.add(item.category.toLowerCase());
+          list.push({
+            id: item.category,
+            name: item.category.charAt(0).toUpperCase() + item.category.slice(1),
+            icon: '📦',
+          });
+        }
+      }
+    }
+
+    return list;
+  }, [productCategoriesProp, inventory]);
 
   const serviceOptions = React.useMemo(() => {
     return activeServices.map((s) => {
@@ -235,7 +232,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
             (s.est_duration_minutes ||
               (s.est_duration_hours ? s.est_duration_hours * 60 : 1440)) / 60
           ),
-        badge: s.badge,
       };
     });
   }, [activeServices]);
@@ -451,17 +447,13 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
             return matchName || matchPhone;
           })
         : []);
-  const isCustomerSelected = Boolean(customerName.trim() && customerPhone.trim());
+  const isCustomerSelected = Boolean(customerName.trim());
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (isSubmitting) return;
     if (!customerName.trim()) {
       alert('Mohon masukkan nama pelanggan.');
-      return;
-    }
-    if (!customerPhone.trim()) {
-      alert('Mohon masukkan nomor WhatsApp pelanggan.');
       return;
     }
     if (selectedServices.length === 0) {
@@ -591,21 +583,8 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
       {/* 1. Header Kasir & Mode Switcher */}
       <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          {/* Outlet Info & Live Clock */}
           <div>
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Terminal Kasir Aktif
-              </span>
-              {currentTime && (
-                <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                  <Clock size={12} className="text-slate-500" />
-                  <span>{currentTime}</span>
-                </span>
-              )}
-            </div>
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-0.5">
+            <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
               Kasir Laundry Washly
             </h1>
           </div>
@@ -710,7 +689,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                     </span>
                     <p className="text-sm font-bold font-mono text-emerald-900 flex items-center gap-1.5">
                       <Phone size={13} className="text-emerald-600 shrink-0" />
-                      <span>{customerPhone}</span>
+                      <span>{customerPhone || <span className="text-slate-400 font-sans italic font-normal text-xs">Tanpa No. WhatsApp</span>}</span>
                     </p>
                   </div>
 
@@ -769,19 +748,21 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                   </div>
 
                   <div>
-                    <label htmlFor={customerPhoneId} className="block text-xs font-bold text-slate-800 mb-1">
-                      Nomor WhatsApp <span className="text-rose-600">*</span>
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label htmlFor={customerPhoneId} className="block text-xs font-bold text-slate-800">
+                        Nomor WhatsApp
+                      </label>
+                      <span className="text-[10px] text-slate-400 font-medium">Opsional</span>
+                    </div>
                     <div className="relative">
                       <Phone size={16} className="absolute left-3.5 top-3.5 text-slate-400 pointer-events-none" />
                       <input
                         id={customerPhoneId}
                         type="tel"
-                        required
-                        placeholder="08123456789"
+                        placeholder="08123456789 (Boleh kosong jika pelanggan tidak hafal)"
                         value={customerPhone}
                         onChange={(e) => setCustomerPhone(e.target.value)}
-                        className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 transition-all bg-white font-mono"
+                        className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 transition-all bg-white font-mono placeholder:font-sans"
                       />
                     </div>
                   </div>
@@ -804,7 +785,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                   </div>
                 </div>
 
-                {customerName.trim() && customerPhone.trim() && (
+                {customerName.trim() && (
                   <div className="flex justify-end pt-1">
                     <button
                       type="button"
@@ -1054,6 +1035,14 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
             </div>
 
             {/* Service Cards Grid - Stepper Quantity Counter Enabled */}
+            {filteredServices.length === 0 ? (
+              <div className="p-8 text-center bg-slate-50 border border-dashed border-slate-200 rounded-2xl">
+                <p className="text-sm font-semibold text-slate-700">Belum ada layanan laundry</p>
+                <p className="text-xs text-slate-500 mt-1">
+                  Tambahkan layanan baru melalui menu Pengaturan &gt; Tarif &amp; Layanan.
+                </p>
+              </div>
+            ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
               {filteredServices.map((opt) => {
                 const qty = serviceQuantities[opt.id] || 0;
@@ -1078,11 +1067,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                           <span className="font-bold text-slate-900 text-sm leading-tight">
                             {opt.name}
                           </span>
-                          {opt.badge && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-cyan-100 text-cyan-800">
-                              {opt.badge}
-                            </span>
-                          )}
                         </div>
 
                         {/* Active count badge if selected */}
@@ -1150,6 +1134,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                 );
               })}
             </div>
+            )}
           </div>
 
           {/* STEP 3: Berat Timbangan Cucian (Tampil otomatis saat memilih Cuci, Kering, Cuci+Kering, Gosok, atau Drop Off) */}
@@ -1189,7 +1174,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                   {/* Digital Scale Direct Manual Input Display */}
                   <div className="space-y-1.5 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse" />
                       <label
                         htmlFor="manual-weight-scale-input"
                         className="text-[11px] font-mono tracking-wider text-cyan-300 font-bold uppercase"

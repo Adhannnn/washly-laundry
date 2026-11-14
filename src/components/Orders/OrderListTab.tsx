@@ -10,15 +10,18 @@ import {
   MessageSquare,
   CheckCircle2,
   Loader2, // UI spinner for server-side pagination & debounce search
+  FileSpreadsheet,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { notify } from '../../services/notification';
+import { exportFinancialReportToExcel } from '../../services/excelExportService';
 import {
   LaundryOrder,
   OrderStatus,
   PaymentStatus,
   PaymentMethod,
   StoreProfile,
+  DailyExpense,
 } from '../../types';
 import {
   formatRupiah,
@@ -27,6 +30,7 @@ import {
   generateReadyWhatsAppUrl,
 } from '../../utils/formatters';
 import { getNextOrderStatus, needsIroning } from '../../utils/orderWorkflow';
+import { PaginationBar } from '../common/PaginationBar';
 
 interface OrderListTabProps {
   orders: LaundryOrder[];
@@ -40,6 +44,7 @@ interface OrderListTabProps {
   ) => Promise<void> | void;
   onDeleteOrder: (orderId: string) => Promise<void> | void;
   onSelectOrder: (order: LaundryOrder, mode?: 'receipt' | 'tag') => void;
+  expenses?: DailyExpense[];
 }
 
 export const OrderListTab: React.FC<OrderListTabProps> = ({
@@ -49,6 +54,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
   onUpdatePayment,
   onDeleteOrder,
   onSelectOrder,
+  expenses = [],
 }) => {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [paymentFilter, setPaymentFilter] = useState<string>('all');
@@ -234,10 +240,95 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
     }
   };
 
+  const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
+
+  const handleExportExcel = async () => {
+    const targetOrders = orders.length > 0 ? orders : serverOrders;
+    if (targetOrders.length === 0) {
+      notify('info', 'Data Kosong', 'Tidak ada data transaksi untuk diekspor ke Excel.');
+      return;
+    }
+
+    setIsExportingExcel(true);
+    try {
+      let totalGrossRevenue = 0;
+      let totalRealCashIn = 0;
+      let totalUnpaidReceivables = 0;
+      let totalLaundryKg = 0;
+      let totalRetailRevenue = 0;
+      let totalLaundryRevenue = 0;
+      let paidOrdersCount = 0;
+      let unpaidOrdersCount = 0;
+      let cashAmount = 0;
+      let qrisAmount = 0;
+      let transferAmount = 0;
+
+      targetOrders.forEach((o) => {
+        if (o.status === 'canceled') return;
+        totalGrossRevenue += o.totalAmount;
+        if (o.paymentStatus === 'paid') {
+          paidOrdersCount += 1;
+          totalRealCashIn += o.totalAmount;
+          if (o.paymentMethod === 'cash') cashAmount += o.totalAmount;
+          else if (o.paymentMethod === 'qris') qrisAmount += o.totalAmount;
+          else if (o.paymentMethod === 'transfer') transferAmount += o.totalAmount;
+        } else {
+          unpaidOrdersCount += 1;
+          const received = o.amountPaid || 0;
+          totalRealCashIn += received;
+          totalUnpaidReceivables += Math.max(0, o.totalAmount - received);
+          if (received > 0) {
+            if (o.paymentMethod === 'cash') cashAmount += received;
+            else if (o.paymentMethod === 'qris') qrisAmount += received;
+            else if (o.paymentMethod === 'transfer') transferAmount += received;
+          }
+        }
+        totalLaundryKg += o.weightKg || 0;
+        totalRetailRevenue += o.retailTotal || 0;
+        totalLaundryRevenue += o.totalAmount - (o.retailTotal || 0);
+      });
+
+      const totalPeriodExpenses = (expenses || []).reduce((acc, e) => acc + e.amount, 0);
+      const netProfit = totalGrossRevenue - totalPeriodExpenses;
+      const netCashIn = totalRealCashIn - totalPeriodExpenses;
+
+      await exportFinancialReportToExcel({
+        orders: targetOrders,
+        expenses: expenses || [],
+        metrics: {
+          totalGrossRevenue,
+          totalRealCashIn,
+          totalUnpaidReceivables,
+          totalLaundryKg,
+          totalLaundryRevenue,
+          totalRetailRevenue,
+          totalOrdersCount: targetOrders.length,
+          paidOrdersCount,
+          unpaidOrdersCount,
+          cashAmount,
+          qrisAmount,
+          transferAmount,
+          totalPeriodExpenses,
+          netProfit,
+          netCashIn,
+        },
+        periodLabel: 'Riwayat Seluruh Pesanan',
+        storeProfile,
+      });
+
+      notify('success', 'Export Excel Berhasil', 'File rekap transaksi pesanan berhasil diunduh.');
+    } catch (err: any) {
+      console.error('[Export Orders Excel Error]:', err);
+      notify('error', 'Gagal Export Excel', err?.message || 'Terjadi kesalahan saat memproses ekspor Excel.');
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
+
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 pb-3 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
             Daftar Pesanan Cucian
@@ -245,6 +336,21 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
           <p className="text-xs text-slate-500">
             Kelola tahapan cucian, status pembayaran, dan nota pelanggan
           </p>
+        </div>
+        <div>
+          <button
+            onClick={handleExportExcel}
+            disabled={isExportingExcel}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+            title="Unduh rekap transaksi & laporan dalam format Excel (.xlsx)"
+          >
+            {isExportingExcel ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <FileSpreadsheet className="w-4 h-4" />
+            )}
+            <span>Export Excel</span>
+          </button>
         </div>
       </div>
 
@@ -447,7 +553,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                               onClick={() => handleResendWA(order.id)}
                               disabled={resendingId === order.id}
                               className="inline-flex items-center gap-1 text-[10px] text-amber-800 bg-amber-50 hover:bg-amber-100 px-1.5 py-0.5 rounded font-medium border border-amber-200 transition-colors cursor-pointer"
-                              title="Kirim notifikasi WhatsApp via bot WAHA"
+                              title="Kirim notifikasi WhatsApp ke pelanggan"
                             >
                               {resendingId === order.id ? (
                                 <Loader2 size={10} className="animate-spin" />
@@ -542,40 +648,16 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
         </div>
 
         {/* Pagination Bar */}
-        {totalItems > 0 && (
-          <div className="px-4 py-3 bg-slate-50/80 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
-            <div className="flex items-center gap-2">
-              {isLoadingOrders && <Loader2 size={13} className="animate-spin text-teal-700" />}
-              <span>
-                Menampilkan <span className="font-bold text-slate-900">{(currentPage - 1) * itemsPerPage + 1}</span>–<span className="font-bold text-slate-900">{Math.min((currentPage - 1) * itemsPerPage + serverOrders.length, totalItems)}</span> dari <span className="font-bold text-slate-900">{totalItems}</span> pesanan
-              </span>
-            </div>
-
-            {totalPages > 1 && (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={currentPage <= 1 || isLoadingOrders}
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors cursor-pointer min-h-[36px] flex items-center gap-1"
-                >
-                  &larr; Sebelumnya
-                </button>
-                <div className="px-2 font-semibold text-slate-700">
-                  Hal. {currentPage} / {totalPages}
-                </div>
-                <button
-                  type="button"
-                  disabled={currentPage >= totalPages || isLoadingOrders}
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors cursor-pointer min-h-[36px] flex items-center gap-1"
-                >
-                  Berikutnya &rarr;
-                </button>
-              </div>
-            )}
-          </div>
-        )}
+        <PaginationBar
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          itemsPerPage={itemsPerPage}
+          itemCountOnPage={serverOrders.length}
+          onPageChange={setCurrentPage}
+          entityName="pesanan"
+          isLoading={isLoadingOrders}
+        />
 
         {!isLoadingOrders && serverOrders.length === 0 && (
           <div className="text-center py-10 text-slate-400 text-xs">

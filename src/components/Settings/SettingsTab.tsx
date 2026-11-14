@@ -19,7 +19,6 @@ import {
   MessageSquare,
   QrCode,
   Send,
-  Smartphone,
   CheckCircle2,
   AlertTriangle,
   X,
@@ -161,13 +160,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   // Initial Service Form Data (Tanpa manual input code & tanpa konfigurasi setrika)
   const defaultServiceFormData = {
     name: '',
-    category: 'kiloan',
+    category: '',
     unit: 'kg',
     pricing_model: 'per_kg' as 'per_unit' | 'per_mesin' | 'per_kg' | 'per_pcs',
     base_price: 10000,
     est_duration_minutes: 1440,
     description: '',
-    badge: '',
     is_active: true,
   };
 
@@ -210,7 +208,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         added.add(cat);
       }
     });
-    return list.length > 0 ? list : ['kiloan', 'satuan'];
+    return list;
   }, [serviceCategories, services]);
 
   // Opsi dropdown kategori layanan (100% dinamis dari serviceCategories)
@@ -233,7 +231,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       }
     });
 
-    return list.length > 0 ? list : [{ value: 'kiloan', label: '🧺 Kiloan' }, { value: 'satuan', label: '🛏️ Satuan' }];
+    return list;
   }, [serviceCategories, services]);
 
   const handleOpenAddCategory = (type: 'service' | 'product') => {
@@ -359,7 +357,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
   const handleOpenAddService = () => {
     setEditingService(null);
-    setServiceForm(defaultServiceFormData);
+    setServiceForm({
+      ...defaultServiceFormData,
+      category: categoryDropdownOptions[0]?.value || '',
+    });
     setIsServiceModalOpen(true);
   };
 
@@ -372,13 +373,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           (service.unit === 'kg' ? 'per_kg' : service.unit === 'mesin' ? 'per_mesin' : 'per_unit');
     setServiceForm({
       name: service.name,
-      category: service.category ? service.category.toLowerCase() : 'kiloan',
+      category: service.category ? service.category.toLowerCase() : (categoryDropdownOptions[0]?.value || ''),
       unit: service.unit ? service.unit.toLowerCase() : 'kg',
       pricing_model: normalizedPricing,
       base_price: service.base_price,
       est_duration_minutes: service.est_duration_minutes || (service.est_duration_hours ? service.est_duration_hours * 60 : 1440),
       description: service.description || '',
-      badge: service.badge || '',
       is_active: service.is_active,
     });
     setIsServiceModalOpen(true);
@@ -412,14 +412,13 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         id: idVal,
         code: codeVal,
         name: serviceForm.name.trim(),
-        category: serviceForm.category.trim().toLowerCase() || 'kiloan',
+        category: serviceForm.category.trim().toLowerCase() || categoryDropdownOptions[0]?.value || 'umum',
         unit: serviceForm.unit.trim().toLowerCase() || 'kg',
         pricing_model: serviceForm.pricing_model,
         base_price: priceNum,
         est_duration_minutes: durationMin,
         est_duration_hours: Math.round(durationMin / 60),
         description: serviceForm.description.trim(),
-        badge: serviceForm.badge.trim() || undefined,
         is_active: serviceForm.is_active,
       };
 
@@ -552,7 +551,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     printerService.setAutoPrint(enabled);
   };
 
-  // WhatsApp Automation (WAHA) State
+  // WhatsApp Automation State
   const [waStatus, setWaStatus] = useState<WhatsAppStatus | null>(null);
   const [waLoading, setWaLoading] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
@@ -955,8 +954,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       icon: Printer,
     },
     whatsapp: {
-      title: 'Otomasi WhatsApp (WAHA)',
-      description: 'Status sesi gateway WAHA, scan QR code WhatsApp resmi, dan pengaturan template pesan',
+      title: 'Otomasi WhatsApp',
+      description: 'Hubungkan nomor WhatsApp toko dan atur pesan notifikasi otomatis untuk pelanggan',
       icon: MessageSquare,
     },
     backup: {
@@ -1201,11 +1200,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                           <h4 className="font-extrabold text-slate-900 text-sm sm:text-base leading-snug">
                             {svc.name}
                           </h4>
-                          {svc.badge && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800">
-                              {svc.badge}
-                            </span>
-                          )}
                         </div>
                         {svc.description && (
                           <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
@@ -1334,20 +1328,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     />
                   </div>
 
-                  {/* Label Promosi / Badge */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Label Promosi / Badge (Opsional)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Contoh: Terlaris, 1 Hari Kilat, Hemat"
-                      value={serviceForm.badge}
-                      onChange={(e) => setServiceForm({ ...serviceForm, badge: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
-                    />
-                  </div>
-
                   {/* Kategori & Satuan Unit (Dropdown) */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
@@ -1362,12 +1342,21 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                         }
                         className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-sm text-slate-900 bg-white focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600 cursor-pointer"
                       >
-                        {categoryDropdownOptions.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
+                        {categoryDropdownOptions.length === 0 ? (
+                          <option value="umum">✨ Umum (Default)</option>
+                        ) : (
+                          categoryDropdownOptions.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))
+                        )}
                       </select>
+                      {categoryDropdownOptions.length === 0 && (
+                        <p className="text-[11px] text-slate-500 mt-1">
+                          Belum ada kategori kustom. Anda bisa menambahkannya di tab "Kategori Layanan".
+                        </p>
+                      )}
                     </div>
 
                     <div>
@@ -2242,7 +2231,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </div>
       )}
 
-      {/* WHATSAPP AUTOMATION (WAHA) TAB */}
+      {/* WHATSAPP AUTOMATION TAB */}
       {activeSubTab === 'whatsapp' && (
         <div className="space-y-6 animate-in fade-in">
           {/* 1. Connection Status Card */}
@@ -2251,10 +2240,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               <div>
                 <h3 className="font-extrabold text-slate-900 text-base flex items-center gap-2">
                   <MessageSquare className="text-emerald-600" size={20} />
-                  <span>WhatsApp Automation Gateway (WAHA - Baileys)</span>
+                  <span>Koneksi WhatsApp Toko</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Engine pengiriman pesan otomatis headless ringan (~50MB RAM) tanpa browser berat.
+                  Hubungkan nomor WhatsApp untuk mengirim nota dan update cucian otomatis ke pelanggan.
                 </p>
               </div>
 
@@ -2263,8 +2252,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   type="button"
                   onClick={loadWhatsAppStatus}
                   disabled={waLoading}
-                  className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 transition-all flex items-center gap-1.5 active:scale-95 disabled:opacity-50"
-                  title="Segarkan status gateway"
+                  className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 transition-all flex items-center gap-1.5 active:scale-95 disabled:opacity-50 cursor-pointer"
+                  title="Periksa status koneksi"
                 >
                   <RefreshCw size={14} className={waLoading ? 'animate-spin' : ''} />
                   <span>Cek Status</span>
@@ -2272,7 +2261,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 <button
                   type="button"
                   onClick={openQrModal}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md transition-all flex items-center gap-1.5 active:scale-95"
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 active:scale-95 cursor-pointer"
                 >
                   <QrCode size={14} />
                   <span>Scan QR WhatsApp</span>
@@ -2284,11 +2273,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             <div className="p-4 rounded-xl border border-slate-100 bg-slate-50/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div
-                  className={`w-3.5 h-3.5 rounded-full ${
+                  className={`w-3 h-3 rounded-full shrink-0 ${
                     waStatus?.connected
-                      ? 'bg-emerald-500 shadow-xs shadow-emerald-500/50 animate-pulse'
+                      ? 'bg-emerald-500 shadow-xs'
                       : waStatus?.status === 'SCAN_QR_CODE'
-                      ? 'bg-amber-500 animate-pulse'
+                      ? 'bg-amber-500'
                       : 'bg-rose-500'
                   }`}
                 />
@@ -2297,21 +2286,18 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     <span className="text-xs font-bold text-slate-900">
                       Status:{' '}
                       {waStatus?.connected
-                        ? '🟢 Terhubung & Siap Kirim'
+                        ? 'Terhubung'
                         : waStatus?.status === 'SCAN_QR_CODE'
-                        ? '🟡 Menunggu Scan QR Code'
+                        ? 'Menunggu Scan QR'
                         : waStatus?.status === 'STARTING'
-                        ? '🔵 Sedang Memulai Engine...'
-                        : '🔴 Gateway Belum Terhubung'}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-mono">
-                      Engine: NOWEB (Baileys)
+                        ? 'Menghubungkan...'
+                        : 'Belum Terhubung'}
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-0.5">
                     {waStatus?.connected && waStatus.phone
-                      ? `Nomor WhatsApp Toko Terhubung: +${waStatus.phone}`
-                      : waStatus?.error || 'Koneksikan WhatsApp smartphone outlet Anda dengan menekan tombol Scan QR di atas.'}
+                      ? `Nomor terhubung: +${waStatus.phone}`
+                      : waStatus?.error || 'Pindai kode QR untuk menghubungkan WhatsApp toko.'}
                   </p>
                 </div>
               </div>
@@ -2323,10 +2309,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       type="button"
                       onClick={handleRestartWASession}
                       disabled={waLoading}
-                      className="text-xs text-slate-500 hover:text-slate-800 font-semibold transition-colors underline"
-                      title="Restart service WhatsApp bot jika pengiriman macet"
+                      className="text-xs text-slate-500 hover:text-slate-800 font-semibold transition-colors underline cursor-pointer"
+                      title="Hubungkan ulang koneksi"
                     >
-                      Restart Sesi
+                      Hubungkan Ulang
                     </button>
                     <span className="text-slate-300">|</span>
                   </>
@@ -2335,45 +2321,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   type="button"
                   onClick={handleDeleteWASession}
                   disabled={waLoading}
-                  className="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs text-rose-700 font-bold transition-all flex items-center gap-1 active:scale-95 disabled:opacity-50"
-                  title="Putus koneksi dan bersihkan sesi untuk ganti nomor WhatsApp lain"
+                  className="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs text-rose-700 font-bold transition-all flex items-center gap-1 active:scale-95 disabled:opacity-50 cursor-pointer"
+                  title="Putus koneksi WhatsApp"
                 >
                   <Trash2 size={13} />
-                  <span>Hapus Sesi / Ganti Nomor</span>
+                  <span>Putus Koneksi</span>
                 </button>
-              </div>
-            </div>
-
-            {/* Features Info Box */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
-              <div className="p-3.5 rounded-xl border border-slate-100 bg-emerald-50/40">
-                <div className="flex items-center gap-2 text-emerald-800 font-bold text-xs mb-1">
-                  <CheckCircle2 size={16} />
-                  <span>Otomatis Cucian Siap</span>
-                </div>
-                <p className="text-[11px] text-slate-600 leading-relaxed">
-                  Saat status pesanan digeser ke <strong>Siap Diambil</strong>, pesan notifikasi dan nomor nota otomatis dikirim ke WhatsApp pelanggan.
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-xl border border-slate-100 bg-sky-50/40">
-                <div className="flex items-center gap-2 text-sky-800 font-bold text-xs mb-1">
-                  <Smartphone size={16} />
-                  <span>Background Go Worker</span>
-                </div>
-                <p className="text-[11px] text-slate-600 leading-relaxed">
-                  Pengiriman dieksekusi asinkron di server Go tanpa membuat kasir menunggu atau browser terasa lambat.
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-xl border border-slate-100 bg-purple-50/40">
-                <div className="flex items-center gap-2 text-purple-800 font-bold text-xs mb-1">
-                  <Send size={16} />
-                  <span>Kirim Ulang Manual</span>
-                </div>
-                <p className="text-[11px] text-slate-600 leading-relaxed">
-                  Jika nomor pelanggan sempat sibuk/gagal, kasir tetap dapat mengirim ulang notifikasi 1-klik di tabel pesanan.
-                </p>
               </div>
             </div>
           </div>
@@ -2384,11 +2337,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               <div>
                 <h3 className="font-extrabold text-slate-900 text-base flex items-center gap-2">
                   <FileText className="text-emerald-600" size={20} />
-                  <span>Template Notifikasi WhatsApp per Tahapan Status</span>
+                  <span>Pesan Notifikasi per Status</span>
                   {templatesLoading && <Loader2 size={16} className="animate-spin text-emerald-600 ml-1" />}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Sesuaikan kata-kata pesan otomatis untuk setiap proses laundry. Pesan otomatis mengikuti alur layanan yang dipilih pada nota.
+                  Atur isi pesan WhatsApp otomatis untuk setiap proses cucian pelanggan.
                 </p>
               </div>
 
@@ -2397,10 +2350,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   type="button"
                   onClick={handleSaveNotificationTemplates}
                   disabled={templatesSaving}
-                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md transition-all flex items-center gap-2 active:scale-95 disabled:opacity-50"
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-all flex items-center gap-2 active:scale-95 disabled:opacity-50 cursor-pointer"
                 >
                   {templatesSaving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
-                  <span>{templatesSaving ? 'Menyimpan...' : 'Simpan Semua Template'}</span>
+                  <span>{templatesSaving ? 'Menyimpan...' : 'Simpan Perubahan'}</span>
                 </button>
               </div>
             </div>
@@ -2421,17 +2374,17 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             {/* Status Steps Pill Navigation */}
             <div className="space-y-2">
               <label className="block text-xs font-bold text-slate-700">
-                Pilih Tahapan Status Cucian
+                Pilih Status Cucian:
               </label>
               <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
                 {[
-                  { status: 'received' as OrderStatus, label: '1. Diterima', title: 'Pesanan Diterima' },
-                  { status: 'washing' as OrderStatus, label: '2. Dicuci', title: 'Mulai Dicuci' },
-                  { status: 'drying' as OrderStatus, label: '3. Dikeringkan', title: 'Pengeringan' },
-                  { status: 'ironing' as OrderStatus, label: '4. Disetrika', title: 'Penyetrikaan' },
-                  { status: 'ready' as OrderStatus, label: '5. Siap Diambil', title: 'Siap Diambil' },
-                  { status: 'completed' as OrderStatus, label: '6. Selesai', title: 'Pesanan Selesai' },
-                  { status: 'canceled' as OrderStatus, label: '7. Batal', title: 'Dibatalkan' },
+                  { status: 'received' as OrderStatus, label: 'Diterima', title: 'Pesanan Diterima' },
+                  { status: 'washing' as OrderStatus, label: 'Dicuci', title: 'Mulai Dicuci' },
+                  { status: 'drying' as OrderStatus, label: 'Dikeringkan', title: 'Pengeringan' },
+                  { status: 'ironing' as OrderStatus, label: 'Disetrika', title: 'Penyetrikaan' },
+                  { status: 'ready' as OrderStatus, label: 'Siap Diambil', title: 'Siap Diambil' },
+                  { status: 'completed' as OrderStatus, label: 'Selesai', title: 'Pesanan Selesai' },
+                  { status: 'canceled' as OrderStatus, label: 'Batal', title: 'Dibatalkan' },
                 ].map((step) => {
                   const tmpl = notificationTemplates.find((t) => t.status === step.status);
                   const isSelected = activeTemplateStatus === step.status;
@@ -2508,20 +2461,20 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                           className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                             currentTmpl.is_active
                               ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-rose-100 text-rose-800'
+                              : 'bg-slate-100 text-slate-600'
                           }`}
                         >
-                          {currentTmpl.is_active ? 'Notifikasi Aktif' : 'Notifikasi Dinonaktifkan'}
+                          {currentTmpl.is_active ? 'Aktif' : 'Nonaktif'}
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        {activeTemplateStatus === 'received' && 'Pesan otomatis dikirim saat kasir baru selesai membuat nota baru.'}
-                        {activeTemplateStatus === 'washing' && 'Pesan dikirim saat cucian mulai dimasukkan ke mesin pencuci.'}
-                        {activeTemplateStatus === 'drying' && 'Pesan dikirim saat cucian dipindahkan ke mesin pengering.'}
-                        {activeTemplateStatus === 'ironing' && 'Pesan dikirim saat cucian masuk ke meja setrika uap.'}
-                        {activeTemplateStatus === 'ready' && 'Pesan dikirim saat cucian selesai dipacking dan siap diambil pelanggan.'}
-                        {activeTemplateStatus === 'completed' && 'Pesan dikirim tanda terima kasih saat pelanggan sudah mengambil cucian.'}
-                        {activeTemplateStatus === 'canceled' && 'Pesan dikirim jika nota dibatalkan oleh kasir/owner.'}
+                        {activeTemplateStatus === 'received' && 'Pesan otomatis dikirim saat kasir selesai membuat nota baru.'}
+                        {activeTemplateStatus === 'washing' && 'Pesan dikirim saat cucian mulai dicuci.'}
+                        {activeTemplateStatus === 'drying' && 'Pesan dikirim saat cucian masuk proses pengeringan.'}
+                        {activeTemplateStatus === 'ironing' && 'Pesan dikirim saat cucian disetrika.'}
+                        {activeTemplateStatus === 'ready' && 'Pesan dikirim saat cucian selesai dipacking dan siap diambil.'}
+                        {activeTemplateStatus === 'completed' && 'Pesan ucapan terima kasih saat cucian sudah diambil pelanggan.'}
+                        {activeTemplateStatus === 'canceled' && 'Pesan dikirim jika pesanan dibatalkan.'}
                         {' '}<em>(Hanya dikirim jika tahapan ini termasuk dalam paket layanan yang dipilih).</em>
                       </p>
                     </div>
@@ -2535,7 +2488,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                           className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
                         />
                         <span className="text-xs font-bold text-slate-700">
-                          Kirim Notifikasi Tahapan Ini
+                          Kirim pesan di status ini
                         </span>
                       </label>
                     </div>
@@ -2546,7 +2499,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
                         <Tag size={13} className="text-emerald-600" />
-                        <span>Variabel Dinamis (Klik untuk Sisipkan ke Pesan):</span>
+                        <span>Sisipkan Data (Klik untuk menambahkan):</span>
                       </span>
                       <button
                         type="button"
@@ -2581,7 +2534,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     <div className="lg:col-span-7 space-y-2">
                       <div className="flex items-center justify-between">
                         <label className="block text-xs font-bold text-slate-700">
-                          Isi Template Pesan WhatsApp
+                          Isi Pesan WhatsApp
                         </label>
                         <span className="text-[11px] text-slate-400">
                           {currentTmpl.template.length} karakter
@@ -2597,7 +2550,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       />
 
                       <p className="text-[11px] text-slate-500 leading-normal">
-                        💡 <strong>Tips Format WhatsApp:</strong> Gunakan tanda bintang <code className="bg-slate-100 px-1 py-0.5 rounded text-slate-700 font-mono">*tebal*</code> untuk huruf tebal, tanda garis bawah <code className="bg-slate-100 px-1 py-0.5 rounded text-slate-700 font-mono">_miring_</code> untuk miring, dan emotikon emoji agar pesan lebih ramah.
+                        💡 <strong>Tips Format WhatsApp:</strong> Gunakan tanda bintang <code className="bg-slate-100 px-1 py-0.5 rounded text-slate-700 font-mono">*tebal*</code> untuk huruf tebal dan tanda garis bawah <code className="bg-slate-100 px-1 py-0.5 rounded text-slate-700 font-mono">_miring_</code> untuk miring.
                       </p>
                     </div>
 
@@ -2605,7 +2558,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     <div className="lg:col-span-5 space-y-2">
                       <label className="block text-xs font-bold text-slate-700 flex items-center gap-1.5">
                         <Eye size={14} className="text-emerald-600" />
-                        <span>Simulasi Tampilan di HP Pelanggan</span>
+                        <span>Contoh Tampilan Pesan</span>
                       </label>
 
                       <div className="rounded-2xl border border-slate-200 overflow-hidden shadow-xs bg-[#efeae2]">
@@ -2761,7 +2714,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2 text-slate-900 font-extrabold text-base">
                 <QrCode className="text-emerald-600" size={20} />
-                <span>Pindai QR WhatsApp Outlet</span>
+                <span>Pindai QR WhatsApp Toko</span>
               </div>
               <button
                 type="button"
@@ -2776,7 +2729,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               {qrLoading ? (
                 <div className="flex flex-col items-center gap-3 text-slate-500 text-xs font-medium">
                   <Loader2 className="animate-spin text-emerald-600" size={32} />
-                  <span>Mengambil QR Code dari WAHA Gateway...</span>
+                  <span>Memuat kode QR WhatsApp...</span>
                 </div>
               ) : qrData ? (
                 <div className="flex flex-col items-center gap-3">
@@ -2792,7 +2745,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               ) : (
                 <div className="flex flex-col items-center gap-2 text-rose-500 text-xs font-semibold text-center p-4">
                   <AlertCircle size={28} />
-                  <span>Tidak dapat memuat QR Code. Pastikan container WAHA aktif.</span>
+                  <span>Tidak dapat memuat kode QR. Pastikan server WhatsApp aktif.</span>
                   <button
                     type="button"
                     onClick={openQrModal}
@@ -2805,10 +2758,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             </div>
 
             <div className="text-xs text-slate-600 space-y-1.5 bg-emerald-50/60 p-4 rounded-2xl border border-emerald-100">
-              <p className="font-bold text-emerald-900 mb-1">Langkah Menghubungkan:</p>
-              <p>1. Buka <strong>WhatsApp</strong> di HP toko/kasir.</p>
+              <p className="font-bold text-emerald-900 mb-1">Cara Menghubungkan:</p>
+              <p>1. Buka <strong>WhatsApp</strong> di HP toko.</p>
               <p>2. Buka menu titik tiga (Android) atau <strong>Pengaturan</strong> (iOS) &gt; <strong>Perangkat Tertaut</strong>.</p>
-              <p>3. Pilih <strong>Tautkan Perangkat</strong> lalu arahkan kamera ke QR Code di atas.</p>
+              <p>3. Pilih <strong>Tautkan Perangkat</strong> lalu arahkan kamera ke kode QR di atas.</p>
             </div>
 
             <div className="flex items-center justify-between pt-2">

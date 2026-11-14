@@ -122,7 +122,7 @@ export function App() {
   const [trackingInvoice, setTrackingInvoice] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
-      return params.get('track') || params.get('nota') || '';
+      return params.get('token') || params.get('track') || params.get('nota') || '';
     }
     return '';
   });
@@ -134,7 +134,7 @@ export function App() {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
-      const trackId = params.get('track') || params.get('nota');
+      const trackId = params.get('token') || params.get('track') || params.get('nota');
       const pathname = window.location.pathname.toLowerCase();
       if (trackId) {
         setTrackingInvoice(trackId);
@@ -181,9 +181,9 @@ export function App() {
         api.getProductCategories(),
       ]);
       setPricingConfig(pr);
-      if (srv && srv.length > 0) setServices(srv);
-      if (srvCats && srvCats.length > 0) setServiceCategories(srvCats);
-      if (prodCats && prodCats.length > 0) setProductCategories(prodCats);
+      if (Array.isArray(srv)) setServices(srv);
+      if (Array.isArray(srvCats)) setServiceCategories(srvCats);
+      if (Array.isArray(prodCats)) setProductCategories(prodCats);
       lastFetchedRef.current['pricingAndServices'] = Date.now();
     } catch {
       setPricingConfig(storage.getPricingConfig());
@@ -224,7 +224,7 @@ export function App() {
         api.getProductCategories(),
       ]);
       setInventory(inv);
-      if (cats && cats.length > 0) setProductCategories(cats);
+      if (Array.isArray(cats)) setProductCategories(cats);
       lastFetchedRef.current['inventory'] = Date.now();
     } catch {
       setInventory(storage.getInventory());
@@ -386,9 +386,9 @@ export function App() {
     setActiveTab('dashboard');
   };
 
-  // Cashier role protection: restrict access to owner-only tabs
+  // Cashier role protection: restrict access to owner-only tabs (dashboard, settings, inventory)
   useEffect(() => {
-    if (currentUser?.role === 'cashier' && ['dashboard', 'settings', 'inventory', 'reports'].includes(activeTab)) {
+    if (currentUser?.role === 'cashier' && ['dashboard', 'settings', 'inventory'].includes(activeTab)) {
       setActiveTab('laundry_pos');
     }
   }, [currentUser, activeTab]);
@@ -1046,8 +1046,7 @@ export function App() {
                 onUpdatePayment={handleUpdateOrderPayment}
                 onDeleteOrder={handleDeleteOrder}
                 onSelectOrder={handleOpenReceipt}
-
-
+                expenses={expenses}
               />
             )}
 
@@ -1093,16 +1092,14 @@ export function App() {
               />
             )}
 
-            {activeTab === 'reports' && currentUser.role !== 'cashier' && (
+            {/* Halaman Laporan / Riwayat Keuangan - Akses Kasir & Owner */}
+            {activeTab === 'reports' && (
               <FinancialReportsTab
                 expenses={expenses}
                 orders={orders}
                 inventory={inventory}
-
                 storeProfile={storeProfile}
                 onSelectOrder={handleOpenReceipt}
-
-
               />
             )}
 

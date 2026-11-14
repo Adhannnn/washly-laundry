@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/Adhannnn/washly-laundry/server/internal/database"
@@ -22,29 +23,83 @@ func NewCustomerHandler(db *database.DB) *CustomerHandler {
 }
 
 func (h *CustomerHandler) GetCustomers(w http.ResponseWriter, r *http.Request) {
+	pageStr := r.URL.Query().Get("page")
+	limitStr := r.URL.Query().Get("limit")
 	searchQuery := strings.TrimSpace(r.URL.Query().Get("q"))
+
+	isPaginated := pageStr != "" || limitStr != ""
+	page := 1
+	limit := 100
+	if isPaginated {
+		limit = 25
+		if p, err := strconv.Atoi(pageStr); err == nil && p > 0 {
+			page = p
+		}
+		if l, err := strconv.Atoi(limitStr); err == nil && l > 0 {
+			if l > 100 {
+				limit = 100
+			} else {
+				limit = l
+			}
+		}
+	}
+	offset := (page - 1) * limit
+
 	var rows pgx.Rows
 	var err error
+	var totalItems int
 
 	if searchQuery != "" {
 		param := "%" + searchQuery + "%"
 		cleanDigits := utils.CleanPhoneDigits(searchQuery)
 		cleanParam := "%" + cleanDigits + "%"
-		rows, err = h.DB.Pool.Query(r.Context(), `
-			SELECT id, name, phone, address, notes, total_orders, total_spent, created_at, updated_at
-			FROM customers
-			WHERE deleted_at IS NULL AND (name ILIKE $1 OR phone ILIKE $1 OR ($2 != '%%' AND phone ILIKE $2))
-			ORDER BY total_orders DESC, name ASC
-			LIMIT 50
-		`, param, cleanParam)
+
+		if isPaginated {
+			countQuery := `
+				SELECT COUNT(*) FROM customers
+				WHERE deleted_at IS NULL AND (name ILIKE $1 OR phone ILIKE $1 OR ($2 != '%%' AND phone ILIKE $2))
+			`
+			_ = h.DB.Pool.QueryRow(r.Context(), countQuery, param, cleanParam).Scan(&totalItems)
+
+			query := `
+				SELECT id, name, COALESCE(phone, ''), address, notes, total_orders, total_spent, created_at, updated_at
+				FROM customers
+				WHERE deleted_at IS NULL AND (name ILIKE $1 OR phone ILIKE $1 OR ($2 != '%%' AND phone ILIKE $2))
+				ORDER BY total_orders DESC, name ASC
+				LIMIT $3 OFFSET $4
+			`
+			rows, err = h.DB.Pool.Query(r.Context(), query, param, cleanParam, limit, offset)
+		} else {
+			rows, err = h.DB.Pool.Query(r.Context(), `
+				SELECT id, name, COALESCE(phone, ''), address, notes, total_orders, total_spent, created_at, updated_at
+				FROM customers
+				WHERE deleted_at IS NULL AND (name ILIKE $1 OR phone ILIKE $1 OR ($2 != '%%' AND phone ILIKE $2))
+				ORDER BY total_orders DESC, name ASC
+				LIMIT 50
+			`, param, cleanParam)
+		}
 	} else {
-		rows, err = h.DB.Pool.Query(r.Context(), `
-			SELECT id, name, phone, address, notes, total_orders, total_spent, created_at, updated_at
-			FROM customers
-			WHERE deleted_at IS NULL
-			ORDER BY total_orders DESC, created_at DESC
-			LIMIT 100
-		`)
+		if isPaginated {
+			countQuery := `SELECT COUNT(*) FROM customers WHERE deleted_at IS NULL`
+			_ = h.DB.Pool.QueryRow(r.Context(), countQuery).Scan(&totalItems)
+
+			query := `
+				SELECT id, name, COALESCE(phone, ''), address, notes, total_orders, total_spent, created_at, updated_at
+				FROM customers
+				WHERE deleted_at IS NULL
+				ORDER BY total_orders DESC, created_at DESC
+				LIMIT $1 OFFSET $2
+			`
+			rows, err = h.DB.Pool.Query(r.Context(), query, limit, offset)
+		} else {
+			rows, err = h.DB.Pool.Query(r.Context(), `
+				SELECT id, name, COALESCE(phone, ''), address, notes, total_orders, total_spent, created_at, updated_at
+				FROM customers
+				WHERE deleted_at IS NULL
+				ORDER BY total_orders DESC, created_at DESC
+				LIMIT 100
+			`)
+		}
 	}
 
 	if err != nil {
@@ -68,7 +123,26 @@ func (h *CustomerHandler) GetCustomers(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	utils.RespondJSON(w, http.StatusOK, customers)
+	if isPaginated {
+		totalPages := 1
+		if limit > 0 {
+			totalPages = (totalItems + limit - 1) / limit
+			if totalPages < 1 {
+				totalPages = 1
+			}
+		}
+		utils.RespondJSON(w, http.StatusOK, map[string]interface{}{
+			"customers": customers,
+			"pagination": map[string]interface{}{
+				"page":        page,
+				"limit":       limit,
+				"total_items": totalItems,
+				"total_pages": totalPages,
+			},
+		})
+	} else {
+		utils.RespondJSON(w, http.StatusOK, customers)
+	}
 }
 
 type CreateCustomerRequest struct {
@@ -80,24 +154,32 @@ type CreateCustomerRequest struct {
 
 func (h *CustomerHandler) CreateCustomer(w http.ResponseWriter, r *http.Request) {
 	var req CreateCustomerRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" || req.Phone == "" {
-		utils.RespondError(w, http.StatusBadRequest, "Nama dan nomor telepon wajib diisi.")
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Name) == "" {
+		utils.RespondError(w, http.StatusBadRequest, "Nama pelanggan wajib diisi.")
 		return
 	}
 
 	cleanPhone := utils.CleanPhoneDigits(req.Phone)
-	if len(cleanPhone) < 6 {
+	if req.Phone != "" && len(cleanPhone) < 6 {
 		utils.RespondError(w, http.StatusBadRequest, "Nomor telepon minimal 6 digit.")
 		return
 	}
 
 	id := uuid.New().String()
-	_, err := h.DB.Pool.Exec(r.Context(), `
-		INSERT INTO customers (id, name, phone, address, notes)
-		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (phone) DO UPDATE 
-		SET name = EXCLUDED.name, address = COALESCE(EXCLUDED.address, customers.address), deleted_at = NULL, updated_at = NOW()
-	`, id, req.Name, cleanPhone, req.Address, req.Notes)
+	var err error
+	if cleanPhone != "" {
+		_, err = h.DB.Pool.Exec(r.Context(), `
+			INSERT INTO customers (id, name, phone, address, notes)
+			VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (phone) DO UPDATE 
+			SET name = EXCLUDED.name, address = COALESCE(EXCLUDED.address, customers.address), deleted_at = NULL, updated_at = NOW()
+		`, id, req.Name, cleanPhone, req.Address, req.Notes)
+	} else {
+		_, err = h.DB.Pool.Exec(r.Context(), `
+			INSERT INTO customers (id, name, address, notes)
+			VALUES ($1, $2, $3, $4)
+		`, id, req.Name, req.Address, req.Notes)
+	}
 
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal menyimpan data pelanggan.")
@@ -119,7 +201,7 @@ func (h *CustomerHandler) GetCustomer(w http.ResponseWriter, r *http.Request) {
 	var c models.Customer
 	var addr, notes *string
 	err := h.DB.Pool.QueryRow(r.Context(), `
-		SELECT id, name, phone, address, notes, total_orders, total_spent, created_at, updated_at
+		SELECT id, name, COALESCE(phone, ''), address, notes, total_orders, total_spent, created_at, updated_at
 		FROM customers WHERE id = $1 AND deleted_at IS NULL
 	`, id).Scan(&c.ID, &c.Name, &c.Phone, &addr, &notes, &c.TotalOrders, &c.TotalSpent, &c.CreatedAt, &c.UpdatedAt)
 

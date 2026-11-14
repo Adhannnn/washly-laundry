@@ -18,43 +18,154 @@
 
 /* Print styles for thermal receipts, closing slips, and A4 reports */
 @media print {
+  /* Default: hide all elements on page */
   body * {
     visibility: hidden;
   }
-  #thermal-receipt, #thermal-receipt *,
-  #thermal-closing-slip, #thermal-closing-slip *,
-  #printable-report, #printable-report * {
-    visibility: visible;
+
+  /* =========================================================================
+     1. THERMAL PRINTS (Struk Kasir & Struk Tutup Kasir 58mm)
+     ========================================================================= */
+  body:has(#thermal-receipt),
+  body:has(#thermal-closing-slip) {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    overflow: visible !important;
   }
-  #thermal-receipt, #thermal-closing-slip {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 48mm;
-    max-width: 48mm;
-    margin: 0;
-    padding: 0;
-    background: #ffffff;
-    color: #000000;
-    font-size: 11px;
-    line-height: 1.25;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    word-break: break-word;
+
+  /* Collapse background page layout so it does NOT generate extra pages */
+  body:has(#thermal-receipt) nav,
+  body:has(#thermal-receipt) aside,
+  body:has(#thermal-receipt) header,
+  body:has(#thermal-closing-slip) nav,
+  body:has(#thermal-closing-slip) aside,
+  body:has(#thermal-closing-slip) header {
+    display: none !important;
   }
+
+  body:has(#thermal-receipt) main > div > div > *:not(:has(#thermal-receipt)),
+  body:has(#thermal-closing-slip) main > div > div > *:not(:has(#thermal-closing-slip)) {
+    display: none !important;
+  }
+
+  /* Reset modal fixed overlay to static so the browser does NOT repeat it on every page */
+  body:has(#thermal-receipt) .fixed:has(#thermal-receipt),
+  body:has(#thermal-closing-slip) .fixed:has(#thermal-closing-slip) {
+    position: static !important;
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    width: 48mm !important;
+    max-width: 48mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    overflow: visible !important;
+  }
+
+  body:has(#thermal-receipt) .fixed:has(#thermal-receipt) > div,
+  body:has(#thermal-closing-slip) .fixed:has(#thermal-closing-slip) > div {
+    position: static !important;
+    display: block !important;
+    transform: none !important;
+    box-shadow: none !important;
+    border: none !important;
+    width: 48mm !important;
+    max-width: 48mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    overflow: visible !important;
+  }
+
+  /* Hide modal headers, dialog buttons, and non-printable modal elements */
+  body:has(#thermal-receipt) .fixed:has(#thermal-receipt) > div > *:not(#thermal-receipt),
+  body:has(#thermal-closing-slip) .fixed:has(#thermal-closing-slip) > div > *:not(#thermal-closing-slip) {
+    display: none !important;
+  }
+
+  /* Ensure thermal receipt and closing slip are visible, cleanly sized for 58mm roll */
+  #thermal-receipt,
+  #thermal-receipt *,
+  #thermal-closing-slip,
+  #thermal-closing-slip * {
+    visibility: visible !important;
+  }
+
+  #thermal-receipt,
+  #thermal-closing-slip {
+    position: static !important;
+    display: block !important;
+    width: 48mm !important;
+    max-width: 48mm !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 11px !important;
+    line-height: 1.25 !important;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+    word-break: break-word !important;
+    page: thermal;
+  }
+
+  /* Explicitly isolate thermal prints from A4 report */
+  body:has(#thermal-receipt) #printable-report,
+  body:has(#thermal-closing-slip) #printable-report {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  /* =========================================================================
+     2. A4 OFFICIAL FINANCIAL REPORT
+     ========================================================================= */
+  /* Collapse background page layout when printing A4 report so it does not produce trailing blank pages */
+  body:not(:has(#thermal-receipt)):not(:has(#thermal-closing-slip)) nav,
+  body:not(:has(#thermal-receipt)):not(:has(#thermal-closing-slip)) aside,
+  body:not(:has(#thermal-receipt)):not(:has(#thermal-closing-slip)) header {
+    display: none !important;
+  }
+
+  body:not(:has(#thermal-receipt)):not(:has(#thermal-closing-slip)) main > div > div > *:not(#printable-report) {
+    display: none !important;
+  }
+
+  #printable-report,
+  #printable-report * {
+    visibility: visible !important;
+  }
+
   #printable-report {
     display: block !important;
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-    margin: 0;
-    padding: 15px;
-    background: #ffffff;
-    color: #000000;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    page: a4report;
   }
+
+  /* =========================================================================
+     3. PAGE SIZE RULES
+     ========================================================================= */
   @page {
+    size: auto;
+    margin: 0;
+  }
+
+  @page thermal {
     size: 58mm auto;
     margin: 0;
+  }
+
+  @page a4report {
+    size: A4 portrait;
+    margin: 8mm;
   }
 }
 
