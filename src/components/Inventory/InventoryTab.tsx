@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Boxes,
   Plus,
@@ -23,6 +23,7 @@ import {
 import { formatRupiah, formatDateTime } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
 import { PaginationBar } from '../common/PaginationBar';
+import { api } from '../../services/api';
 
 interface InventoryTabProps {
   inventory: InventoryItem[];
@@ -152,6 +153,39 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
     return filteredItems.slice(start, start + itemsPerPage);
   }, [filteredItems, currentPage, itemsPerPage]);
 
+  // Real Server-Side DB Pagination with LIMIT & OFFSET
+  const [serverItems, setServerItems] = useState<InventoryItem[]>([]);
+  const [totalServerItems, setTotalServerItems] = useState<number>(inventory.length);
+  const [totalServerPages, setTotalServerPages] = useState<number>(1);
+  const [isLoadingServerItems, setIsLoadingServerItems] = useState<boolean>(false);
+
+  const fetchServerInventory = useCallback(async (page: number) => {
+    setIsLoadingServerItems(true);
+    try {
+      const res = await api.getInventoryPaginated(
+        page,
+        itemsPerPage,
+        selectedCategory !== 'all' ? selectedCategory : undefined,
+        searchQuery.trim() || undefined
+      );
+      setServerItems(res.items);
+      setTotalServerItems(res.pagination.total_items);
+      setTotalServerPages(res.pagination.total_pages);
+    } catch {
+      setServerItems(paginatedItems);
+      setTotalServerItems(filteredItems.length);
+      setTotalServerPages(totalPages);
+    } finally {
+      setIsLoadingServerItems(false);
+    }
+  }, [selectedCategory, searchQuery, itemsPerPage, paginatedItems, filteredItems.length, totalPages]);
+
+  useEffect(() => {
+    fetchServerInventory(currentPage);
+  }, [currentPage, fetchServerInventory]);
+
+  const displayedItems = serverItems.length > 0 || totalServerItems === 0 ? serverItems : paginatedItems;
+
   const movementsTotalPages = Math.max(1, Math.ceil(movements.length / movementsPerPage));
   const paginatedMovements = useMemo(() => {
     const start = (movementsPage - 1) * movementsPerPage;
@@ -198,6 +232,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
       });
 
       setIsAddModalOpen(false);
+      await fetchServerInventory(currentPage);
     } catch (err) {
       console.error('[Inventory] Gagal menambahkan barang:', err);
     } finally {
@@ -239,6 +274,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
       });
 
       setEditingItem(null);
+      await fetchServerInventory(currentPage);
     } catch (err) {
       console.error('[Inventory] Gagal memperbarui barang:', err);
     } finally {
@@ -254,6 +290,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
     try {
       await onAdjustStock(adjustItem.id, delta, adjustType, adjustNotes);
       setAdjustItem(null);
+      await fetchServerInventory(currentPage);
     } catch (err) {
       console.error('[Inventory] Gagal menyesuaikan stok:', err);
     } finally {
@@ -267,6 +304,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
       setDeletingItemId(item.id);
       try {
         await onDeleteItem(item.id);
+        await fetchServerInventory(currentPage);
       } catch (err) {
         console.error('[Inventory] Gagal menghapus barang:', err);
       } finally {
@@ -426,7 +464,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {paginatedItems.map((item) => {
+                  {displayedItems.map((item) => {
                     const isLow = item.stockQuantity <= item.minStockAlert;
                     const catObj = categoriesList.find((c) => c.id.toLowerCase() === item.category.toLowerCase());
                     return (
@@ -534,11 +572,12 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
 
             <PaginationBar
               currentPage={currentPage}
-              totalPages={totalPages}
-              totalItems={filteredItems.length}
+              totalPages={totalServerPages}
+              totalItems={totalServerItems}
               itemsPerPage={itemsPerPage}
-              itemCountOnPage={paginatedItems.length}
+              itemCountOnPage={displayedItems.length}
               onPageChange={setCurrentPage}
+              isLoading={isLoadingServerItems}
               entityName="produk"
             />
 
