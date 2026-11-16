@@ -264,6 +264,10 @@ export interface DashboardSummary {
   lowStockItemsCount: number;
   cashRevenue: number;
   qrisRevenue: number;
+  todayDropOffOrdersCount?: number;
+  todayDropOffRevenue?: number;
+  monthDropOffOrdersCount?: number;
+  monthDropOffRevenue?: number;
 }
 
 export interface CustomerSummary {

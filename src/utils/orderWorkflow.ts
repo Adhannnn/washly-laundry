@@ -53,6 +53,53 @@ export const needsWashing = (order: LaundryOrder): boolean => {
 };
 
 /**
+ * Mendeteksi apakah pesanan bertipe Drop-Off (layanan titip/antar-jemput).
+ */
+export const isDropOffOrder = (order: Partial<LaundryOrder> | any): boolean => {
+  if (!order) return false;
+
+  const ot = (order.orderType || order.order_type || '').toLowerCase();
+  if (ot === 'drop_off' || ot === 'dropoff' || ot.includes('drop')) return true;
+
+  const st = (order.serviceType || order.service_type || '').toLowerCase();
+  const sn = (order.serviceName || order.service_name || '').toLowerCase();
+  if (
+    st.includes('drop_off') ||
+    st.includes('dropoff') ||
+    st.includes('drop_') ||
+    sn.includes('drop off') ||
+    sn.includes('drop-off') ||
+    sn.includes('dropoff')
+  ) {
+    return true;
+  }
+
+  // Check selectedServices or items
+  const items = order.selectedServices || order.items || [];
+  if (Array.isArray(items) && items.length > 0) {
+    const hasDropSvc = items.some((s: any) => {
+      const sId = (s.id || s.service_id || '').toLowerCase();
+      const sName = (s.name || s.item_name || '').toLowerCase();
+      const sCat = (s.category || '').toLowerCase();
+      return (
+        sId.includes('drop_off') ||
+        sId.includes('dropoff') ||
+        sCat.includes('drop') ||
+        sName.includes('drop off') ||
+        sName.includes('drop-off') ||
+        sName.includes('dropoff')
+      );
+    });
+    if (hasDropSvc) return true;
+  }
+
+  if (typeof order.dropOffFee === 'number' && order.dropOffFee > 0) return true;
+  if (order.dropOffType && order.dropOffType !== 'customer_drop') return true;
+
+  return false;
+};
+
+/**
  * Mendeteksi apakah pesanan memerlukan proses pengeringan mesin (dryer).
  */
 export const needsDrying = (order: LaundryOrder): boolean => {

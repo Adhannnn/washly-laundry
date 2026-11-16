@@ -876,6 +876,10 @@ class ApiService {
         lowStockItemsCount: Number(data.lowStockItemsCount ?? data.low_stock_items_count ?? 0),
         cashRevenue: Number(data.cashRevenue ?? data.cash_revenue ?? 0),
         qrisRevenue: Number(data.qrisRevenue ?? data.qris_revenue ?? 0),
+        todayDropOffOrdersCount: Number(data.todayDropOffOrdersCount ?? data.today_drop_off_orders_count ?? 0),
+        todayDropOffRevenue: Number(data.todayDropOffRevenue ?? data.today_drop_off_revenue ?? 0),
+        monthDropOffOrdersCount: Number(data.monthDropOffOrdersCount ?? data.month_drop_off_orders_count ?? 0),
+        monthDropOffRevenue: Number(data.monthDropOffRevenue ?? data.month_drop_off_revenue ?? 0),
       };
     }
     return storage.getDashboardSummary();

@@ -16,6 +16,7 @@ import {
   Loader2,
   Wallet,
   TrendingDown,
+  Truck,
 } from 'lucide-react';
 import {
   LaundryOrder,
@@ -30,7 +31,7 @@ import {
   generateWhatsAppReceiptUrl,
   toLocalDateString,
 } from '../../utils/formatters';
-import { getNextOrderStatus, needsIroning } from '../../utils/orderWorkflow';
+import { getNextOrderStatus, needsIroning, isDropOffOrder } from '../../utils/orderWorkflow';
 
 interface OverviewTabProps {
   summary: DashboardSummary;
@@ -103,6 +104,36 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
   const netProfitToday =
     summary?.todayNetProfit ?? ((summary?.todayRevenue || 0) - (summary?.todayExpense || 0));
+
+  // Filter today's & this month's drop-off orders
+  const currentMonthStr = todayDateStr.slice(0, 7);
+  const todayDropOffOrders = orders.filter(
+    (o) =>
+      o.status !== 'canceled' &&
+      toLocalDateString(o.createdAt) === todayDateStr &&
+      isDropOffOrder(o)
+  );
+  const monthDropOffOrders = orders.filter(
+    (o) =>
+      o.status !== 'canceled' &&
+      toLocalDateString(o.createdAt).slice(0, 7) === currentMonthStr &&
+      isDropOffOrder(o)
+  );
+
+  const todayDropOffCount =
+    summary?.todayDropOffOrdersCount !== undefined
+      ? summary.todayDropOffOrdersCount
+      : todayDropOffOrders.length;
+
+  const todayDropOffRevenue =
+    summary?.todayDropOffRevenue !== undefined
+      ? summary.todayDropOffRevenue
+      : todayDropOffOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
+
+  const monthDropOffCount =
+    summary?.monthDropOffOrdersCount !== undefined
+      ? summary.monthDropOffOrdersCount
+      : monthDropOffOrders.length;
 
   return (
     <div className="space-y-6">
@@ -251,8 +282,8 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         </div>
       </div>
 
-      {/* 2. Status Operasional Cucian */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      {/* 2. Status Operasional & Pesanan Layanan */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total Kg Dicuci */}
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
@@ -271,6 +302,33 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               <TrendingUp size={13} className="text-cyan-600" />
               <span>Bulan ini: <strong>{(summary?.monthKg || 0).toFixed(1)} kg</strong></span>
             </p>
+          </div>
+        </div>
+
+        {/* Total Drop Off (Layanan Titip / Antar-Jemput) */}
+        <div
+          onClick={() => onNavigateTab('orders')}
+          className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-all cursor-pointer group"
+          title="Klik untuk melihat transaksi pesanan"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-indigo-600 transition-colors">
+              TOTAL DROP OFF
+            </span>
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold group-hover:bg-indigo-100 transition-colors">
+              <Truck size={20} />
+            </div>
+          </div>
+          <div className="mt-3">
+            <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
+              {todayDropOffCount} <span className="text-base font-medium text-slate-500">pesanan</span>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-1 mt-2 text-xs text-slate-500">
+              <span className="inline-flex items-center font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-100/80">
+                {formatRupiah(todayDropOffRevenue)}
+              </span>
+              <span>Bulan ini: <strong>{monthDropOffCount} pesanan</strong></span>
+            </div>
           </div>
         </div>
 

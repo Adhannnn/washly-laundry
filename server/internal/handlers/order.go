@@ -1001,6 +1001,8 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 		activeCount, readyCount, unpaidCount int
 		unpaidTotal                          float64
 		lowStockCount                        int
+		todayDropCount, monthDropCount       int
+		todayDropRev, monthDropRev           float64
 	)
 
 	query := `
@@ -1053,7 +1055,47 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 			-- Today's expenses
 			COALESCE((SELECT SUM(amount) FROM expenses WHERE date = CURRENT_DATE), 0),
 			-- Monthly expenses
-			COALESCE((SELECT SUM(amount) FROM expenses WHERE date >= DATE_TRUNC('month', CURRENT_DATE)), 0)
+			COALESCE((SELECT SUM(amount) FROM expenses WHERE date >= DATE_TRUNC('month', CURRENT_DATE)), 0),
+			-- Today drop off count (excluding canceled)
+			COALESCE((SELECT COUNT(*) FROM orders o WHERE o.created_at >= CURRENT_DATE AND o.production_status != 'canceled' AND (
+				LOWER(o.order_type) LIKE '%drop%' OR
+				LOWER(o.drop_off_type) NOT IN ('', 'customer_drop') OR
+				EXISTS (
+					SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND (
+						LOWER(oi.item_name) LIKE '%drop%'
+					)
+				)
+			)), 0),
+			-- Today drop off revenue (excluding canceled)
+			COALESCE((SELECT SUM(o.total_amount) FROM orders o WHERE o.created_at >= CURRENT_DATE AND o.production_status != 'canceled' AND (
+				LOWER(o.order_type) LIKE '%drop%' OR
+				LOWER(o.drop_off_type) NOT IN ('', 'customer_drop') OR
+				EXISTS (
+					SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND (
+						LOWER(oi.item_name) LIKE '%drop%'
+					)
+				)
+			)), 0),
+			-- Monthly drop off count (excluding canceled)
+			COALESCE((SELECT COUNT(*) FROM orders o WHERE o.created_at >= DATE_TRUNC('month', CURRENT_DATE) AND o.production_status != 'canceled' AND (
+				LOWER(o.order_type) LIKE '%drop%' OR
+				LOWER(o.drop_off_type) NOT IN ('', 'customer_drop') OR
+				EXISTS (
+					SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND (
+						LOWER(oi.item_name) LIKE '%drop%'
+					)
+				)
+			)), 0),
+			-- Monthly drop off revenue (excluding canceled)
+			COALESCE((SELECT SUM(o.total_amount) FROM orders o WHERE o.created_at >= DATE_TRUNC('month', CURRENT_DATE) AND o.production_status != 'canceled' AND (
+				LOWER(o.order_type) LIKE '%drop%' OR
+				LOWER(o.drop_off_type) NOT IN ('', 'customer_drop') OR
+				EXISTS (
+					SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND (
+						LOWER(oi.item_name) LIKE '%drop%'
+					)
+				)
+			)), 0)
 	`
 
 	_ = h.DB.Pool.QueryRow(r.Context(), query).Scan(
@@ -1070,6 +1112,10 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 		&lowStockCount,
 		&todayExp,
 		&monthExp,
+		&todayDropCount,
+		&todayDropRev,
+		&monthDropCount,
+		&monthDropRev,
 	)
 
 	// Fallback: If cash and qris are 0 but today's revenue exists, assign to cash
@@ -1078,36 +1124,44 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 	}
 
 	s := models.DashboardSummary{
-		TodayRevenue:       todayRev,
-		TodayRevenueSnake:  todayRev,
-		MonthRevenue:       monthRev,
-		MonthlyRevenue:     monthRev,
-		MonthRevenueSnake:  monthRev,
-		TodayKg:            todayKg,
-		TodayKgSnake:       todayKg,
-		MonthKg:            monthKg,
-		MonthKgSnake:       monthKg,
-		TotalKgWashed:      monthKg,
-		ActiveOrdersCount:  activeCount,
-		ActiveOrdersSnake:  activeCount,
-		ReadyOrdersCount:   readyCount,
-		ReadyOrdersSnake:   readyCount,
-		UnpaidOrdersCount:  unpaidCount,
-		UnpaidOrdersSnake:  unpaidCount,
-		UnpaidTotalAmount:  unpaidTotal,
-		UnpaidTotalSnake:   unpaidTotal,
-		LowStockItemsCount: lowStockCount,
-		LowStockSnake:      lowStockCount,
-		CashRevenue:        cashRev,
-		CashRevenueSnake:   cashRev,
-		QrisRevenue:        qrisRev,
-		QrisRevenueSnake:   qrisRev,
-		TodayExpense:       todayExp,
-		TodayExpenseSnake:  todayExp,
-		MonthExpense:       monthExp,
-		MonthExpenseSnake:  monthExp,
-		TodayNetProfit:     todayRev - todayExp,
-		TodayNetProfitSnake: todayRev - todayExp,
+		TodayRevenue:            todayRev,
+		TodayRevenueSnake:       todayRev,
+		MonthRevenue:            monthRev,
+		MonthlyRevenue:          monthRev,
+		MonthRevenueSnake:       monthRev,
+		TodayKg:                 todayKg,
+		TodayKgSnake:            todayKg,
+		MonthKg:                 monthKg,
+		MonthKgSnake:            monthKg,
+		TotalKgWashed:           monthKg,
+		ActiveOrdersCount:       activeCount,
+		ActiveOrdersSnake:       activeCount,
+		ReadyOrdersCount:        readyCount,
+		ReadyOrdersSnake:        readyCount,
+		UnpaidOrdersCount:       unpaidCount,
+		UnpaidOrdersSnake:       unpaidCount,
+		UnpaidTotalAmount:       unpaidTotal,
+		UnpaidTotalSnake:        unpaidTotal,
+		LowStockItemsCount:      lowStockCount,
+		LowStockSnake:           lowStockCount,
+		CashRevenue:             cashRev,
+		CashRevenueSnake:        cashRev,
+		QrisRevenue:             qrisRev,
+		QrisRevenueSnake:        qrisRev,
+		TodayExpense:            todayExp,
+		TodayExpenseSnake:       todayExp,
+		MonthExpense:            monthExp,
+		MonthExpenseSnake:       monthExp,
+		TodayNetProfit:          todayRev - todayExp,
+		TodayNetProfitSnake:     todayRev - todayExp,
+		TodayDropOffOrdersCount: todayDropCount,
+		TodayDropOffCountSnake:  todayDropCount,
+		TodayDropOffRevenue:     todayDropRev,
+		TodayDropOffRevSnake:    todayDropRev,
+		MonthDropOffOrdersCount: monthDropCount,
+		MonthDropOffCountSnake:  monthDropCount,
+		MonthDropOffRevenue:     monthDropRev,
+		MonthDropOffRevSnake:    monthDropRev,
 	}
 
 	utils.RespondJSON(w, http.StatusOK, s)

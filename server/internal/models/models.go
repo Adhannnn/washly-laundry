@@ -242,6 +242,14 @@ type DashboardSummary struct {
 	MonthExpenseSnake  float64 `json:"month_expense"`
 	TodayNetProfit     float64 `json:"todayNetProfit"`
 	TodayNetProfitSnake float64 `json:"today_net_profit"`
+	TodayDropOffOrdersCount int     `json:"todayDropOffOrdersCount"`
+	TodayDropOffCountSnake  int     `json:"today_drop_off_orders_count"`
+	TodayDropOffRevenue     float64 `json:"todayDropOffRevenue"`
+	TodayDropOffRevSnake    float64 `json:"today_drop_off_revenue"`
+	MonthDropOffOrdersCount int     `json:"monthDropOffOrdersCount"`
+	MonthDropOffCountSnake  int     `json:"month_drop_off_orders_count"`
+	MonthDropOffRevenue     float64 `json:"monthDropOffRevenue"`
+	MonthDropOffRevSnake    float64 `json:"month_drop_off_revenue"`
 }
 
 // DailyExpense representation for operational outlet expenses
