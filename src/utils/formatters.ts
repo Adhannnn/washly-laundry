@@ -130,19 +130,20 @@ export const generateWhatsAppReceiptUrl = (
     ).join('');
   }
 
-  const isMachine = ['wash_wet', 'dry_only', 'wash_dry'].includes(order.serviceType);
+  const isMachine = ['wash_wet', 'dry_only', 'wash_dry'].includes(order.serviceType) || (order.serviceName || '').toLowerCase().includes('mesin');
   const isPcs = ['bedcover_small', 'bedcover_large', 'blanket'].includes(order.serviceType);
+  const machineCount = Math.max(1, Math.ceil((order.weightKg || 0) / 10));
   const qtyLabel = isMachine
-    ? `${Math.max(1, Math.round(order.weightKg / 10))} Mesin (Maks. ${order.weightKg} kg) @ ${formatRupiah(order.unitPrice)}/mesin`
+    ? `${order.weightKg > 0 ? `${order.weightKg} kg • ` : ''}${machineCount} Mesin (Kapasitas maks. ${machineCount * 10} kg) @ ${formatRupiah(order.unitPrice)}/mesin`
     : isPcs
     ? `${order.weightKg} potong @ ${formatRupiah(order.unitPrice)}/potong`
     : `${order.weightKg} kg @ ${formatRupiah(order.unitPrice)}/kg`;
 
-  let serviceDetails = `• Layanan: ${order.serviceName}\n• Kuantitas/Timbangan: ${qtyLabel}`;
+  let serviceDetails = `• Layanan: ${order.serviceName}\n• Timbangan / Kuantitas: ${qtyLabel}`;
   if (order.selectedServices && order.selectedServices.length > 0) {
     serviceDetails = '*LAYANAN DIPILIH:*' + order.selectedServices.map(
       s => `\n- ${s.name} (${s.qtyText}): ${formatRupiah(s.amount)}`
-    ).join('');
+    ).join('') + (order.weightKg > 0 ? `\n• Berat Timbangan: ${order.weightKg} kg` : '');
   }
 
   const message = `*NOTA TRANSAKSI - ${store.storeName.toUpperCase()}*

@@ -73,6 +73,42 @@ type CreateProductRequest struct {
 	MinStockAlert float64 `json:"min_stock_alert"`
 }
 
+func (c *CreateProductRequest) UnmarshalJSON(data []byte) error {
+	type Alias CreateProductRequest
+	var a Alias
+	if err := json.Unmarshal(data, &a); err != nil {
+		return err
+	}
+	*c = CreateProductRequest(a)
+
+	var raw map[string]interface{}
+	if err := json.Unmarshal(data, &raw); err == nil {
+		if c.CostPrice == 0 {
+			if cp, ok := raw["costPrice"].(float64); ok {
+				c.CostPrice = cp
+			}
+		}
+		if c.SellingPrice == 0 {
+			if sp, ok := raw["sellingPrice"].(float64); ok {
+				c.SellingPrice = sp
+			}
+		}
+		if c.StockQuantity == 0 {
+			if sq, ok := raw["stockQuantity"].(float64); ok {
+				c.StockQuantity = sq
+			} else if cs, ok := raw["current_stock"].(float64); ok {
+				c.StockQuantity = cs
+			}
+		}
+		if c.MinStockAlert == 0 {
+			if msa, ok := raw["minStockAlert"].(float64); ok {
+				c.MinStockAlert = msa
+			}
+		}
+	}
+	return nil
+}
+
 func (h *InventoryHandler) CreateProduct(w http.ResponseWriter, r *http.Request) {
 	var req CreateProductRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" {
@@ -125,6 +161,10 @@ func (h *InventoryHandler) UpdateProduct(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// Fetch current stock to track change
+	var oldStock float64
+	_ = h.DB.Pool.QueryRow(r.Context(), `SELECT current_stock FROM products WHERE id = $1`, id).Scan(&oldStock)
+
 	_, err := h.DB.Pool.Exec(r.Context(), `
 		UPDATE products
 		SET name = COALESCE(NULLIF($1, ''), name),
@@ -134,13 +174,32 @@ func (h *InventoryHandler) UpdateProduct(w http.ResponseWriter, r *http.Request)
 		    selling_price = $5,
 		    unit = COALESCE(NULLIF($6, ''), unit),
 		    min_stock_alert = $7,
+		    current_stock = $8,
 		    updated_at = NOW()
-		WHERE id = $8
-	`, req.Name, req.Category, req.SKU, req.CostPrice, req.SellingPrice, req.Unit, req.MinStockAlert, id)
+		WHERE id = $9
+	`, req.Name, req.Category, req.SKU, req.CostPrice, req.SellingPrice, req.Unit, req.MinStockAlert, req.StockQuantity, id)
 
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui barang inventaris.")
 		return
+	}
+
+	// Record stock mutation if quantity adjusted
+	if req.StockQuantity != oldStock {
+		currentUser := middleware.GetUserFromContext(r.Context())
+		var userID *string
+		if currentUser != nil {
+			userID = &currentUser.ID
+		}
+		diff := req.StockQuantity - oldStock
+		mType := "adjustment"
+		if diff > 0 {
+			mType = "restock"
+		}
+		_, _ = h.DB.Pool.Exec(r.Context(), `
+			INSERT INTO stock_mutations (id, product_id, mutation_type, qty_change, remaining_stock, notes, created_by_user_id)
+			VALUES ($1, $2, $3, $4, $5, 'Pembaruan data & stok barang oleh kasir/owner', $6)
+		`, uuid.New().String(), id, mType, diff, req.StockQuantity, userID)
 	}
 
 	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{"message": "Barang berhasil diperbarui."})

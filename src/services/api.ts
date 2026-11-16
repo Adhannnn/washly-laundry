@@ -383,9 +383,13 @@ class ApiService {
   }
 
   async deleteOrder(orderId: string): Promise<void> {
-    await this.request(`/api/orders/${orderId}`, {
-      method: 'DELETE',
-    });
+    try {
+      await this.request(`/api/orders/${orderId}`, {
+        method: 'DELETE',
+      });
+    } catch (err) {
+      console.warn('[api.deleteOrder] backend delete failed, falling back to local storage:', err);
+    }
     storage.deleteOrder(orderId);
   }
 
@@ -427,10 +431,23 @@ class ApiService {
   }
 
   async addInventoryItem(item: Omit<InventoryItem, 'id' | 'updatedAt'>): Promise<InventoryItem> {
-    const data = await this.request<any>('/api/inventory', {
-      method: 'POST',
-      body: JSON.stringify(item),
-    });
+    const payload = {
+      ...item,
+      cost_price: item.costPrice,
+      selling_price: item.sellingPrice,
+      stock_quantity: item.stockQuantity,
+      current_stock: item.stockQuantity,
+      min_stock_alert: item.minStockAlert,
+    };
+    let data: any = null;
+    try {
+      data = await this.request<any>('/api/inventory', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      console.warn('[api.addInventoryItem] backend add failed, falling back to local storage:', err);
+    }
     const created: InventoryItem = {
       ...item,
       id: data?.id || 'inv-' + Date.now(),
@@ -461,10 +478,22 @@ class ApiService {
   }
 
   async updateInventoryItem(itemId: string, updates: Partial<InventoryItem>): Promise<void> {
-    await this.request(`/api/inventory/${itemId}`, {
-      method: 'PUT',
-      body: JSON.stringify(updates),
-    });
+    const payload = {
+      ...updates,
+      cost_price: updates.costPrice,
+      selling_price: updates.sellingPrice,
+      stock_quantity: updates.stockQuantity,
+      current_stock: updates.stockQuantity,
+      min_stock_alert: updates.minStockAlert,
+    };
+    try {
+      await this.request(`/api/inventory/${itemId}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      console.warn('[api.updateInventoryItem] backend update failed, falling back to local storage:', err);
+    }
     storage.updateInventoryItem(itemId, updates);
   }
 

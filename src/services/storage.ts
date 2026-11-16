@@ -637,25 +637,30 @@ class StorageService {
       const orderDate = toLocalDateString(order.createdAt);
       const orderMonth = toLocalMonthString(order.createdAt);
 
-      // Revenue calculation (only if paid)
-      if (order.paymentStatus === 'paid') {
-        if (orderDate === todayStr) {
-          todayRevenue += order.totalAmount;
-          todayKg += order.weightKg;
-        }
-        if (orderMonth === monthStr) {
-          monthRevenue += order.totalAmount;
-          monthKg += order.weightKg;
-        }
+      // Omset (Gross Revenue) & Weight: Count all valid, non-canceled transactions (including Drop-Off)
+      if (orderDate === todayStr) {
+        todayRevenue += order.totalAmount;
+        todayKg += order.weightKg || 0;
+      }
+      if (orderMonth === monthStr) {
+        monthRevenue += order.totalAmount;
+        monthKg += order.weightKg || 0;
+      }
 
+      // Collected money breakdown (Physical Cash & QRIS)
+      const collected = order.paymentStatus === 'paid' ? order.totalAmount : (order.amountPaid || 0);
+      if (orderDate === todayStr && collected > 0) {
         if (order.paymentMethod === 'cash') {
-          cashRevenue += order.totalAmount;
+          cashRevenue += collected;
         } else if (order.paymentMethod === 'qris') {
-          qrisRevenue += order.totalAmount;
+          qrisRevenue += collected;
         }
-      } else {
+      }
+
+      // Receivables tracking (Unpaid / Partial)
+      if (order.paymentStatus !== 'paid') {
         unpaidOrdersCount++;
-        unpaidTotalAmount += order.totalAmount;
+        unpaidTotalAmount += Math.max(0, order.totalAmount - (order.amountPaid || 0));
       }
 
       // Active vs Ready

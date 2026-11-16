@@ -299,6 +299,10 @@ class PrinterService {
       b.twoColumns(`  ${qtyText}`, priceText);
     }
 
+    if (order.weightKg && order.weightKg > 0) {
+      b.twoColumns('  Berat Timbangan', `${order.weightKg} kg`);
+    }
+
     if (order.isExpress) {
       b.twoColumns('  Prioritas', 'KILAT / EXPRESS');
     }

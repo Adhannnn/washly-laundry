@@ -16,6 +16,7 @@ import {
   User,
   Loader2,
   Tag,
+  Edit2,
 } from 'lucide-react';
 import { InventoryItem, OrderItemRetail, PaymentMethod, ProductCategory, ProductCategoryItem, SettingsSubTab } from '../../types';
 import { formatRupiah, formatNumber } from '../../utils/formatters';
@@ -34,6 +35,7 @@ interface RetailPOSTabProps {
     customerName?: string
   ) => Promise<void> | void;
   onAddItem?: (item: Omit<InventoryItem, 'id' | 'updatedAt'>) => void;
+  onUpdateItem?: (itemId: string, updates: Partial<InventoryItem>) => Promise<void> | void;
 }
 
 export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
@@ -43,6 +45,7 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
   onSwitchTab,
   onCompleteRetailSale,
   onAddItem,
+  onUpdateItem,
 }) => {
   const customerNameId = useId();
   const cashAmountId = useId();
@@ -67,6 +70,48 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
   const [newItemUnit, setNewItemUnit] = useState<string>('pcs');
   const [newItemMinStock, setNewItemMinStock] = useState<number>(5);
   const [newItemSku, setNewItemSku] = useState<string>('');
+
+  // Modal State Edit Barang
+  const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
+  const [editName, setEditName] = useState<string>('');
+  const [editCategory, setEditCategory] = useState<ProductCategory>('snack');
+  const [editSellingPrice, setEditSellingPrice] = useState<number>(0);
+  const [editCostPrice, setEditCostPrice] = useState<number>(0);
+  const [editStock, setEditStock] = useState<number>(0);
+  const [editUnit, setEditUnit] = useState<string>('pcs');
+  const [editMinStock, setEditMinStock] = useState<number>(5);
+  const [editSku, setEditSku] = useState<string>('');
+
+  const handleOpenEditModal = (item: InventoryItem, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingItem(item);
+    setEditName(item.name);
+    setEditCategory(item.category);
+    setEditSellingPrice(item.sellingPrice);
+    setEditCostPrice(item.costPrice);
+    setEditStock(item.stockQuantity);
+    setEditUnit(item.unit);
+    setEditMinStock(item.minStockAlert);
+    setEditSku(item.sku);
+  };
+
+  const handleSaveEditItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingItem || !editName.trim()) return;
+    if (onUpdateItem) {
+      await onUpdateItem(editingItem.id, {
+        name: editName.trim(),
+        category: editCategory,
+        sellingPrice: editSellingPrice,
+        costPrice: editCostPrice,
+        stockQuantity: editStock,
+        unit: editUnit.trim() || 'pcs',
+        minStockAlert: editMinStock,
+        sku: editSku.trim() || editingItem.sku,
+      });
+    }
+    setEditingItem(null);
+  };
 
   const generateSku = (cat: ProductCategory) => {
     const prefix = cat === 'snack' ? 'MKN' : cat === 'beverage' ? 'MNM' : cat === 'soap' ? 'SBN' : 'RTL';
@@ -216,6 +261,31 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
           return i;
         })
         .filter((i) => i.quantity > 0)
+    );
+  };
+
+  const handleSetCartQty = (itemId: string, qty: number) => {
+    const inventoryItem = inventory.find((i) => i.id === itemId);
+    if (qty <= 0) {
+      setCart((prev) => prev.filter((i) => i.itemId !== itemId));
+      return;
+    }
+    const maxStock = inventoryItem ? inventoryItem.stockQuantity : qty;
+    const finalQty = Math.min(qty, maxStock);
+    if (qty > maxStock) {
+      alert(`Stok tidak mencukupi. Sisa stok: ${maxStock}`);
+    }
+    setCart((prev) =>
+      prev.map((i) => {
+        if (i.itemId === itemId) {
+          return {
+            ...i,
+            quantity: finalQty,
+            totalPrice: finalQty * i.unitPrice,
+          };
+        }
+        return i;
+      })
     );
   };
 
@@ -432,16 +502,29 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                   )}
 
                   <div>
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 mb-1">
-                      {(() => {
-                        const catObj = categoriesList.find((c) => c.id.toLowerCase() === item.category?.toLowerCase());
-                        return (
-                          <span className="flex items-center gap-1 font-semibold text-slate-500">
-                            <span>{catObj?.icon || '📦'}</span>
-                            <span>{catObj?.name || 'Retail'}</span>
-                          </span>
-                        );
-                      })()}
+                    <div className="flex items-center justify-between gap-1 mb-1">
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                        {(() => {
+                          const catObj = categoriesList.find((c) => c.id.toLowerCase() === item.category?.toLowerCase());
+                          return (
+                            <span className="flex items-center gap-1 font-semibold text-slate-500">
+                              <span>{catObj?.icon || '📦'}</span>
+                              <span>{catObj?.name || 'Retail'}</span>
+                            </span>
+                          );
+                        })()}
+                      </div>
+                      {onUpdateItem && (
+                        <button
+                          type="button"
+                          onClick={(e) => handleOpenEditModal(item, e)}
+                          className="p-1 rounded-md text-slate-400 hover:text-cyan-700 hover:bg-cyan-50 transition-colors z-10"
+                          title="Edit barang & stok"
+                          aria-label={`Edit ${item.name}`}
+                        >
+                          <Edit2 size={13} />
+                        </button>
+                      )}
                     </div>
 
                     <h3 className="font-bold text-slate-900 text-xs sm:text-sm leading-snug line-clamp-2">
@@ -541,9 +624,18 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                         >
                           <Minus size={13} strokeWidth={2.5} />
                         </button>
-                        <span className="w-5 text-center font-bold text-slate-900">
-                          {item.quantity}
-                        </span>
+                        <input
+                          type="number"
+                          min="1"
+                          max={inventory.find((i) => i.id === item.itemId)?.stockQuantity || 999}
+                          value={item.quantity}
+                          onChange={(e) => {
+                            const val = parseInt(e.target.value, 10);
+                            handleSetCartQty(item.itemId, isNaN(val) ? 1 : val);
+                          }}
+                          className="w-10 text-center font-bold text-slate-900 bg-transparent text-xs focus:outline-none focus:ring-1 focus:ring-cyan-500 rounded tabular-nums"
+                          title="Ketik jumlah item manual"
+                        />
                         <button
                           type="button"
                           onClick={() => handleUpdateCartQty(item.itemId, 1)}
@@ -774,17 +866,26 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                       <button
                         type="button"
                         onClick={() => handleUpdateCartQty(item.itemId, -1)}
-                        className="w-6 h-6 rounded-md hover:bg-slate-100 text-slate-800 font-black flex items-center justify-center"
+                        className="w-6 h-6 rounded-md hover:bg-slate-100 text-slate-800 font-black flex items-center justify-center cursor-pointer"
                       >
                         -
                       </button>
-                      <span className="w-5 text-center font-bold text-slate-900">
-                        {item.quantity}
-                      </span>
+                      <input
+                        type="number"
+                        min="1"
+                        max={inventory.find((i) => i.id === item.itemId)?.stockQuantity || 999}
+                        value={item.quantity}
+                        onChange={(e) => {
+                          const val = parseInt(e.target.value, 10);
+                          handleSetCartQty(item.itemId, isNaN(val) ? 1 : val);
+                        }}
+                        className="w-10 text-center font-bold text-slate-900 bg-transparent text-xs focus:outline-none focus:ring-1 focus:ring-cyan-500 rounded tabular-nums"
+                        title="Ketik jumlah item manual"
+                      />
                       <button
                         type="button"
                         onClick={() => handleUpdateCartQty(item.itemId, 1)}
-                        className="w-6 h-6 rounded-md hover:bg-slate-100 text-slate-800 font-black flex items-center justify-center"
+                        className="w-6 h-6 rounded-md hover:bg-slate-100 text-slate-800 font-black flex items-center justify-center cursor-pointer"
                       >
                         +
                       </button>
@@ -1107,6 +1208,131 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                 >
                   <Plus size={16} strokeWidth={2.5} />
                   <span>Simpan ke Etalase</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Edit Produk Retail */}
+      {editingItem && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
+            <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-cyan-100 text-cyan-800 flex items-center justify-center font-bold">
+                  <Edit2 size={16} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-sm">Edit Produk Retail & Stok</h3>
+                  <p className="text-[11px] text-slate-500">Perbarui harga jual, modal, dan jumlah stok</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingItem(null)}
+                className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditItem} className="p-4 sm:p-5 space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Nama Produk / Barang</label>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-cyan-600"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Harga Jual (Rp)</label>
+                  <CurrencyInput
+                    required
+                    placeholder="0"
+                    allowZero={true}
+                    value={editSellingPrice}
+                    onChange={(val) => setEditSellingPrice(val)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-cyan-800 focus:outline-none focus:ring-2 focus:ring-cyan-600 tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Harga Modal (Rp)</label>
+                  <CurrencyInput
+                    placeholder="0"
+                    allowZero={true}
+                    value={editCostPrice}
+                    onChange={(val) => setEditCostPrice(val)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-cyan-600 tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Jumlah Stok Saat Ini</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={editStock}
+                    onChange={(e) => setEditStock(Math.max(0, parseFloat(e.target.value) || 0))}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-black text-slate-900 focus:outline-none focus:ring-2 focus:ring-cyan-600 tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Satuan Unit</label>
+                  <input
+                    type="text"
+                    value={editUnit}
+                    onChange={(e) => setEditUnit(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-cyan-600"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Kode SKU</label>
+                  <input
+                    type="text"
+                    value={editSku}
+                    onChange={(e) => setEditSku(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-cyan-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Min. Alert Stok</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={editMinStock}
+                    onChange={(e) => setEditMinStock(Math.max(1, parseInt(e.target.value) || 1))}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-cyan-600 tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setEditingItem(null)}
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 font-semibold text-xs cursor-pointer transition-colors"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-800 active:scale-95 text-white font-bold text-xs shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+                >
+                  <Check size={16} strokeWidth={2.5} />
+                  <span>Simpan Perubahan</span>
                 </button>
               </div>
             </form>

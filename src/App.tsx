@@ -520,6 +520,10 @@ export function App() {
   const handleUpdateOrderStatus = async (orderId: string, newStatus: OrderStatus) => {
     try {
       await api.updateOrderStatus(orderId, newStatus);
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o))
+      );
+      setSummary(storage.getDashboardSummary());
       await Promise.all([
         refreshOrders(true),
         refreshSummary(true),
@@ -558,6 +562,19 @@ export function App() {
   ) => {
     try {
       await api.updateOrderPayment(orderId, status, amount, method);
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                paymentStatus: status,
+                amountPaid: status === 'paid' ? o.totalAmount : amount,
+                paymentMethod: method,
+              }
+            : o
+        )
+      );
+      setSummary(storage.getDashboardSummary());
       await Promise.all([
         refreshOrders(true),
         refreshSummary(true),
@@ -578,6 +595,9 @@ export function App() {
   const handleDeleteOrder = async (orderId: string) => {
     try {
       await api.deleteOrder(orderId);
+      setOrders((prev) => prev.filter((o) => o.id !== orderId));
+      storage.deleteOrder(orderId);
+      setSummary(storage.getDashboardSummary());
       await Promise.all([
         refreshOrders(true),
         refreshSummary(true),
@@ -585,10 +605,13 @@ export function App() {
       notify('success', 'Pesanan Dihapus', 'Data pesanan telah dihapus dari database.');
     } catch (err: any) {
       console.error('[Delete Order Error]:', err);
+      storage.deleteOrder(orderId);
+      setOrders((prev) => prev.filter((o) => o.id !== orderId));
+      setSummary(storage.getDashboardSummary());
       notify(
         'error',
         'Gagal Menghapus Pesanan',
-        err.message || 'Gagal menghapus data dari database.'
+        err.message || 'Gagal menghapus pesanan dari database server.'
       );
       throw err;
     }
@@ -660,10 +683,17 @@ export function App() {
   const handleUpdateInventoryItem = async (itemId: string, updates: Partial<InventoryItem>) => {
     try {
       await api.updateInventoryItem(itemId, updates);
+      setInventory((prev) =>
+        prev.map((i) => (i.id === itemId ? { ...i, ...updates } : i))
+      );
       await refreshInventory(true);
       notify('success', 'Data Barang Diperbarui', 'Perubahan produk berhasil disimpan.');
     } catch (err: any) {
       console.error('[Update Inventory Item Error]:', err);
+      storage.updateInventoryItem(itemId, updates);
+      setInventory((prev) =>
+        prev.map((i) => (i.id === itemId ? { ...i, ...updates } : i))
+      );
       notify(
         'error',
         'Gagal Memperbarui Barang',
@@ -1035,6 +1065,7 @@ export function App() {
                 }}
                 onCompleteRetailSale={handleCompleteRetailSale}
                 onAddItem={handleAddInventoryItem}
+                onUpdateItem={handleUpdateInventoryItem}
               />
             )}
 

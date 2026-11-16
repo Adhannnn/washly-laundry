@@ -35,17 +35,20 @@ export const needsWashing = (order: LaundryOrder): boolean => {
   }
 
   // 2. Fallback berdasarkan serviceType atau serviceName utama
-  const st = order.serviceType || (order as any).service_type || '';
+  const st = (order.serviceType || (order as any).service_type || '').toLowerCase();
   const sn = (order.serviceName || (order as any).service_name || '').toLowerCase();
 
   if (['iron_only', 'iron_regular', 'iron_express', 'dry_only', 'drop_off_dry'].includes(st)) {
     return false;
   }
 
+  const isDropOff = st.includes('drop_off') || st.includes('dropoff') || sn.includes('drop off') || sn.includes('drop-off') || sn.includes('dropoff');
+
   return (
     ['wash_wet', 'wash_dry', 'wash_iron', 'drop_off_wash', 'drop_off_wash_dry', 'bedcover_small', 'bedcover_large', 'blanket'].includes(st) ||
     sn.includes('cuci') ||
-    sn.includes('wash')
+    sn.includes('wash') ||
+    isDropOff
   );
 };
 
@@ -94,10 +97,13 @@ export const needsDrying = (order: LaundryOrder): boolean => {
     return false;
   }
 
+  const isDropOff = st.includes('drop_off') || st.includes('dropoff') || sn.includes('drop off') || sn.includes('drop-off') || sn.includes('dropoff');
+
   return (
     ['wash_dry', 'wash_iron', 'dry_only', 'drop_off_dry', 'drop_off_wash_dry', 'bedcover_small', 'bedcover_large', 'blanket'].includes(st) ||
     sn.includes('kering') ||
-    sn.includes('dry')
+    sn.includes('dry') ||
+    isDropOff
   );
 };
 

@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   Loader2, // UI spinner for server-side pagination & debounce search
   FileSpreadsheet,
+  XCircle,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { notify } from '../../services/notification';
@@ -221,6 +222,12 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
       // Notifications handled centrally
     } finally {
       setIsSettling(false);
+    }
+  };
+
+  const handleCancelOrder = async (order: LaundryOrder) => {
+    if (confirm(`Batalkan pesanan ${order.invoiceNo}? Transaksi yang dibatalkan tidak akan dihitung ke omset dan kas.`)) {
+      await handleUpdateStatus(order.id, 'canceled');
     }
   };
 
@@ -622,6 +629,18 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                           <Printer size={14} />
                         </button>
 
+
+                        {/* Cancel order button if not already canceled/completed */}
+                        {order.status !== 'canceled' && order.status !== 'completed' && (
+                          <button
+                            type="button"
+                            onClick={() => handleCancelOrder(order)}
+                            className="p-1.5 rounded text-amber-500 hover:text-amber-700 hover:bg-amber-50 transition-colors"
+                            title="Batalkan transaksi ini (keluarkan dari omset)"
+                          >
+                            <XCircle size={14} />
+                          </button>
+                        )}
 
                         {/* Delete button */}
                         <button

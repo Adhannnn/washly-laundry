@@ -260,11 +260,11 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
           </div>
 
           {/* Options summary */}
-          <div className="border-t border-dashed border-slate-300 py-2 space-y-0.5 text-[11px] text-slate-600">
+          <div className="border-t border-dashed border-slate-300 py-2 space-y-1 text-[11px] text-slate-600">
             {order.weightKg > 0 && (
-              <div className="flex justify-between">
-                <span>Berat Total:</span>
-                <span className="font-bold text-slate-900">{order.weightKg} kg</span>
+              <div className="flex justify-between items-center bg-cyan-50/70 px-2 py-1 rounded border border-cyan-100">
+                <span className="font-semibold text-cyan-950">Berat Timbangan:</span>
+                <span className="font-black text-cyan-800 text-xs tabular-nums">{order.weightKg} kg</span>
               </div>
             )}
             {order.isExpress && (
