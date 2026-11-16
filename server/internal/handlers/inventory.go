@@ -77,7 +77,9 @@ func (h *InventoryHandler) GetProducts(w http.ResponseWriter, r *http.Request) {
 	}
 
 	query := fmt.Sprintf(`
-		SELECT id, sku, name, category, unit, cost_price, selling_price, current_stock, min_stock_alert, is_active, created_at, updated_at
+		SELECT id, COALESCE(sku, ''), name, COALESCE(category, 'umum'), COALESCE(unit, 'pcs'), 
+		       COALESCE(cost_price, 0), COALESCE(selling_price, 0), COALESCE(current_stock, 0), 
+		       COALESCE(min_stock_alert, 0), COALESCE(is_active, TRUE), created_at, updated_at
 		FROM products
 		%s
 		ORDER BY category ASC, name ASC
@@ -100,17 +102,13 @@ func (h *InventoryHandler) GetProducts(w http.ResponseWriter, r *http.Request) {
 	items := make([]utils.JSONResponse, 0)
 	for rows.Next() {
 		var p models.Product
-		var sku *string
+		var sku string
 		if err := rows.Scan(&p.ID, &sku, &p.Name, &p.Category, &p.Unit, &p.CostPrice, &p.SellingPrice, &p.CurrentStock, &p.MinStockAlert, &p.IsActive, &p.CreatedAt, &p.UpdatedAt); err == nil {
-			s := ""
-			if sku != nil {
-				s = *sku
-			}
 			items = append(items, utils.JSONResponse{
 				"id":                     p.ID,
 				"name":                   p.Name,
 				"category":               p.Category,
-				"sku":                    s,
+				"sku":                    sku,
 				"cost_price":             p.CostPrice,
 				"selling_price":          p.SellingPrice,
 				"stock_quantity":         p.CurrentStock,

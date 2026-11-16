@@ -24,8 +24,7 @@ import { formatRupiah, formatDateTime } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
 import { PaginationBar } from '../common/PaginationBar';
 import { api } from '../../services/api';
-
-const NON_RETAIL_CATEGORIES = ['soap', 'parfum', 'detergent', 'laundry', 'operasional'];
+import { NON_RETAIL_CATEGORIES } from '../../utils/constants';
 
 interface InventoryTabProps {
   inventory: InventoryItem[];
