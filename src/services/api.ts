@@ -521,9 +521,24 @@ class ApiService {
   }
 
   async addInventoryItem(item: Omit<InventoryItem, 'id' | 'updatedAt'>): Promise<InventoryItem> {
+    const payload = {
+      name: item.name,
+      category: item.category,
+      sku: item.sku,
+      unit: item.unit,
+      cost_price: item.costPrice,
+      costPrice: item.costPrice,
+      selling_price: item.sellingPrice,
+      sellingPrice: item.sellingPrice,
+      stock_quantity: item.stockQuantity,
+      stockQuantity: item.stockQuantity,
+      min_stock_alert: item.minStockAlert,
+      minStockAlert: item.minStockAlert,
+      notes: item.notes,
+    };
     const data = await this.request<any>('/api/inventory', {
       method: 'POST',
-      body: JSON.stringify(item),
+      body: JSON.stringify(payload),
     });
     const created: InventoryItem = {
       ...item,
@@ -540,9 +555,15 @@ class ApiService {
     type: 'in' | 'out_sale' | 'out_wash' | 'adjustment',
     notes: string
   ): Promise<void> {
+    const payload = {
+      delta,
+      quantity: Math.abs(delta),
+      type,
+      notes,
+    };
     await this.request(`/api/inventory/${itemId}/adjust`, {
       method: 'POST',
-      body: JSON.stringify({ delta, type, notes }),
+      body: JSON.stringify(payload),
     });
     storage.adjustStock(itemId, delta, type, notes);
   }
@@ -555,9 +576,16 @@ class ApiService {
   }
 
   async updateInventoryItem(itemId: string, updates: Partial<InventoryItem>): Promise<void> {
+    const payload = {
+      ...updates,
+      cost_price: updates.costPrice !== undefined ? updates.costPrice : (updates as any).cost_price,
+      selling_price: updates.sellingPrice !== undefined ? updates.sellingPrice : (updates as any).selling_price,
+      stock_quantity: updates.stockQuantity !== undefined ? updates.stockQuantity : (updates as any).stock_quantity,
+      min_stock_alert: updates.minStockAlert !== undefined ? updates.minStockAlert : (updates as any).min_stock_alert,
+    };
     await this.request(`/api/inventory/${itemId}`, {
       method: 'PUT',
-      body: JSON.stringify(updates),
+      body: JSON.stringify(payload),
     });
     storage.updateInventoryItem(itemId, updates);
   }
