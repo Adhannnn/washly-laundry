@@ -51,14 +51,11 @@ export const getBackendApiUrl = (): string => {
   if (import.meta.env.DEV && envUrl) {
     return envUrl.trim().replace(/\/$/, '');
   }
-  if (envUrl && !envUrl.includes('washlylaundry.my.id')) {
-    return envUrl;
-  }
 
   // 3. Dynamic Hostname Detection
   if (typeof window !== 'undefined') {
     const host = window.location.hostname;
-    // Development domain (dev.washlylaundry.my.id) or Vercel develop branch preview
+    // Development domain (dev.washlylaundry.my.id) or develop branch preview
     if (host.startsWith('dev.') || host.includes('-git-develop-')) {
       return 'https://dev-api.washlylaundry.my.id';
     }
@@ -68,8 +65,8 @@ export const getBackendApiUrl = (): string => {
     }
   }
 
-  // 4. Production same-origin relative path: Vercel rewrites proxy /api to https://api.washlylaundry.my.id
-  return '';
+  // 4. Production API URL (Direct to Go backend via Cloudflare Tunnel)
+  return envUrl || 'https://api.washlylaundry.my.id';
 };
 
 export const setBackendApiUrl = (url: string): void => {
@@ -88,9 +85,12 @@ class ApiService {
       : {};
 
     let res: Response;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
     try {
       res = await fetch(url, {
         ...options,
+        signal: options?.signal || controller.signal,
         headers: {
           'Content-Type': 'application/json',
           ...authHeader,
@@ -98,12 +98,18 @@ class ApiService {
         },
       });
     } catch (networkErr: any) {
+      if (networkErr?.name === 'AbortError') {
+        console.warn(`[Washly API Timeout] Request to ${url} timed out after 12s`);
+        throw new ApiError('Permintaan ke server memakan waktu terlalu lama (timeout).', 408, networkErr);
+      }
       console.error(`[Washly API Error] Network connection failed for ${url}:`, networkErr);
       throw new ApiError(
         'Gagal terhubung ke server database backend. Pastikan koneksi internet aktif dan server database menyala.',
         0,
         networkErr
       );
+    } finally {
+      clearTimeout(timeoutId);
     }
 
     const contentType = res.headers.get('content-type') || '';
