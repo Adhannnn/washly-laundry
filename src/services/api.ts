@@ -85,9 +85,12 @@ class ApiService {
       : {};
 
     let res: Response;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
     try {
       res = await fetch(url, {
         ...options,
+        signal: options?.signal || controller.signal,
         headers: {
           'Content-Type': 'application/json',
           ...authHeader,
@@ -95,12 +98,18 @@ class ApiService {
         },
       });
     } catch (networkErr: any) {
+      if (networkErr?.name === 'AbortError') {
+        console.warn(`[Washly API Timeout] Request to ${url} timed out after 12s`);
+        throw new ApiError('Permintaan ke server memakan waktu terlalu lama (timeout).', 408, networkErr);
+      }
       console.error(`[Washly API Error] Network connection failed for ${url}:`, networkErr);
       throw new ApiError(
         'Gagal terhubung ke server database backend. Pastikan koneksi internet aktif dan server database menyala.',
         0,
         networkErr
       );
+    } finally {
+      clearTimeout(timeoutId);
     }
 
     const contentType = res.headers.get('content-type') || '';
