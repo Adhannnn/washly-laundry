@@ -139,13 +139,15 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const filteredItems = inventory.filter((item) => {
-    const matchCategory = selectedCategory === 'all' || item.category === selectedCategory;
-    const matchSearch =
-      item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.sku.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchCategory && matchSearch;
-  });
+  const filteredItems = useMemo(() => {
+    return inventory.filter((item) => {
+      const matchCategory = selectedCategory === 'all' || item.category === selectedCategory;
+      const matchSearch =
+        item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        item.sku.toLowerCase().includes(searchQuery.toLowerCase());
+      return matchCategory && matchSearch;
+    });
+  }, [inventory, selectedCategory, searchQuery]);
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / itemsPerPage));
   const paginatedItems = useMemo(() => {
@@ -158,6 +160,20 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
   const [totalServerItems, setTotalServerItems] = useState<number>(inventory.length);
   const [totalServerPages, setTotalServerPages] = useState<number>(1);
   const [isLoadingServerItems, setIsLoadingServerItems] = useState<boolean>(false);
+
+  const fallbackRef = React.useRef({
+    items: paginatedItems,
+    total: filteredItems.length,
+    pages: totalPages,
+  });
+
+  useEffect(() => {
+    fallbackRef.current = {
+      items: paginatedItems,
+      total: filteredItems.length,
+      pages: totalPages,
+    };
+  }, [paginatedItems, filteredItems.length, totalPages]);
 
   const fetchServerInventory = useCallback(async (page: number) => {
     setIsLoadingServerItems(true);
@@ -172,13 +188,13 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
       setTotalServerItems(res.pagination.total_items);
       setTotalServerPages(res.pagination.total_pages);
     } catch {
-      setServerItems(paginatedItems);
-      setTotalServerItems(filteredItems.length);
-      setTotalServerPages(totalPages);
+      setServerItems(fallbackRef.current.items);
+      setTotalServerItems(fallbackRef.current.total);
+      setTotalServerPages(fallbackRef.current.pages);
     } finally {
       setIsLoadingServerItems(false);
     }
-  }, [selectedCategory, searchQuery, itemsPerPage, paginatedItems, filteredItems.length, totalPages]);
+  }, [selectedCategory, searchQuery, itemsPerPage]);
 
   useEffect(() => {
     fetchServerInventory(currentPage);
