@@ -40,8 +40,7 @@ import { storage } from '../../services/storage';
 import { api } from '../../services/api';
 import { formatRupiah, formatNumber } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
-
-const NON_RETAIL_CATEGORIES = ['soap', 'parfum', 'detergent', 'laundry', 'operasional'];
+import { NON_RETAIL_CATEGORIES } from '../../utils/constants';
 
 interface LaundryPOSTabProps {
   services?: LaundryService[];

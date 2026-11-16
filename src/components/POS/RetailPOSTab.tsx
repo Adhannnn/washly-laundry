@@ -19,8 +19,7 @@ import {
 import { InventoryItem, OrderItemRetail, PaymentMethod, ProductCategory, ProductCategoryItem, SettingsSubTab } from '../../types';
 import { formatRupiah, formatNumber } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
-
-const NON_RETAIL_CATEGORIES = ['soap', 'parfum', 'detergent', 'laundry', 'operasional'];
+import { NON_RETAIL_CATEGORIES } from '../../utils/constants';
 
 interface RetailPOSTabProps {
   inventory: InventoryItem[];
@@ -405,7 +404,14 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
               return (
                 <div
                   key={item.id}
-                  onClick={() => handleAddToCart(item)}
+                  onClick={() => {
+                    if (!hasPrice) {
+                      alert(`Harga jual produk "${item.name}" belum diatur (Rp 0). Silakan atur harga jual di menu Stok & Inventaris terlebih dahulu.`);
+                      return;
+                    }
+                    if (!inStock) return;
+                    handleAddToCart(item);
+                  }}
                   className={`p-3.5 rounded-2xl border-2 transition-all flex flex-col justify-between select-none relative group ${
                     !hasPrice
                       ? 'border-amber-200 bg-amber-50/20 hover:border-amber-300 cursor-pointer active:scale-98'
