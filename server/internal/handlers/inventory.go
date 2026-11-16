@@ -364,6 +364,13 @@ func (h *InventoryHandler) AdjustStock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Tentukan arah perubahan kuantitas stok secara konsisten
+	isDeduction := req.Type == "out" || req.Type == "usage" || (req.Delta != nil && *req.Delta < 0)
+	qtyChange := qty
+	if isDeduction {
+		qtyChange = -qty
+	}
+
 	tx, err := h.DB.Pool.Begin(r.Context())
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal memulai transaksi stok.")
@@ -377,11 +384,6 @@ func (h *InventoryHandler) AdjustStock(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		utils.RespondError(w, http.StatusNotFound, "Barang tidak ditemukan.")
 		return
-	}
-
-	qtyChange := qty
-	if req.Type == "usage" || req.Type == "out" || (req.Delta != nil && *req.Delta < 0) {
-		qtyChange = -qty
 	}
 
 	newStock := currentStock + qtyChange
@@ -407,10 +409,10 @@ func (h *InventoryHandler) AdjustStock(w http.ResponseWriter, r *http.Request) {
 		notes = "Penyesuaian stok"
 	}
 
-	mutType := req.Type
-	if mutType == "in" {
+	mutType := "adjustment"
+	if req.Type == "in" || req.Type == "restock" || req.Type == "purchase" {
 		mutType = "purchase"
-	} else if mutType == "out" {
+	} else if req.Type == "out" || req.Type == "usage" {
 		mutType = "usage"
 	}
 
