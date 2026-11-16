@@ -51,14 +51,11 @@ export const getBackendApiUrl = (): string => {
   if (import.meta.env.DEV && envUrl) {
     return envUrl.trim().replace(/\/$/, '');
   }
-  if (envUrl && !envUrl.includes('washlylaundry.my.id')) {
-    return envUrl;
-  }
 
   // 3. Dynamic Hostname Detection
   if (typeof window !== 'undefined') {
     const host = window.location.hostname;
-    // Development domain (dev.washlylaundry.my.id) or Vercel develop branch preview
+    // Development domain (dev.washlylaundry.my.id) or develop branch preview
     if (host.startsWith('dev.') || host.includes('-git-develop-')) {
       return 'https://dev-api.washlylaundry.my.id';
     }
@@ -68,8 +65,8 @@ export const getBackendApiUrl = (): string => {
     }
   }
 
-  // 4. Production same-origin relative path: Vercel rewrites proxy /api to https://api.washlylaundry.my.id
-  return '';
+  // 4. Production API URL (Direct to Go backend via Cloudflare Tunnel)
+  return envUrl || 'https://api.washlylaundry.my.id';
 };
 
 export const setBackendApiUrl = (url: string): void => {
@@ -88,9 +85,12 @@ class ApiService {
       : {};
 
     let res: Response;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
     try {
       res = await fetch(url, {
         ...options,
+        signal: options?.signal || controller.signal,
         headers: {
           'Content-Type': 'application/json',
           ...authHeader,
@@ -98,12 +98,18 @@ class ApiService {
         },
       });
     } catch (networkErr: any) {
+      if (networkErr?.name === 'AbortError') {
+        console.warn(`[Washly API Timeout] Request to ${url} timed out after 12s`);
+        throw new ApiError('Permintaan ke server memakan waktu terlalu lama (timeout).', 408, networkErr);
+      }
       console.error(`[Washly API Error] Network connection failed for ${url}:`, networkErr);
       throw new ApiError(
         'Gagal terhubung ke server database backend. Pastikan koneksi internet aktif dan server database menyala.',
         0,
         networkErr
       );
+    } finally {
+      clearTimeout(timeoutId);
     }
 
     const contentType = res.headers.get('content-type') || '';
@@ -329,9 +335,10 @@ class ApiService {
   async getCustomers(query?: string): Promise<{ id: string; name: string; phone: string; address?: string }[]> {
     try {
       const q = query ? `?q=${encodeURIComponent(query)}` : '';
-      const data = await this.request<any[]>(`/api/customers${q}`);
-      if (Array.isArray(data)) {
-        return data.map((c) => ({
+      const data = await this.request<any>(`/api/customers${q}`);
+      const rawList = Array.isArray(data) ? data : data?.customers;
+      if (Array.isArray(rawList)) {
+        return rawList.map((c: any) => ({
           id: c.id,
           name: c.name,
           phone: c.phone,
@@ -342,6 +349,55 @@ class ApiService {
     } catch {
       return [];
     }
+  }
+
+  async getCustomersPaginated(
+    page = 1,
+    limit = 12,
+    query?: string
+  ): Promise<{
+    customers: {
+      id: string;
+      name: string;
+      phone: string;
+      address?: string;
+      notes?: string;
+      total_orders: number;
+      total_spent: number;
+      created_at: string;
+      updated_at: string;
+    }[];
+    pagination: {
+      page: number;
+      limit: number;
+      total_items: number;
+      total_pages: number;
+    };
+  }> {
+    let url = `/api/customers?page=${page}&limit=${limit}`;
+    if (query) url += `&q=${encodeURIComponent(query)}`;
+    const data = await this.request<any>(url);
+    const rawList = Array.isArray(data) ? data : data?.customers || [];
+    const pagination = data?.pagination || {
+      page,
+      limit,
+      total_items: rawList.length,
+      total_pages: Math.max(1, Math.ceil(rawList.length / limit)),
+    };
+    return {
+      customers: rawList.map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        phone: c.phone || '',
+        address: c.address || '',
+        notes: c.notes || '',
+        total_orders: c.total_orders || 0,
+        total_spent: parseFloat(c.total_spent) || 0,
+        created_at: c.created_at || new Date().toISOString(),
+        updated_at: c.updated_at || new Date().toISOString(),
+      })),
+      pagination,
+    };
   }
 
   async createOrder(order: Omit<LaundryOrder, 'id' | 'invoiceNo' | 'createdAt'>): Promise<LaundryOrder> {
@@ -408,16 +464,17 @@ class ApiService {
 
   // INVENTORY
   async getInventory(): Promise<InventoryItem[]> {
-    const data = await this.request<any[]>('/api/inventory');
-    if (Array.isArray(data)) {
-      const mapped = data.map((i) => ({
+    const data = await this.request<any>('/api/inventory');
+    const rawList = Array.isArray(data) ? data : (data?.items || data?.inventory);
+    if (Array.isArray(rawList)) {
+      const mapped = rawList.map((i: any) => ({
         id: i.id,
         name: i.name,
         category: i.category,
         sku: i.sku,
         costPrice: parseFloat(i.cost_price) || 0,
         sellingPrice: parseFloat(i.selling_price) || 0,
-        stockQuantity: parseFloat(i.stock_quantity) || 0,
+        stockQuantity: parseFloat(i.stock_quantity ?? i.current_stock) || 0,
         unit: i.unit,
         minStockAlert: parseFloat(i.min_stock_alert) || 0,
         autoDeductOnWashKg: parseFloat(i.auto_deduct_on_wash_kg) || 0,
@@ -430,14 +487,61 @@ class ApiService {
     return storage.getInventory();
   }
 
+  async getInventoryPaginated(
+    page = 1,
+    limit = 15,
+    category?: string,
+    search?: string
+  ): Promise<{
+    items: InventoryItem[];
+    pagination: {
+      page: number;
+      limit: number;
+      total_items: number;
+      total_pages: number;
+    };
+  }> {
+    let url = `/api/inventory?page=${page}&limit=${limit}`;
+    if (category && category !== 'all') url += `&category=${encodeURIComponent(category)}`;
+    if (search) url += `&q=${encodeURIComponent(search)}`;
+
+    const data = await this.request<any>(url);
+    const rawList = Array.isArray(data) ? data : (data?.items || data?.inventory || []);
+    const pagination = data?.pagination || {
+      page,
+      limit,
+      total_items: rawList.length,
+      total_pages: Math.max(1, Math.ceil(rawList.length / limit)),
+    };
+    const mapped = rawList.map((i: any) => ({
+      id: i.id,
+      name: i.name,
+      category: i.category,
+      sku: i.sku,
+      costPrice: parseFloat(i.cost_price) || 0,
+      sellingPrice: parseFloat(i.selling_price) || 0,
+      stockQuantity: parseFloat(i.stock_quantity ?? i.current_stock) || 0,
+      unit: i.unit,
+      minStockAlert: parseFloat(i.min_stock_alert) || 0,
+      autoDeductOnWashKg: parseFloat(i.auto_deduct_on_wash_kg) || 0,
+      notes: i.notes,
+      updatedAt: i.updated_at,
+    }));
+    return { items: mapped, pagination };
+  }
+
   async addInventoryItem(item: Omit<InventoryItem, 'id' | 'updatedAt'>): Promise<InventoryItem> {
     const payload = {
       ...item,
       cost_price: item.costPrice,
+      costPrice: item.costPrice,
       selling_price: item.sellingPrice,
+      sellingPrice: item.sellingPrice,
       stock_quantity: item.stockQuantity,
+      stockQuantity: item.stockQuantity,
       current_stock: item.stockQuantity,
       min_stock_alert: item.minStockAlert,
+      minStockAlert: item.minStockAlert,
     };
     let data: any = null;
     try {
@@ -463,9 +567,15 @@ class ApiService {
     type: 'in' | 'out_sale' | 'out_wash' | 'adjustment',
     notes: string
   ): Promise<void> {
+    const payload = {
+      delta,
+      quantity: Math.abs(delta),
+      type,
+      notes,
+    };
     await this.request(`/api/inventory/${itemId}/adjust`, {
       method: 'POST',
-      body: JSON.stringify({ delta, type, notes }),
+      body: JSON.stringify(payload),
     });
     storage.adjustStock(itemId, delta, type, notes);
   }
@@ -480,11 +590,11 @@ class ApiService {
   async updateInventoryItem(itemId: string, updates: Partial<InventoryItem>): Promise<void> {
     const payload = {
       ...updates,
-      cost_price: updates.costPrice,
-      selling_price: updates.sellingPrice,
-      stock_quantity: updates.stockQuantity,
-      current_stock: updates.stockQuantity,
-      min_stock_alert: updates.minStockAlert,
+      cost_price: updates.costPrice !== undefined ? updates.costPrice : (updates as any).cost_price,
+      selling_price: updates.sellingPrice !== undefined ? updates.sellingPrice : (updates as any).selling_price,
+      stock_quantity: updates.stockQuantity !== undefined ? updates.stockQuantity : (updates as any).stock_quantity,
+      current_stock: updates.stockQuantity !== undefined ? updates.stockQuantity : (updates as any).stock_quantity,
+      min_stock_alert: updates.minStockAlert !== undefined ? updates.minStockAlert : (updates as any).min_stock_alert,
     };
     try {
       await this.request(`/api/inventory/${itemId}`, {
@@ -887,9 +997,10 @@ class ApiService {
 
   // EXPENSES (Catat Pengeluaran Harian)
   async getExpenses(): Promise<DailyExpense[]> {
-    const data = await this.request<any[]>('/api/expenses');
-    if (Array.isArray(data)) {
-      const mapped = data.map((e) => ({
+    const data = await this.request<any>('/api/expenses');
+    const rawList = Array.isArray(data) ? data : data?.expenses;
+    if (Array.isArray(rawList)) {
+      const mapped = rawList.map((e: any) => ({
         id: e.id,
         date: e.date || toLocalDateString(e.created_at),
         category: e.category,
@@ -904,6 +1015,50 @@ class ApiService {
       return mapped;
     }
     return storage.getExpenses();
+  }
+
+  async getExpensesPaginated(
+    page = 1,
+    limit = 15,
+    category?: string,
+    startDate?: string,
+    endDate?: string,
+    q?: string
+  ): Promise<{
+    expenses: DailyExpense[];
+    pagination: {
+      page: number;
+      limit: number;
+      total_items: number;
+      total_pages: number;
+    };
+  }> {
+    let url = `/api/expenses?page=${page}&limit=${limit}`;
+    if (category && category !== 'all') url += `&category=${encodeURIComponent(category)}`;
+    if (startDate) url += `&start_date=${encodeURIComponent(startDate)}`;
+    if (endDate) url += `&end_date=${encodeURIComponent(endDate)}`;
+    if (q) url += `&q=${encodeURIComponent(q)}`;
+
+    const data = await this.request<any>(url);
+    const rawList = Array.isArray(data) ? data : data?.expenses || [];
+    const pagination = data?.pagination || {
+      page,
+      limit,
+      total_items: rawList.length,
+      total_pages: Math.max(1, Math.ceil(rawList.length / limit)),
+    };
+    const mapped = rawList.map((e: any) => ({
+      id: e.id,
+      date: e.date || toLocalDateString(e.created_at),
+      category: e.category,
+      categoryName: e.category_name,
+      amount: parseFloat(e.amount) || 0,
+      notes: e.notes || '',
+      recordedBy: e.recorded_by || e.cashier_name || '',
+      createdAt: e.created_at || new Date().toISOString(),
+      updatedAt: e.updated_at,
+    }));
+    return { expenses: mapped, pagination };
   }
 
   async addExpense(expense: Omit<DailyExpense, 'id' | 'createdAt'>): Promise<DailyExpense> {
@@ -1075,7 +1230,7 @@ class ApiService {
   }
 
   // ==========================================
-  // WHATSAPP AUTOMATION (WAHA - Baileys)
+  // WHATSAPP AUTOMATION
   // ==========================================
 
   async getWhatsAppStatus(): Promise<WhatsAppStatus> {
@@ -1086,13 +1241,13 @@ class ApiService {
       return {
         connected: false,
         status: 'OFFLINE',
-        error: e.message || 'Backend API tidak dapat dihubungi atau WAHA offline',
+        error: e.message || 'Layanan WhatsApp tidak dapat dihubungi atau sedang offline',
       };
     }
     return {
       connected: false,
       status: 'OFFLINE',
-      error: 'Backend API tidak dapat dihubungi atau WAHA offline',
+      error: 'Layanan WhatsApp tidak dapat dihubungi atau sedang offline',
     };
   }
 

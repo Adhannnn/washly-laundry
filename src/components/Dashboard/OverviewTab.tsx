@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   DollarSign,
   Scale,
@@ -32,6 +32,8 @@ import {
   toLocalDateString,
 } from '../../utils/formatters';
 import { getNextOrderStatus, needsIroning, isDropOffOrder } from '../../utils/orderWorkflow';
+import { api } from '../../services/api';
+import { PaginationBar } from '../common/PaginationBar';
 
 interface OverviewTabProps {
   summary: DashboardSummary;
@@ -56,11 +58,41 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 }) => {
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
 
+  // Real Server-Side Pagination for Recent Transactions in Overview
+  const [recentOrdersPage, setRecentOrdersPage] = useState<number>(1);
+  const recentOrdersPerPage = 6;
+  const [paginatedOrders, setPaginatedOrders] = useState<LaundryOrder[]>([]);
+  const [totalRecentOrders, setTotalRecentOrders] = useState<number>(orders.length);
+  const [totalRecentPages, setTotalRecentPages] = useState<number>(1);
+  const [isLoadingOrders, setIsLoadingOrders] = useState<boolean>(false);
+
+  const fetchRecentOrders = useCallback(async (page: number) => {
+    setIsLoadingOrders(true);
+    try {
+      const res = await api.getOrdersPaginated(page, recentOrdersPerPage);
+      setPaginatedOrders(res.orders);
+      setTotalRecentOrders(res.pagination.total_items);
+      setTotalRecentPages(res.pagination.total_pages);
+    } catch {
+      const start = (page - 1) * recentOrdersPerPage;
+      setPaginatedOrders(orders.slice(start, start + recentOrdersPerPage));
+      setTotalRecentOrders(orders.length);
+      setTotalRecentPages(Math.max(1, Math.ceil(orders.length / recentOrdersPerPage)));
+    } finally {
+      setIsLoadingOrders(false);
+    }
+  }, [orders, recentOrdersPerPage]);
+
+  useEffect(() => {
+    fetchRecentOrders(recentOrdersPage);
+  }, [recentOrdersPage, fetchRecentOrders]);
+
   const handleUpdateStatus = async (orderId: string, newStatus: OrderStatus) => {
     if (updatingStatusId) return;
     setUpdatingStatusId(orderId);
     try {
       await onUpdateOrderStatus(orderId, newStatus);
+      await fetchRecentOrders(recentOrdersPage);
     } catch (err: any) {
       alert('Gagal memperbarui status pesanan: ' + (err?.message || 'Terjadi kesalahan'));
     } finally {
@@ -73,7 +105,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     ['received', 'washing', 'drying', 'ironing'].includes(o.status)
   );
   const readyOrders = orders.filter((o) => o.status === 'ready');
-  const recentOrders = orders.slice(0, 6);
+  const displayedOrders = paginatedOrders.length > 0 ? paginatedOrders : orders.slice(0, recentOrdersPerPage);
 
   // Filter today's expenses
   const todayDateStr = toLocalDateString();
@@ -703,7 +735,11 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         <div className="flex items-center justify-between mb-4">
           <div>
             <h3 className="font-bold text-slate-900 text-base">Riwayat Transaksi Terkini</h3>
-            <p className="text-xs text-slate-500">6 transaksi terakhir yang tercatat di kasir</p>
+            <p className="text-xs text-slate-500">
+              {totalRecentOrders > 0
+                ? `${totalRecentOrders} transaksi tercatat di kasir`
+                : 'Belum ada transaksi tercatat'}
+            </p>
           </div>
           <button
             onClick={() => onNavigateTab('orders')}
@@ -728,7 +764,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {recentOrders.map((order) => {
+              {displayedOrders.map((order) => {
                 const waUrl = generateWhatsAppReceiptUrl(order, storeProfile);
                 return (
                   <tr key={order.id} className="hover:bg-slate-50/70 transition-colors">
@@ -795,6 +831,17 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             </tbody>
           </table>
         </div>
+
+        <PaginationBar
+          currentPage={recentOrdersPage}
+          totalPages={totalRecentPages}
+          totalItems={totalRecentOrders}
+          itemsPerPage={recentOrdersPerPage}
+          itemCountOnPage={displayedOrders.length}
+          onPageChange={setRecentOrdersPage}
+          isLoading={isLoadingOrders}
+          entityName="transaksi"
+        />
       </div>
     </div>
   );

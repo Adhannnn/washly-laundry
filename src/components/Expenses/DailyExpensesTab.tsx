@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Wallet,
   Plus,
@@ -20,6 +20,8 @@ import {
 import { DailyExpense, ExpenseCategory, StoreProfile, UserSession } from '../../types';
 import { formatRupiah, formatDate, formatDateTime, toLocalDateString, toLocalMonthString } from '../../utils/formatters';
 import { EXPENSE_CATEGORIES } from './ExpenseModal';
+import { PaginationBar } from '../common/PaginationBar';
+import { api } from '../../services/api';
 
 interface DailyExpensesTabProps {
   expenses: DailyExpense[];
@@ -46,6 +48,12 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
 
   // Search filter
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const itemsPerPage = 15;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [periodFilter, customDate, searchQuery]);
 
   // Delete confirmation modal state
   const [expenseToDelete, setExpenseToDelete] = useState<DailyExpense | null>(null);
@@ -97,6 +105,77 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
       return true;
     });
   }, [expenses, periodFilter, customDate, todayStr, yesterdayStr, monthStr, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredExpenses.length / itemsPerPage));
+  const paginatedExpenses = useMemo(() => {
+    const start = (currentPage - 1) * itemsPerPage;
+    return filteredExpenses.slice(start, start + itemsPerPage);
+  }, [filteredExpenses, currentPage, itemsPerPage]);
+
+  // Real Server-Side DB Pagination with LIMIT & OFFSET
+  const [serverExpenses, setServerExpenses] = useState<DailyExpense[]>([]);
+  const [totalServerExpenses, setTotalServerExpenses] = useState<number>(expenses.length);
+  const [totalServerPages, setTotalServerPages] = useState<number>(1);
+  const [isLoadingServer, setIsLoadingServer] = useState<boolean>(false);
+
+  const fallbackExpensesRef = React.useRef({
+    items: paginatedExpenses,
+    total: filteredExpenses.length,
+    pages: totalPages,
+  });
+
+  useEffect(() => {
+    fallbackExpensesRef.current = {
+      items: paginatedExpenses,
+      total: filteredExpenses.length,
+      pages: totalPages,
+    };
+  }, [paginatedExpenses, filteredExpenses.length, totalPages]);
+
+  const fetchServerExpenses = useCallback(async (page: number) => {
+    setIsLoadingServer(true);
+    let startDate = '';
+    let endDate = '';
+    if (periodFilter === 'today') {
+      startDate = todayStr;
+      endDate = todayStr;
+    } else if (periodFilter === 'yesterday') {
+      startDate = yesterdayStr;
+      endDate = yesterdayStr;
+    } else if (periodFilter === 'thisMonth') {
+      startDate = `${monthStr}-01`;
+      endDate = `${monthStr}-31`;
+    } else if (periodFilter === 'custom') {
+      startDate = customDate;
+      endDate = customDate;
+    }
+
+    try {
+      const res = await api.getExpensesPaginated(
+        page,
+        itemsPerPage,
+        undefined,
+        startDate || undefined,
+        endDate || undefined,
+        searchQuery.trim() || undefined
+      );
+      setServerExpenses(res.expenses);
+      setTotalServerExpenses(res.pagination.total_items);
+      setTotalServerPages(res.pagination.total_pages);
+    } catch {
+      setServerExpenses(fallbackExpensesRef.current.items);
+      setTotalServerExpenses(fallbackExpensesRef.current.total);
+      setTotalServerPages(fallbackExpensesRef.current.pages);
+    } finally {
+      setIsLoadingServer(false);
+    }
+  }, [periodFilter, customDate, searchQuery, todayStr, yesterdayStr, monthStr, itemsPerPage]);
+
+  useEffect(() => {
+    fetchServerExpenses(currentPage);
+  }, [currentPage, fetchServerExpenses]);
+
+  const displayedExpenses = serverExpenses.length > 0 || totalServerExpenses === 0 ? serverExpenses : paginatedExpenses;
 
   // Overall KPI Metrics for Expenses
   const metrics = useMemo(() => {
@@ -152,6 +231,7 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
     try {
       await onDeleteExpense(expenseToDelete.id);
       setExpenseToDelete(null);
+      await fetchServerExpenses(currentPage);
     } catch (err: any) {
       alert('Gagal menghapus pengeluaran: ' + (err?.message || 'Terjadi kesalahan'));
     } finally {
@@ -407,7 +487,7 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredExpenses.map((expense) => (
+                displayedExpenses.map((expense) => (
                   <tr key={expense.id} className="hover:bg-slate-50/70 transition-colors">
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <div className="font-semibold text-slate-900">
@@ -486,6 +566,17 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
             )}
           </table>
         </div>
+
+        <PaginationBar
+          currentPage={currentPage}
+          totalPages={totalServerPages}
+          totalItems={totalServerExpenses}
+          itemsPerPage={itemsPerPage}
+          itemCountOnPage={displayedExpenses.length}
+          onPageChange={setCurrentPage}
+          isLoading={isLoadingServer}
+          entityName="pengeluaran"
+        />
       </div>
 
       {/* Delete Confirmation Modal */}

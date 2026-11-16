@@ -174,15 +174,18 @@ ${order.soapFee > 0 ? `• Biaya Sabun: ${formatRupiah(order.soapFee)}\n` : ''}$
 *Metode Bayar:* ${order.paymentMethod.toUpperCase()} (${statusBayar})
 ----------------------------------------
 *Estimasi Selesai:* ${formatDateTime(order.estimatedCompletionAt)}
-${order.notes ? `*Catatan Khusus:* ${order.notes}\n` : ''}${
-  typeof window !== 'undefined'
-    ? `🔍 *Lacak Status Cucian Real-time:*\n${window.location.origin}/?track=${order.invoiceNo}\n`
-    : ''
-}
+${order.notes ? `*Catatan Khusus:* ${order.notes}\n` : ''}🔍 *Lacak Status Cucian Real-time:*\n${getOrderTrackingUrl(order.invoiceNo)}
 ${store.receiptFooterMessage || 'Terima kasih telah mempercayakan pakaian Anda kepada kami!'}
 `;
 
   return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+};
+
+export const getOrderTrackingUrl = (invoiceNo: string): string => {
+  const origin = typeof window !== 'undefined' && window.location.origin
+    ? window.location.origin
+    : 'https://washlylaundry.my.id';
+  return `${origin}/?track=${encodeURIComponent(invoiceNo)}`;
 };
 
 export const generateReadyWhatsAppUrl = (

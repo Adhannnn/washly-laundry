@@ -1,5 +1,5 @@
 import { LaundryOrder, StoreProfile } from '../types';
-import { formatRupiah, formatDateTime } from '../utils/formatters';
+import { formatRupiah, formatDateTime, getOrderTrackingUrl } from '../utils/formatters';
 
 export interface PrinterState {
   connected: boolean;
@@ -350,7 +350,16 @@ class PrinterService {
 
     b.divider();
 
-    // 7. Footer
+    // 7. QR Code Cek Resi / Tracking
+    const trackingUrl = getOrderTrackingUrl(order.invoiceNo);
+    b.alignCenter();
+    b.bold(true).text('SCAN UNTUK CEK STATUS:').feed().bold(false);
+    b.qrCode(trackingUrl);
+    b.feed();
+
+    b.divider();
+
+    // 8. Footer
     b.alignCenter();
     if (storeProfile.receiptFooterMessage) {
       b.text(storeProfile.receiptFooterMessage).feed();
@@ -536,6 +545,35 @@ class EscPosBuilder {
       const pad = Math.max(0, this.maxChars - rightTrim.length);
       this.text(' '.repeat(pad) + rightTrim).feed();
     }
+    return this;
+  }
+
+  /**
+   * Print standard ESC/POS QR Code for 58mm POS thermal printers
+   */
+  public qrCode(data: string, moduleSize = 5): this {
+    const textBytes = new TextEncoder().encode(data);
+    const len = textBytes.length + 3;
+    const pL = len % 256;
+    const pH = Math.floor(len / 256);
+
+    // 1. Select QR Model (Model 2)
+    this.buffer.push(0x1d, 0x28, 0x6b, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00);
+
+    // 2. Set module size (1-16, 5 is standard for 58mm POS thermal)
+    this.buffer.push(0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x43, Math.min(16, Math.max(1, moduleSize)));
+
+    // 3. Set error correction level (49 = Level M, 15% recovery)
+    this.buffer.push(0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x45, 0x31);
+
+    // 4. Store data in symbol storage area
+    this.buffer.push(0x1d, 0x28, 0x6b, pL, pH, 0x31, 0x50, 0x30);
+    for (const b of textBytes) {
+      this.buffer.push(b);
+    }
+
+    // 5. Print the QR code
+    this.buffer.push(0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x51, 0x30);
     return this;
   }
 
