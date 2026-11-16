@@ -51,14 +51,11 @@ export const getBackendApiUrl = (): string => {
   if (import.meta.env.DEV && envUrl) {
     return envUrl.trim().replace(/\/$/, '');
   }
-  if (envUrl && !envUrl.includes('washlylaundry.my.id')) {
-    return envUrl;
-  }
 
   // 3. Dynamic Hostname Detection
   if (typeof window !== 'undefined') {
     const host = window.location.hostname;
-    // Development domain (dev.washlylaundry.my.id) or Vercel develop branch preview
+    // Development domain (dev.washlylaundry.my.id) or develop branch preview
     if (host.startsWith('dev.') || host.includes('-git-develop-')) {
       return 'https://dev-api.washlylaundry.my.id';
     }
@@ -68,8 +65,8 @@ export const getBackendApiUrl = (): string => {
     }
   }
 
-  // 4. Production same-origin relative path: Vercel rewrites proxy /api to https://api.washlylaundry.my.id
-  return '';
+  // 4. Production API URL (Direct to Go backend via Cloudflare Tunnel)
+  return envUrl || 'https://api.washlylaundry.my.id';
 };
 
 export const setBackendApiUrl = (url: string): void => {
