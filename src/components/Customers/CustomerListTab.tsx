@@ -165,6 +165,20 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
   const [totalServerPages, setTotalServerPages] = useState<number>(1);
   const [isLoadingServerCustomers, setIsLoadingServerCustomers] = useState<boolean>(false);
 
+  const fallbackCustomersRef = React.useRef({
+    items: paginatedCustomers,
+    total: filteredCustomers.length,
+    pages: totalPages,
+  });
+
+  useEffect(() => {
+    fallbackCustomersRef.current = {
+      items: paginatedCustomers,
+      total: filteredCustomers.length,
+      pages: totalPages,
+    };
+  }, [paginatedCustomers, filteredCustomers.length, totalPages]);
+
   const fetchServerCustomers = useCallback(async (page: number) => {
     setIsLoadingServerCustomers(true);
     try {
@@ -196,13 +210,13 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
       setTotalServerCustomers(res.pagination.total_items);
       setTotalServerPages(res.pagination.total_pages);
     } catch {
-      setServerCustomers(paginatedCustomers);
-      setTotalServerCustomers(filteredCustomers.length);
-      setTotalServerPages(totalPages);
+      setServerCustomers(fallbackCustomersRef.current.items);
+      setTotalServerCustomers(fallbackCustomersRef.current.total);
+      setTotalServerPages(fallbackCustomersRef.current.pages);
     } finally {
       setIsLoadingServerCustomers(false);
     }
-  }, [itemsPerPage, searchQuery, orders, paginatedCustomers, filteredCustomers.length, totalPages]);
+  }, [itemsPerPage, searchQuery, orders]);
 
   useEffect(() => {
     fetchServerCustomers(currentPage);
