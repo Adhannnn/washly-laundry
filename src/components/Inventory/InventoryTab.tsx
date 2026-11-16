@@ -25,6 +25,8 @@ import { CurrencyInput } from '../common/CurrencyInput';
 import { PaginationBar } from '../common/PaginationBar';
 import { api } from '../../services/api';
 
+const NON_RETAIL_CATEGORIES = ['soap', 'parfum', 'detergent', 'laundry', 'operasional'];
+
 interface InventoryTabProps {
   inventory: InventoryItem[];
   productCategories?: ProductCategoryItem[];
@@ -509,7 +511,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                         <td className="py-3.5 px-4 text-xs font-bold text-slate-900">
                           {item.sellingPrice > 0 ? (
                             formatRupiah(item.sellingPrice)
-                          ) : ['soap', 'parfum', 'detergent', 'laundry', 'operasional'].includes(item.category.toLowerCase()) ? (
+                          ) : NON_RETAIL_CATEGORIES.includes(item.category.toLowerCase()) ? (
                             <span className="text-slate-400 font-normal italic">Hanya Pakai</span>
                           ) : (
                             <span className="text-slate-400 font-normal">Rp 0 (Belum diatur)</span>

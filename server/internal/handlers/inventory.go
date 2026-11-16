@@ -253,12 +253,6 @@ func (h *InventoryHandler) UpdateProduct(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	costPrice := req.GetCostPrice()
-	sellingPrice := req.GetSellingPrice()
-	minStockAlert := req.GetMinStockAlert()
-	hasNewStock := req.StockQuantity != nil || req.StockQuantityAlt != nil
-	newStock := req.GetStockQuantity()
-
 	tx, err := h.DB.Pool.Begin(r.Context())
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal memulai transaksi pembaruan.")
@@ -266,32 +260,80 @@ func (h *InventoryHandler) UpdateProduct(w http.ResponseWriter, r *http.Request)
 	}
 	defer tx.Rollback(r.Context())
 
-	var oldStock float64
-	var oldName string
-	err = tx.QueryRow(r.Context(), `SELECT name, current_stock FROM products WHERE id = $1 FOR UPDATE`, id).Scan(&oldName, &oldStock)
+	var oldStock, oldCostPrice, oldSellingPrice, oldMinStock float64
+	var oldName, oldCategory, oldSKU, oldUnit string
+	err = tx.QueryRow(r.Context(), `
+		SELECT name, category, COALESCE(sku, ''), unit, current_stock, cost_price, selling_price, min_stock_alert 
+		FROM products 
+		WHERE id = $1 FOR UPDATE
+	`, id).Scan(&oldName, &oldCategory, &oldSKU, &oldUnit, &oldStock, &oldCostPrice, &oldSellingPrice, &oldMinStock)
 	if err != nil {
 		utils.RespondError(w, http.StatusNotFound, "Barang tidak ditemukan.")
 		return
 	}
 
+	targetName := oldName
+	if strings.TrimSpace(req.Name) != "" {
+		targetName = strings.TrimSpace(req.Name)
+	}
+
+	targetCategory := oldCategory
+	if strings.TrimSpace(req.Category) != "" {
+		targetCategory = strings.TrimSpace(req.Category)
+	}
+
+	targetSKU := oldSKU
+	if strings.TrimSpace(req.SKU) != "" {
+		targetSKU = strings.TrimSpace(req.SKU)
+	}
+
+	targetUnit := oldUnit
+	if strings.TrimSpace(req.Unit) != "" {
+		targetUnit = strings.TrimSpace(req.Unit)
+	}
+
+	targetCostPrice := oldCostPrice
+	if req.CostPrice != nil {
+		targetCostPrice = *req.CostPrice
+	} else if req.CostPriceAlt != nil {
+		targetCostPrice = *req.CostPriceAlt
+	}
+
+	targetSellingPrice := oldSellingPrice
+	if req.SellingPrice != nil {
+		targetSellingPrice = *req.SellingPrice
+	} else if req.SellingPriceAlt != nil {
+		targetSellingPrice = *req.SellingPriceAlt
+	}
+
+	targetMinStock := oldMinStock
+	if req.MinStockAlert != nil {
+		targetMinStock = *req.MinStockAlert
+	} else if req.MinStockAlertAlt != nil {
+		targetMinStock = *req.MinStockAlertAlt
+	}
+
+	hasNewStock := req.StockQuantity != nil || req.StockQuantityAlt != nil
 	targetStock := oldStock
-	if hasNewStock {
-		targetStock = newStock
+	if req.StockQuantity != nil {
+		targetStock = *req.StockQuantity
+	} else if req.StockQuantityAlt != nil {
+		targetStock = *req.StockQuantityAlt
 	}
 
 	_, err = tx.Exec(r.Context(), `
 		UPDATE products
-		SET name = COALESCE(NULLIF($1, ''), name),
-		    category = COALESCE(NULLIF($2, ''), category),
-		    sku = COALESCE($3, sku),
+		SET name = $1,
+		    category = $2,
+		    sku = $3,
 		    cost_price = $4,
 		    selling_price = $5,
 		    current_stock = $6,
-		    unit = COALESCE(NULLIF($7, ''), unit),
+		    unit = $7,
 		    min_stock_alert = $8,
 		    updated_at = NOW()
 		WHERE id = $9
-	`, req.Name, req.Category, req.SKU, costPrice, sellingPrice, targetStock, req.Unit, minStockAlert, id)
+	`, targetName, targetCategory, targetSKU, targetCostPrice, targetSellingPrice, targetStock, targetUnit, targetMinStock, id)
 
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui barang inventaris.")
@@ -307,15 +349,19 @@ func (h *InventoryHandler) UpdateProduct(w http.ResponseWriter, r *http.Request)
 			userID = &currentUser.ID
 		}
 		mutType := "adjustment"
-		notes := "Penyesuaian stok via edit produk"
+		notes := "Koreksi stok opname via edit produk"
 		if delta > 0 {
 			mutType = "purchase"
 			notes = "Penambahan stok via edit produk"
 		}
-		_, _ = tx.Exec(r.Context(), `
+		_, err = tx.Exec(r.Context(), `
 			INSERT INTO stock_mutations (id, product_id, mutation_type, qty_change, remaining_stock, notes, created_by_user_id)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)
 		`, uuid.New().String(), id, mutType, delta, targetStock, notes, userID)
+		if err != nil {
+			utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat mutasi penyesuaian stok.")
+			return
+		}
 	}
 
 	if err := tx.Commit(r.Context()); err != nil {
@@ -364,8 +410,8 @@ func (h *InventoryHandler) AdjustStock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Tentukan arah perubahan kuantitas stok secara konsisten
-	isDeduction := req.Type == "out" || req.Type == "usage" || (req.Delta != nil && *req.Delta < 0)
+	// Tentukan arah perubahan kuantitas stok secara konsisten dan aman
+	isDeduction := strings.HasPrefix(req.Type, "out") || req.Type == "usage" || (req.Delta != nil && *req.Delta < 0)
 	qtyChange := qty
 	if isDeduction {
 		qtyChange = -qty
@@ -412,7 +458,7 @@ func (h *InventoryHandler) AdjustStock(w http.ResponseWriter, r *http.Request) {
 	mutType := "adjustment"
 	if req.Type == "in" || req.Type == "restock" || req.Type == "purchase" {
 		mutType = "purchase"
-	} else if req.Type == "out" || req.Type == "usage" {
+	} else if strings.HasPrefix(req.Type, "out") || req.Type == "usage" {
 		mutType = "usage"
 	}
 
