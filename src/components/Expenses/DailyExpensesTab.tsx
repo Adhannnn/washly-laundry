@@ -118,6 +118,20 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
   const [totalServerPages, setTotalServerPages] = useState<number>(1);
   const [isLoadingServer, setIsLoadingServer] = useState<boolean>(false);
 
+  const fallbackExpensesRef = React.useRef({
+    items: paginatedExpenses,
+    total: filteredExpenses.length,
+    pages: totalPages,
+  });
+
+  useEffect(() => {
+    fallbackExpensesRef.current = {
+      items: paginatedExpenses,
+      total: filteredExpenses.length,
+      pages: totalPages,
+    };
+  }, [paginatedExpenses, filteredExpenses.length, totalPages]);
+
   const fetchServerExpenses = useCallback(async (page: number) => {
     setIsLoadingServer(true);
     let startDate = '';
@@ -149,13 +163,13 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
       setTotalServerExpenses(res.pagination.total_items);
       setTotalServerPages(res.pagination.total_pages);
     } catch {
-      setServerExpenses(paginatedExpenses);
-      setTotalServerExpenses(filteredExpenses.length);
-      setTotalServerPages(totalPages);
+      setServerExpenses(fallbackExpensesRef.current.items);
+      setTotalServerExpenses(fallbackExpensesRef.current.total);
+      setTotalServerPages(fallbackExpensesRef.current.pages);
     } finally {
       setIsLoadingServer(false);
     }
-  }, [periodFilter, customDate, searchQuery, todayStr, yesterdayStr, monthStr, itemsPerPage, paginatedExpenses, filteredExpenses.length, totalPages]);
+  }, [periodFilter, customDate, searchQuery, todayStr, yesterdayStr, monthStr, itemsPerPage]);
 
   useEffect(() => {
     fetchServerExpenses(currentPage);

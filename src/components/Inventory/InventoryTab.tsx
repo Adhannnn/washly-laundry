@@ -24,6 +24,7 @@ import { formatRupiah, formatDateTime } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
 import { PaginationBar } from '../common/PaginationBar';
 import { api } from '../../services/api';
+import { NON_RETAIL_CATEGORIES } from '../../utils/constants';
 
 interface InventoryTabProps {
   inventory: InventoryItem[];
@@ -139,13 +140,15 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const filteredItems = inventory.filter((item) => {
-    const matchCategory = selectedCategory === 'all' || item.category === selectedCategory;
-    const matchSearch =
-      item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.sku.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchCategory && matchSearch;
-  });
+  const filteredItems = useMemo(() => {
+    return inventory.filter((item) => {
+      const matchCategory = selectedCategory === 'all' || item.category === selectedCategory;
+      const matchSearch =
+        item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        item.sku.toLowerCase().includes(searchQuery.toLowerCase());
+      return matchCategory && matchSearch;
+    });
+  }, [inventory, selectedCategory, searchQuery]);
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / itemsPerPage));
   const paginatedItems = useMemo(() => {
@@ -158,6 +161,20 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
   const [totalServerItems, setTotalServerItems] = useState<number>(inventory.length);
   const [totalServerPages, setTotalServerPages] = useState<number>(1);
   const [isLoadingServerItems, setIsLoadingServerItems] = useState<boolean>(false);
+
+  const fallbackRef = React.useRef({
+    items: paginatedItems,
+    total: filteredItems.length,
+    pages: totalPages,
+  });
+
+  useEffect(() => {
+    fallbackRef.current = {
+      items: paginatedItems,
+      total: filteredItems.length,
+      pages: totalPages,
+    };
+  }, [paginatedItems, filteredItems.length, totalPages]);
 
   const fetchServerInventory = useCallback(async (page: number) => {
     setIsLoadingServerItems(true);
@@ -172,13 +189,13 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
       setTotalServerItems(res.pagination.total_items);
       setTotalServerPages(res.pagination.total_pages);
     } catch {
-      setServerItems(paginatedItems);
-      setTotalServerItems(filteredItems.length);
-      setTotalServerPages(totalPages);
+      setServerItems(fallbackRef.current.items);
+      setTotalServerItems(fallbackRef.current.total);
+      setTotalServerPages(fallbackRef.current.pages);
     } finally {
       setIsLoadingServerItems(false);
     }
-  }, [selectedCategory, searchQuery, itemsPerPage, paginatedItems, filteredItems.length, totalPages]);
+  }, [selectedCategory, searchQuery, itemsPerPage]);
 
   useEffect(() => {
     fetchServerInventory(currentPage);
@@ -491,7 +508,13 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                         </td>
 
                         <td className="py-3.5 px-4 text-xs font-bold text-slate-900">
-                          {item.sellingPrice > 0 ? formatRupiah(item.sellingPrice) : 'Hanya Pakai'}
+                          {item.sellingPrice > 0 ? (
+                            formatRupiah(item.sellingPrice)
+                          ) : NON_RETAIL_CATEGORIES.includes(item.category.toLowerCase()) ? (
+                            <span className="text-slate-400 font-normal italic">Hanya Pakai</span>
+                          ) : (
+                            <span className="text-slate-400 font-normal">Rp 0 (Belum diatur)</span>
+                          )}
                         </td>
 
                         <td className="py-3.5 px-4">
@@ -767,8 +790,15 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                   <label className="block font-bold text-slate-700 mb-1">Stok Awal</label>
                   <input
                     type="number"
-                    value={stockQuantity}
-                    onChange={(e) => setStockQuantity(parseFloat(e.target.value) || 0)}
+                    min="0"
+                    step="any"
+                    value={stockQuantity === 0 ? '' : stockQuantity}
+                    placeholder="0"
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      setStockQuantity(isNaN(val) ? 0 : Math.max(0, val));
+                    }}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
                   />
                 </div>
@@ -777,8 +807,15 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                   <label className="block font-bold text-slate-700 mb-1">Batas Peringatan Stok Tipis</label>
                   <input
                     type="number"
-                    value={minStockAlert}
-                    onChange={(e) => setMinStockAlert(parseFloat(e.target.value) || 0)}
+                    min="0"
+                    step="any"
+                    value={minStockAlert === 0 ? '' : minStockAlert}
+                    placeholder="0"
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      setMinStockAlert(isNaN(val) ? 0 : Math.max(0, val));
+                    }}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
                   />
                 </div>
@@ -937,8 +974,13 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                     type="number"
                     min="0"
                     step="any"
-                    value={editStockQuantity}
-                    onChange={(e) => setEditStockQuantity(Math.max(0, parseFloat(e.target.value) || 0))}
+                    value={editStockQuantity === 0 ? '' : editStockQuantity}
+                    placeholder="0"
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      setEditStockQuantity(isNaN(val) ? 0 : Math.max(0, val));
+                    }}
                     className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-base font-black text-slate-900 bg-white focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
                   />
                   <div className="flex items-center gap-1">
@@ -1008,8 +1050,14 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                   <input
                     type="number"
                     min="0"
-                    value={editMinStockAlert}
-                    onChange={(e) => setEditMinStockAlert(parseFloat(e.target.value) || 0)}
+                    step="any"
+                    value={editMinStockAlert === 0 ? '' : editMinStockAlert}
+                    placeholder="0"
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      setEditMinStockAlert(isNaN(val) ? 0 : Math.max(0, val));
+                    }}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
                   />
                 </div>
@@ -1142,9 +1190,15 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                 </label>
                 <input
                   type="number"
-                  min="1"
-                  value={adjustQty}
-                  onChange={(e) => setAdjustQty(parseFloat(e.target.value) || 0)}
+                  min="0.01"
+                  step="any"
+                  value={adjustQty === 0 ? '' : adjustQty}
+                  placeholder="0"
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => {
+                    const val = parseFloat(e.target.value);
+                    setAdjustQty(isNaN(val) ? 0 : Math.max(0, val));
+                  }}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-base font-extrabold text-slate-900"
                 />
               </div>
