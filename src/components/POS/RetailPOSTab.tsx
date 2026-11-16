@@ -20,6 +20,8 @@ import { InventoryItem, OrderItemRetail, PaymentMethod, ProductCategory, Product
 import { formatRupiah, formatNumber } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
 
+const NON_RETAIL_CATEGORIES = ['soap', 'parfum', 'detergent', 'laundry', 'operasional'];
+
 interface RetailPOSTabProps {
   inventory: InventoryItem[];
   productCategories?: ProductCategoryItem[];
@@ -122,16 +124,18 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
     setSelectedCategory(newItemCategory || 'all');
   };
 
-  // Filter sellable products with sellingPrice > 0
-  const sellableItems = inventory.filter((item) => item.sellingPrice > 0);
+  // Filter sellable items: products with sellingPrice > 0, or retail products where price is not yet configured
+  const sellableItems = inventory.filter(
+    (item) => item.sellingPrice > 0 || !NON_RETAIL_CATEGORIES.includes((item.category || '').toLowerCase())
+  );
 
   const filteredItems = sellableItems.filter((item) => {
     const matchCategory =
       selectedCategory === 'all' ||
-      item.category?.toLowerCase() === selectedCategory.toLowerCase();
+      (item.category || '').toLowerCase() === selectedCategory.toLowerCase();
     const matchSearch =
-      item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.sku.toLowerCase().includes(searchQuery.toLowerCase());
+      (item.name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (item.sku || '').toLowerCase().includes(searchQuery.toLowerCase());
     return matchCategory && matchSearch;
   });
 
@@ -141,6 +145,11 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
   const change = Math.max(0, finalAmountPaid - cartTotal);
 
   const handleAddToCart = (item: InventoryItem) => {
+    if (item.sellingPrice <= 0) {
+      alert(`Harga jual produk "${item.name}" belum diatur (Rp 0). Silakan atur harga jual di menu Stok & Inventaris terlebih dahulu.`);
+      return;
+    }
+
     if (item.stockQuantity <= 0) {
       alert(`Stok produk ${item.name} saat ini habis.`);
       return;
@@ -389,15 +398,18 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-3 gap-3">
             {filteredItems.map((item) => {
               const cartItem = cart.find((i) => i.itemId === item.id);
+              const hasPrice = item.sellingPrice > 0;
               const inStock = item.stockQuantity > 0;
               const isLowStock = inStock && item.stockQuantity <= item.minStockAlert;
 
               return (
                 <div
                   key={item.id}
-                  onClick={() => inStock && handleAddToCart(item)}
+                  onClick={() => handleAddToCart(item)}
                   className={`p-3.5 rounded-2xl border-2 transition-all flex flex-col justify-between select-none relative group ${
-                    !inStock
+                    !hasPrice
+                      ? 'border-amber-200 bg-amber-50/20 hover:border-amber-300 cursor-pointer active:scale-98'
+                      : !inStock
                       ? 'border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed'
                       : cartItem
                       ? 'border-cyan-600 bg-cyan-50/40 shadow-xs cursor-pointer active:scale-98'
@@ -431,9 +443,15 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
 
                   <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between gap-1">
                     <div>
-                      <div className="text-xs sm:text-sm font-black text-cyan-800 tabular-nums">
-                        {formatRupiah(item.sellingPrice)}
-                      </div>
+                      {hasPrice ? (
+                        <div className="text-xs sm:text-sm font-black text-cyan-800 tabular-nums">
+                          {formatRupiah(item.sellingPrice)}
+                        </div>
+                      ) : (
+                        <div className="text-[11px] font-bold text-amber-800">
+                          Rp 0 (Belum diatur)
+                        </div>
+                      )}
                       <div className="text-[10px] font-semibold text-slate-500">
                         {inStock ? (
                           isLowStock ? (
@@ -447,17 +465,23 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                       </div>
                     </div>
 
-                    <div
-                      className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-sm transition-colors ${
-                        !inStock
-                          ? 'bg-slate-200 text-slate-400'
-                          : cartItem
-                          ? 'bg-cyan-700 text-white shadow-xs'
-                          : 'bg-slate-100 text-slate-700 group-hover:bg-cyan-600 group-hover:text-white'
-                      }`}
-                    >
-                      <Plus size={16} strokeWidth={2.5} />
-                    </div>
+                    {!hasPrice ? (
+                      <span className="px-2 py-1 rounded-lg bg-amber-100 text-amber-900 text-[10px] font-bold">
+                        Atur Harga
+                      </span>
+                    ) : (
+                      <div
+                        className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-sm transition-colors ${
+                          !inStock
+                            ? 'bg-slate-200 text-slate-400'
+                            : cartItem
+                            ? 'bg-cyan-700 text-white shadow-xs'
+                            : 'bg-slate-100 text-slate-700 group-hover:bg-cyan-600 group-hover:text-white'
+                        }`}
+                      >
+                        <Plus size={16} strokeWidth={2.5} />
+                      </div>
+                    )}
                   </div>
                 </div>
               );

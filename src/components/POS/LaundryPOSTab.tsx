@@ -41,6 +41,8 @@ import { api } from '../../services/api';
 import { formatRupiah, formatNumber } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
 
+const NON_RETAIL_CATEGORIES = ['soap', 'parfum', 'detergent', 'laundry', 'operasional'];
+
 interface LaundryPOSTabProps {
   services?: LaundryService[];
   serviceCategories?: ServiceCategoryItem[];
@@ -321,6 +323,14 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   };
 
   const handleAddRetailItem = (item: InventoryItem) => {
+    if (item.sellingPrice <= 0) {
+      alert(`Harga jual produk "${item.name}" belum diatur (Rp 0). Silakan atur harga jual di menu Stok & Inventaris terlebih dahulu.`);
+      return;
+    }
+    if (item.stockQuantity <= 0) {
+      alert(`Stok produk "${item.name}" saat ini habis.`);
+      return;
+    }
     setRetailItems((prev) => {
       const existing = prev.find((i) => i.itemId === item.id);
       if (existing) {
@@ -559,20 +569,22 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
       ? serviceOptions
       : serviceOptions.filter((s) => s.category === serviceCategory);
 
-  // Available Retail Products (sellingPrice > 0)
-  const retailProducts = inventory.filter((item) => item.sellingPrice > 0);
+  // Available Retail Products (sellingPrice > 0, or retail products without price configured)
+  const retailProducts = inventory.filter(
+    (item) => item.sellingPrice > 0 || !NON_RETAIL_CATEGORIES.includes((item.category || '').toLowerCase())
+  );
 
   const filteredRetailProducts = retailProducts.filter((item) => {
     // Dynamic Category Filter
-    if (retailCategory !== 'all' && item.category?.toLowerCase() !== retailCategory.toLowerCase()) {
+    if (retailCategory !== 'all' && (item.category || '').toLowerCase() !== retailCategory.toLowerCase()) {
       return false;
     }
 
     // Search Query Filter
     if (retailSearchQuery.trim()) {
       const q = retailSearchQuery.toLowerCase().trim();
-      const matchName = item.name.toLowerCase().includes(q);
-      const matchSku = item.sku?.toLowerCase().includes(q);
+      const matchName = (item.name || '').toLowerCase().includes(q);
+      const matchSku = (item.sku || '').toLowerCase().includes(q);
       return matchName || matchSku;
     }
     return true;
@@ -1478,6 +1490,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                 {filteredRetailProducts.map((item) => {
                   const cartItem = retailItems.find((r) => r.itemId === item.id);
                   const selectedQty = cartItem ? cartItem.quantity : 0;
+                  const hasPrice = item.sellingPrice > 0;
                   const isOutOfStock = item.stockQuantity <= 0;
                   const isLowStock = !isOutOfStock && item.stockQuantity <= item.minStockAlert;
 
@@ -1485,7 +1498,9 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                     <div
                       key={item.id}
                       className={`p-3 rounded-xl border-2 transition-all flex flex-col justify-between select-none ${
-                        isOutOfStock
+                        !hasPrice
+                          ? 'border-amber-200 bg-amber-50/20 hover:border-amber-300'
+                          : isOutOfStock
                           ? 'border-slate-200 bg-slate-50/70 opacity-60'
                           : selectedQty > 0
                           ? 'border-cyan-600 bg-cyan-50/50 shadow-2xs ring-1 ring-cyan-600/30'
@@ -1530,11 +1545,25 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
                       {/* Bottom Price & Add/Counter Actions */}
                       <div className="flex items-center justify-between pt-2.5 mt-2 border-t border-slate-100">
-                        <span className="text-xs font-black text-cyan-800 tabular-nums">
-                          {formatRupiah(item.sellingPrice)}
-                        </span>
+                        {hasPrice ? (
+                          <span className="text-xs font-black text-cyan-800 tabular-nums">
+                            {formatRupiah(item.sellingPrice)}
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-bold text-amber-800">
+                            Rp 0 (Belum diatur)
+                          </span>
+                        )}
 
-                        {isOutOfStock ? (
+                        {!hasPrice ? (
+                          <button
+                            type="button"
+                            onClick={() => handleAddRetailItem(item)}
+                            className="px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-[10px] flex items-center gap-1 transition-all cursor-pointer"
+                          >
+                            Atur Harga
+                          </button>
+                        ) : isOutOfStock ? (
                           <span className="text-[10px] text-slate-400 font-bold">Habis</span>
                         ) : selectedQty > 0 ? (
                           <div className="flex items-center gap-1">
