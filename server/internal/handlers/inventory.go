@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -144,14 +145,58 @@ func (h *InventoryHandler) GetProducts(w http.ResponseWriter, r *http.Request) {
 }
 
 type CreateProductRequest struct {
-	Name          string  `json:"name"`
-	Category      string  `json:"category"`
-	SKU           string  `json:"sku"`
-	CostPrice     float64 `json:"cost_price"`
-	SellingPrice  float64 `json:"selling_price"`
-	StockQuantity float64 `json:"stock_quantity"`
-	Unit          string  `json:"unit"`
-	MinStockAlert float64 `json:"min_stock_alert"`
+	Name             string   `json:"name"`
+	Category         string   `json:"category"`
+	SKU              string   `json:"sku"`
+	CostPrice        *float64 `json:"cost_price"`
+	CostPriceAlt     *float64 `json:"costPrice"`
+	SellingPrice     *float64 `json:"selling_price"`
+	SellingPriceAlt  *float64 `json:"sellingPrice"`
+	StockQuantity    *float64 `json:"stock_quantity"`
+	StockQuantityAlt *float64 `json:"stockQuantity"`
+	Unit             string   `json:"unit"`
+	MinStockAlert    *float64 `json:"min_stock_alert"`
+	MinStockAlertAlt *float64 `json:"minStockAlert"`
+}
+
+func (r *CreateProductRequest) GetCostPrice() float64 {
+	if r.CostPrice != nil {
+		return *r.CostPrice
+	}
+	if r.CostPriceAlt != nil {
+		return *r.CostPriceAlt
+	}
+	return 0
+}
+
+func (r *CreateProductRequest) GetSellingPrice() float64 {
+	if r.SellingPrice != nil {
+		return *r.SellingPrice
+	}
+	if r.SellingPriceAlt != nil {
+		return *r.SellingPriceAlt
+	}
+	return 0
+}
+
+func (r *CreateProductRequest) GetStockQuantity() float64 {
+	if r.StockQuantity != nil {
+		return *r.StockQuantity
+	}
+	if r.StockQuantityAlt != nil {
+		return *r.StockQuantityAlt
+	}
+	return 0
+}
+
+func (r *CreateProductRequest) GetMinStockAlert() float64 {
+	if r.MinStockAlert != nil {
+		return *r.MinStockAlert
+	}
+	if r.MinStockAlertAlt != nil {
+		return *r.MinStockAlertAlt
+	}
+	return 5
 }
 
 func (h *InventoryHandler) CreateProduct(w http.ResponseWriter, r *http.Request) {
@@ -167,15 +212,17 @@ func (h *InventoryHandler) CreateProduct(w http.ResponseWriter, r *http.Request)
 	if req.Category == "" {
 		req.Category = "retail_goods"
 	}
-	if req.MinStockAlert <= 0 {
-		req.MinStockAlert = 5
-	}
+
+	costPrice := req.GetCostPrice()
+	sellingPrice := req.GetSellingPrice()
+	stockQuantity := req.GetStockQuantity()
+	minStockAlert := req.GetMinStockAlert()
 
 	id := "prd_" + uuid.New().String()
 	_, err := h.DB.Pool.Exec(r.Context(), `
 		INSERT INTO products (id, sku, name, category, unit, cost_price, selling_price, current_stock, min_stock_alert)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-	`, id, req.SKU, req.Name, req.Category, req.Unit, req.CostPrice, req.SellingPrice, req.StockQuantity, req.MinStockAlert)
+	`, id, req.SKU, req.Name, req.Category, req.Unit, costPrice, sellingPrice, stockQuantity, minStockAlert)
 
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal menambahkan barang ke inventaris.")
@@ -183,7 +230,7 @@ func (h *InventoryHandler) CreateProduct(w http.ResponseWriter, r *http.Request)
 	}
 
 	// Record initial stock mutation if quantity > 0
-	if req.StockQuantity > 0 {
+	if stockQuantity > 0 {
 		currentUser := middleware.GetUserFromContext(r.Context())
 		var userID *string
 		if currentUser != nil {
@@ -192,7 +239,7 @@ func (h *InventoryHandler) CreateProduct(w http.ResponseWriter, r *http.Request)
 		_, _ = h.DB.Pool.Exec(r.Context(), `
 			INSERT INTO stock_mutations (id, product_id, mutation_type, qty_change, remaining_stock, notes, created_by_user_id)
 			VALUES ($1, $2, 'purchase', $3, $4, 'Stok awal barang', $5)
-		`, uuid.New().String(), id, req.StockQuantity, req.StockQuantity, userID)
+		`, uuid.New().String(), id, stockQuantity, stockQuantity, userID)
 	}
 
 	utils.RespondJSON(w, http.StatusCreated, utils.JSONResponse{"id": id, "name": req.Name})
@@ -206,21 +253,73 @@ func (h *InventoryHandler) UpdateProduct(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	_, err := h.DB.Pool.Exec(r.Context(), `
+	costPrice := req.GetCostPrice()
+	sellingPrice := req.GetSellingPrice()
+	minStockAlert := req.GetMinStockAlert()
+	hasNewStock := req.StockQuantity != nil || req.StockQuantityAlt != nil
+	newStock := req.GetStockQuantity()
+
+	tx, err := h.DB.Pool.Begin(r.Context())
+	if err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal memulai transaksi pembaruan.")
+		return
+	}
+	defer tx.Rollback(r.Context())
+
+	var oldStock float64
+	var oldName string
+	err = tx.QueryRow(r.Context(), `SELECT name, current_stock FROM products WHERE id = $1 FOR UPDATE`, id).Scan(&oldName, &oldStock)
+	if err != nil {
+		utils.RespondError(w, http.StatusNotFound, "Barang tidak ditemukan.")
+		return
+	}
+
+	targetStock := oldStock
+	if hasNewStock {
+		targetStock = newStock
+	}
+
+	_, err = tx.Exec(r.Context(), `
 		UPDATE products
 		SET name = COALESCE(NULLIF($1, ''), name),
 		    category = COALESCE(NULLIF($2, ''), category),
 		    sku = COALESCE($3, sku),
 		    cost_price = $4,
 		    selling_price = $5,
-		    unit = COALESCE(NULLIF($6, ''), unit),
-		    min_stock_alert = $7,
+		    current_stock = $6,
+		    unit = COALESCE(NULLIF($7, ''), unit),
+		    min_stock_alert = $8,
 		    updated_at = NOW()
-		WHERE id = $8
-	`, req.Name, req.Category, req.SKU, req.CostPrice, req.SellingPrice, req.Unit, req.MinStockAlert, id)
+		WHERE id = $9
+	`, req.Name, req.Category, req.SKU, costPrice, sellingPrice, targetStock, req.Unit, minStockAlert, id)
 
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui barang inventaris.")
+		return
+	}
+
+	// Record stock mutation if stock changed during edit
+	if hasNewStock && targetStock != oldStock {
+		delta := targetStock - oldStock
+		currentUser := middleware.GetUserFromContext(r.Context())
+		var userID *string
+		if currentUser != nil {
+			userID = &currentUser.ID
+		}
+		mutType := "adjustment"
+		notes := "Penyesuaian stok via edit produk"
+		if delta > 0 {
+			mutType = "purchase"
+			notes = "Penambahan stok via edit produk"
+		}
+		_, _ = tx.Exec(r.Context(), `
+			INSERT INTO stock_mutations (id, product_id, mutation_type, qty_change, remaining_stock, notes, created_by_user_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`, uuid.New().String(), id, mutType, delta, targetStock, notes, userID)
+	}
+
+	if err := tx.Commit(r.Context()); err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal menyimpan pembaruan.")
 		return
 	}
 
@@ -238,17 +337,30 @@ func (h *InventoryHandler) DeleteProduct(w http.ResponseWriter, r *http.Request)
 }
 
 type StockAdjustmentRequest struct {
-	Type        string  `json:"type"` // 'restock' | 'adjustment' | 'usage'
-	Quantity    float64 `json:"quantity"`
-	CostOrPrice float64 `json:"cost_or_price"`
-	Notes       string  `json:"notes"`
+	Type        string   `json:"type"` // 'restock' | 'adjustment' | 'usage' | 'in' | 'out'
+	Quantity    *float64 `json:"quantity"`
+	Delta       *float64 `json:"delta"`
+	CostOrPrice float64  `json:"cost_or_price"`
+	Notes       string   `json:"notes"`
 }
 
 func (h *InventoryHandler) AdjustStock(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var req StockAdjustmentRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Quantity <= 0 {
-		utils.RespondError(w, http.StatusBadRequest, "Jumlah stok harus lebih dari 0.")
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		utils.RespondError(w, http.StatusBadRequest, "Format data tidak valid.")
+		return
+	}
+
+	var qty float64
+	if req.Quantity != nil && *req.Quantity > 0 {
+		qty = *req.Quantity
+	} else if req.Delta != nil && *req.Delta != 0 {
+		qty = math.Abs(*req.Delta)
+	}
+
+	if qty <= 0 {
+		utils.RespondError(w, http.StatusBadRequest, "Jumlah perubahan stok harus lebih dari 0.")
 		return
 	}
 
@@ -267,9 +379,9 @@ func (h *InventoryHandler) AdjustStock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	qtyChange := req.Quantity
-	if req.Type == "usage" || req.Type == "out" {
-		qtyChange = -req.Quantity
+	qtyChange := qty
+	if req.Type == "usage" || req.Type == "out" || (req.Delta != nil && *req.Delta < 0) {
+		qtyChange = -qty
 	}
 
 	newStock := currentStock + qtyChange
@@ -290,10 +402,22 @@ func (h *InventoryHandler) AdjustStock(w http.ResponseWriter, r *http.Request) {
 		userID = &currentUser.ID
 	}
 
+	notes := req.Notes
+	if notes == "" {
+		notes = "Penyesuaian stok"
+	}
+
+	mutType := req.Type
+	if mutType == "in" {
+		mutType = "purchase"
+	} else if mutType == "out" {
+		mutType = "usage"
+	}
+
 	_, err = tx.Exec(r.Context(), `
 		INSERT INTO stock_mutations (id, product_id, mutation_type, qty_change, remaining_stock, notes, created_by_user_id)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
-	`, uuid.New().String(), id, req.Type, qtyChange, newStock, req.Notes, userID)
+	`, uuid.New().String(), id, mutType, qtyChange, newStock, notes, userID)
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat mutasi stok.")
 		return
