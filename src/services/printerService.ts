@@ -299,6 +299,10 @@ class PrinterService {
       b.twoColumns(`  ${qtyText}`, priceText);
     }
 
+    if (order.weightKg && order.weightKg > 0) {
+      b.twoColumns('  Berat Timbangan', `${order.weightKg} kg`);
+    }
+
     if (order.isExpress) {
       b.twoColumns('  Prioritas', 'KILAT / EXPRESS');
     }
@@ -366,6 +370,100 @@ class PrinterService {
 
     // Feed lines past the serrated tear bar of Eppos EP-5881
     b.feed(4);
+
+    await this.write(b.build());
+    return true;
+  }
+
+  /**
+   * Print 58mm Closing Shift Slip (Struk Tutup Kasir)
+   */
+  public async printClosingSlipReceipt(data: {
+    periodLabel: string;
+    printTime: string;
+    totalOrdersCount: number;
+    totalLaundryKg: number;
+    totalGrossRevenue: number;
+    totalRealCashIn: number;
+    totalPeriodExpenses: number;
+    netCashIn: number;
+    netProfit: number;
+    totalUnpaidReceivables: number;
+    cashAmount: number;
+    qrisAmount: number;
+    transferAmount: number;
+    cashBalanceInDrawer: number;
+    storeProfile: StoreProfile;
+  }): Promise<boolean> {
+    const b = new EscPosBuilder();
+    const { storeProfile } = data;
+
+    // 1. Header Toko
+    b.init()
+      .alignCenter()
+      .bold(true)
+      .doubleHeight(true)
+      .text((storeProfile.storeName || 'WASHLY LAUNDRY').toUpperCase())
+      .feed()
+      .doubleHeight(false)
+      .bold(false)
+      .text('LAPORAN TUTUP KASIR')
+      .feed();
+
+    if (storeProfile.address) {
+      b.text(storeProfile.address).feed();
+    }
+
+    b.divider();
+
+    // 2. Info Periode & Waktu
+    b.alignLeft().bold(false);
+    b.twoColumns('Periode', data.periodLabel);
+    b.twoColumns('Waktu Cetak', data.printTime);
+    b.twoColumns('Total Nota', `${data.totalOrdersCount} Transaksi`);
+    b.twoColumns('Total Berat', `${data.totalLaundryKg.toFixed(1)} Kg`);
+
+    b.divider();
+
+    // 3. Ringkasan Omzet & Keuangan
+    b.bold(true);
+    b.twoColumns('TOTAL OMZET', formatRupiah(data.totalGrossRevenue));
+    b.twoColumns('UANG DITERIMA', formatRupiah(data.totalRealCashIn));
+    b.bold(false);
+    b.twoColumns('Pengeluaran Kas', `-${formatRupiah(data.totalPeriodExpenses)}`);
+    b.bold(true);
+    b.twoColumns('ARUS KAS BERSIH', formatRupiah(data.netCashIn));
+    b.bold(false);
+    b.twoColumns('Piutang Tertunda', formatRupiah(data.totalUnpaidReceivables));
+
+    b.divider();
+
+    // 4. Rekonsiliasi Kas Laci
+    b.bold(true).text('REKONSILIASI KAS LACI:').feed().bold(false);
+    b.twoColumns('1. Tunai di Laci', formatRupiah(data.cashAmount));
+    b.twoColumns('2. Pengeluaran Tunai', `-${formatRupiah(data.totalPeriodExpenses)}`);
+    b.bold(true);
+    b.twoColumns('Sisa Kas di Laci', formatRupiah(data.cashBalanceInDrawer));
+    b.bold(false);
+
+    b.divider();
+
+    // 5. Pembayaran Digital / Non-Tunai
+    b.bold(true).text('NON-TUNAI (DIGITAL):').feed().bold(false);
+    b.twoColumns('1. QRIS', formatRupiah(data.qrisAmount));
+    b.twoColumns('2. Transfer Bank', formatRupiah(data.transferAmount));
+    b.bold(true);
+    b.twoColumns('Total Digital', formatRupiah(data.qrisAmount + data.transferAmount));
+    b.bold(false);
+
+    b.divider();
+
+    // 6. Tanda Tangan Kasir
+    b.alignCenter();
+    b.text('Kasir Bertugas    Supervisor').feed(3);
+    b.text('( ............ )  ( ............ )').feed();
+    b.divider();
+    b.text('Dicetak otomatis dari Washly POS').feed(4);
 
     await this.write(b.build());
     return true;

@@ -35,18 +35,68 @@ export const needsWashing = (order: LaundryOrder): boolean => {
   }
 
   // 2. Fallback berdasarkan serviceType atau serviceName utama
-  const st = order.serviceType || (order as any).service_type || '';
+  const st = (order.serviceType || (order as any).service_type || '').toLowerCase();
   const sn = (order.serviceName || (order as any).service_name || '').toLowerCase();
 
   if (['iron_only', 'iron_regular', 'iron_express', 'dry_only', 'drop_off_dry'].includes(st)) {
     return false;
   }
 
+  const isDropOff = st.includes('drop_off') || st.includes('dropoff') || sn.includes('drop off') || sn.includes('drop-off') || sn.includes('dropoff');
+
   return (
     ['wash_wet', 'wash_dry', 'wash_iron', 'drop_off_wash', 'drop_off_wash_dry', 'bedcover_small', 'bedcover_large', 'blanket'].includes(st) ||
     sn.includes('cuci') ||
-    sn.includes('wash')
+    sn.includes('wash') ||
+    isDropOff
   );
+};
+
+/**
+ * Mendeteksi apakah pesanan bertipe Drop-Off (layanan titip/antar-jemput).
+ */
+export const isDropOffOrder = (order: Partial<LaundryOrder> | any): boolean => {
+  if (!order) return false;
+
+  const ot = (order.orderType || order.order_type || '').toLowerCase();
+  if (ot === 'drop_off' || ot === 'dropoff' || ot.includes('drop')) return true;
+
+  const st = (order.serviceType || order.service_type || '').toLowerCase();
+  const sn = (order.serviceName || order.service_name || '').toLowerCase();
+  if (
+    st.includes('drop_off') ||
+    st.includes('dropoff') ||
+    st.includes('drop_') ||
+    sn.includes('drop off') ||
+    sn.includes('drop-off') ||
+    sn.includes('dropoff')
+  ) {
+    return true;
+  }
+
+  // Check selectedServices or items
+  const items = order.selectedServices || order.items || [];
+  if (Array.isArray(items) && items.length > 0) {
+    const hasDropSvc = items.some((s: any) => {
+      const sId = (s.id || s.service_id || '').toLowerCase();
+      const sName = (s.name || s.item_name || '').toLowerCase();
+      const sCat = (s.category || '').toLowerCase();
+      return (
+        sId.includes('drop_off') ||
+        sId.includes('dropoff') ||
+        sCat.includes('drop') ||
+        sName.includes('drop off') ||
+        sName.includes('drop-off') ||
+        sName.includes('dropoff')
+      );
+    });
+    if (hasDropSvc) return true;
+  }
+
+  if (typeof order.dropOffFee === 'number' && order.dropOffFee > 0) return true;
+  if (order.dropOffType && order.dropOffType !== 'customer_drop') return true;
+
+  return false;
 };
 
 /**
@@ -94,10 +144,13 @@ export const needsDrying = (order: LaundryOrder): boolean => {
     return false;
   }
 
+  const isDropOff = st.includes('drop_off') || st.includes('dropoff') || sn.includes('drop off') || sn.includes('drop-off') || sn.includes('dropoff');
+
   return (
     ['wash_dry', 'wash_iron', 'dry_only', 'drop_off_dry', 'drop_off_wash_dry', 'bedcover_small', 'bedcover_large', 'blanket'].includes(st) ||
     sn.includes('kering') ||
-    sn.includes('dry')
+    sn.includes('dry') ||
+    isDropOff
   );
 };
 

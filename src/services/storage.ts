@@ -18,6 +18,7 @@ import {
   ServiceCategoryItem,
 } from '../types';
 import { toLocalDateString, toLocalMonthString } from '../utils/formatters';
+import { isDropOffOrder } from '../utils/orderWorkflow';
 import {
   defaultStoreProfile,
   defaultPricingConfig,
@@ -630,32 +631,50 @@ class StorageService {
     let unpaidTotalAmount = 0;
     let readyOrdersCount = 0;
     let activeOrdersCount = 0;
+    let todayDropOffOrdersCount = 0;
+    let todayDropOffRevenue = 0;
+    let monthDropOffOrdersCount = 0;
+    let monthDropOffRevenue = 0;
 
     orders.forEach(order => {
       if (order.status === 'canceled') return;
 
       const orderDate = toLocalDateString(order.createdAt);
       const orderMonth = toLocalMonthString(order.createdAt);
+      const isDropOff = isDropOffOrder(order);
 
-      // Revenue calculation (only if paid)
-      if (order.paymentStatus === 'paid') {
-        if (orderDate === todayStr) {
-          todayRevenue += order.totalAmount;
-          todayKg += order.weightKg;
+      // Omset (Gross Revenue) & Weight: Count all valid, non-canceled transactions (including Drop-Off)
+      if (orderDate === todayStr) {
+        todayRevenue += order.totalAmount;
+        todayKg += order.weightKg || 0;
+        if (isDropOff) {
+          todayDropOffOrdersCount++;
+          todayDropOffRevenue += order.totalAmount;
         }
-        if (orderMonth === monthStr) {
-          monthRevenue += order.totalAmount;
-          monthKg += order.weightKg;
+      }
+      if (orderMonth === monthStr) {
+        monthRevenue += order.totalAmount;
+        monthKg += order.weightKg || 0;
+        if (isDropOff) {
+          monthDropOffOrdersCount++;
+          monthDropOffRevenue += order.totalAmount;
         }
+      }
 
+      // Collected money breakdown (Physical Cash & QRIS)
+      const collected = order.paymentStatus === 'paid' ? order.totalAmount : (order.amountPaid || 0);
+      if (orderDate === todayStr && collected > 0) {
         if (order.paymentMethod === 'cash') {
-          cashRevenue += order.totalAmount;
+          cashRevenue += collected;
         } else if (order.paymentMethod === 'qris') {
-          qrisRevenue += order.totalAmount;
+          qrisRevenue += collected;
         }
-      } else {
+      }
+
+      // Receivables tracking (Unpaid / Partial)
+      if (order.paymentStatus !== 'paid') {
         unpaidOrdersCount++;
-        unpaidTotalAmount += order.totalAmount;
+        unpaidTotalAmount += Math.max(0, order.totalAmount - (order.amountPaid || 0));
       }
 
       // Active vs Ready
@@ -703,6 +722,10 @@ class StorageService {
       lowStockItemsCount,
       cashRevenue,
       qrisRevenue,
+      todayDropOffOrdersCount,
+      todayDropOffRevenue,
+      monthDropOffOrdersCount,
+      monthDropOffRevenue,
     };
   }
 

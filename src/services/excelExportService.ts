@@ -143,29 +143,38 @@ export function buildFinancialReportSheets({
           type: Number,
           value: index + 1,
           align: 'center',
+          alignVertical: 'top',
         },
         {
           value: order.invoiceNo,
           fontWeight: 'bold',
+          alignVertical: 'top',
         },
         {
           value: formatDateTime(order.createdAt),
           align: 'center',
+          alignVertical: 'top',
         },
         {
           value: order.customerName,
+          wrap: true,
+          alignVertical: 'top',
         },
         {
           value: order.customerPhone || '-',
+          alignVertical: 'top',
         },
         {
           value: serviceSummary,
+          wrap: true,
+          alignVertical: 'top',
         },
         {
           type: Number,
           value: order.weightKg || 0,
           format: '0.0',
           align: 'right',
+          alignVertical: 'top',
         },
         {
           type: Number,
@@ -173,12 +182,14 @@ export function buildFinancialReportSheets({
           format: '#,##0',
           align: 'right',
           fontWeight: 'bold',
+          alignVertical: 'top',
         },
         {
           type: Number,
           value: order.amountPaid || 0,
           format: '#,##0',
           align: 'right',
+          alignVertical: 'top',
         },
         {
           type: Number,
@@ -186,23 +197,29 @@ export function buildFinancialReportSheets({
           format: '#,##0',
           align: 'right',
           textColor: unpaidReceivable > 0 ? '#B91C1C' : '#047857',
+          alignVertical: 'top',
         },
         {
           value: paymentMethodLabel,
           align: 'center',
+          alignVertical: 'top',
         },
         {
           value: paymentStatusLabel,
           align: 'center',
           fontWeight: 'bold',
           textColor: order.paymentStatus === 'paid' ? '#047857' : '#B91C1C',
+          alignVertical: 'top',
         },
         {
           value: order.status.toUpperCase(),
           align: 'center',
+          alignVertical: 'top',
         },
         {
           value: order.notes || '-',
+          wrap: true,
+          alignVertical: 'top',
         },
       ]);
     });
@@ -365,17 +382,23 @@ export function buildFinancialReportSheets({
           type: Number,
           value: index + 1,
           align: 'center',
+          alignVertical: 'top',
         },
         {
           value: expenseDateDisplay,
           align: 'center',
+          alignVertical: 'top',
         },
         {
           value: exp.category || 'Operasional Umum',
           fontWeight: 'bold',
+          wrap: true,
+          alignVertical: 'top',
         },
         {
           value: exp.notes || '-',
+          wrap: true,
+          alignVertical: 'top',
         },
         {
           type: Number,
@@ -383,14 +406,17 @@ export function buildFinancialReportSheets({
           format: '#,##0',
           align: 'right',
           fontWeight: 'bold',
+          alignVertical: 'top',
         },
         {
           value: exp.recordedBy || 'Kasir',
           align: 'center',
+          alignVertical: 'top',
         },
         {
           value: formatDateTime(exp.createdAt),
           align: 'center',
+          alignVertical: 'top',
         },
       ]);
     });
@@ -789,6 +815,21 @@ export function buildFinancialReportSheets({
       value: 'Pendapatan dari penjualan minuman dingin, sabun sachet, dan snack',
     },
   ]);
+
+  // Apply wrapText and vertical alignment to Sheet 3 data cells
+  sheet3Rows.forEach((row, rIdx) => {
+    // Skip main title headers (first 5 rows)
+    if (rIdx < 5) return;
+    row.forEach((cell, colIdx) => {
+      if (cell && typeof cell === 'object') {
+        const c = cell as any;
+        if (!c.alignVertical) c.alignVertical = 'top';
+        if (colIdx === 0 || colIdx === 2) {
+          c.wrap = true;
+        }
+      }
+    });
+  });
 
   const sheet3Columns = [
     { width: 44 }, // Metrik
