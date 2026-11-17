@@ -106,7 +106,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'drop_off_commission',
-      label: 'Komisi Drop-Off',
+      label: 'Drop-Off Karyawan',
       icon: Coins,
       hasDot: false,
     },
