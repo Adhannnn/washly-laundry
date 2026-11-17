@@ -137,7 +137,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   const [weightKg, setWeightKg] = useState<number>(3.0);
   const [weightInput, setWeightInput] = useState<string>('3.0');
   const [machineWeights, setMachineWeights] = useState<number[]>([3.0]);
-  const [pieceCount, setPieceCount] = useState<number>(1);
   const [notes, setNotes] = useState('');
   const [discount] = useState<number>(0);
 
@@ -201,19 +200,15 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
   const serviceOptions = React.useMemo(() => {
     return activeServices.map((s) => {
-      const pModel: 'per_mesin' | 'per_kg' | 'per_pcs' =
-        s.pricing_model === 'per_mesin' || s.unit === 'mesin'
-          ? 'per_mesin'
-          : s.pricing_model === 'per_kg' || s.unit === 'kg'
+      const pModel: 'per_mesin' | 'per_kg' =
+        s.pricing_model === 'per_kg' || s.unit === 'kg'
           ? 'per_kg'
-          : 'per_pcs';
+          : 'per_mesin';
 
       const unitLabel =
         pModel === 'per_kg'
           ? '/ kg'
-          : pModel === 'per_mesin'
-          ? '/ 10 kg (mesin)'
-          : `/ ${s.unit || 'potong'}`;
+          : '/ 10 kg (mesin)';
 
       return {
         id: s.id,
@@ -256,10 +251,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
       s.category.toLowerCase().includes('setrika') ||
       s.description.toLowerCase().includes('gosok') ||
       s.description.toLowerCase().includes('setrika')
-  );
-
-  const hasPieceService = selectedServices.some(
-    (s) => s.pricingModel === 'per_pcs' || s.category === 'satuan'
   );
 
   // Machine capacity & count calculations (10 kg max capacity per machine)
@@ -305,8 +296,8 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     setWeightInput(Math.max(0.1, sum).toString());
   };
 
-  // Section 'Berat Timbangan Cucian' tampil di atas tepat setelah Data Pelanggan
-  const showWeightSection = true;
+  // Section 'Berat Timbangan Cucian' hanya muncul jika kasir telah memilih paket layanan
+  const showWeightSection = totalSelectedCount > 0;
 
   const handleUpdateServiceQty = (id: string, delta: number) => {
     setServiceQuantities((prev) => {
@@ -364,10 +355,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     setWeightInput(kg.toString());
     const targetMachines = Math.max(maxMachineServiceQty, Math.max(1, Math.ceil(kg / 10)));
     updateMachineWeightsFromTotal(kg, targetMachines);
-  };
-
-  const handleAddPiece = (delta: number) => {
-    setPieceCount((prev) => Math.max(1, prev + delta));
   };
 
   const handleAddRetailItem = (item: InventoryItem) => {
@@ -443,7 +430,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     setWeightKg(3.0);
     setWeightInput('3.0');
     setMachineWeights([3.0]);
-    setPieceCount(1);
     setNotes('');
     setRetailItems([]);
     setPaymentStatus('paid');
@@ -1029,8 +1015,8 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
             )}
           </div>
 
-          {/* STEP 2: Berat Timbangan Cucian (Pindah ke posisi atas, compact & ergonomis) */}
-          <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs space-y-3 animate-in fade-in duration-200">
+          {/* STEP 2: Pilih Paket Layanan */}
+          <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded-lg bg-cyan-100 text-cyan-800 flex items-center justify-center font-bold text-xs">
@@ -1038,154 +1024,16 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="text-sm font-bold text-slate-900">Berat Timbangan Cucian</h2>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-50 text-cyan-700 border border-cyan-200">
-                      {totalMachines > 1
-                        ? `${totalMachines} Mesin (Kapasitas maks. ${totalMachines * 10} kg)`
-                        : 'Maks. 10 kg / Mesin'}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-500">
-                    Timbang pakaian cucian — angka timbangan tercatat akurat pada nota struk & tarif mesin dihitung presisi
-                  </p>
-                </div>
-              </div>
-
-              {/* Peringatan kapasitas mesin jika berat melebihi mesin yang dipilih */}
-              {maxMachineServiceQty > 0 && weightKg > maxMachineServiceQty * 10 && (
-                <span className="text-[11px] font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-xl border border-amber-200 flex items-center gap-1 self-start sm:self-auto">
-                  <span>⚠️ {weightKg} kg &gt; {maxMachineServiceQty * 10} kg (Otomatis dihitung {requiredMachines} mesin)</span>
-                </span>
-              )}
-            </div>
-
-            {/* Visual Digital Scale Controller (Compact & Ergonomis) */}
-            <div className="p-3.5 sm:p-4 bg-slate-900 text-white rounded-2xl border border-slate-800 shadow-inner space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                {/* Input Digital Manual */}
-                <div className="flex items-center gap-3">
-                  <div className="relative inline-flex items-center bg-slate-950/90 border-2 border-slate-700 hover:border-slate-600 focus-within:border-cyan-400 focus-within:ring-2 focus-within:ring-cyan-400/40 rounded-xl px-3 py-1.5 transition-all shadow-inner group">
-                    <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse mr-2" />
-                    <input
-                      id="manual-weight-scale-input"
-                      type="text"
-                      inputMode="decimal"
-                      value={weightInput}
-                      onChange={handleWeightInputChange}
-                      onBlur={handleWeightInputBlur}
-                      placeholder="0.0"
-                      className="w-24 sm:w-28 text-2xl sm:text-3xl font-black font-mono tracking-tight text-cyan-400 bg-transparent text-left focus:outline-none tabular-nums placeholder:text-slate-700"
-                      aria-label="Isi berat timbangan manual dalam kilogram"
-                    />
-                    <span className="text-lg sm:text-xl font-black font-mono text-cyan-300 ml-1 select-none">
-                      KG
-                    </span>
-                  </div>
-
-                  <div className="text-[11px] leading-tight text-slate-300">
-                    <span className="font-semibold text-cyan-200">Input Manual Bebas</span>
-                    <p className="text-[10px] text-slate-400">Ketik angka langsung (misal: 3.5)</p>
-                  </div>
-                </div>
-
-                {/* Tactile Compact Stepper */}
-                <div className="flex items-center gap-1.5 self-start sm:self-auto">
-                  <button
-                    type="button"
-                    onClick={() => handleAddWeight(-0.5)}
-                    className="w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700 text-white font-bold flex items-center justify-center transition-all cursor-pointer"
-                    title="-0.5 kg"
-                  >
-                    <Minus size={18} strokeWidth={2.5} />
-                  </button>
-
-                  <div className="bg-slate-800/90 px-2.5 py-1.5 rounded-xl border border-slate-700 text-center min-w-[62px]">
-                    <span className="font-mono font-bold text-xs text-cyan-300">±0.5 kg</span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleAddWeight(0.5)}
-                    className="w-10 h-10 rounded-xl bg-cyan-600 hover:bg-cyan-500 active:scale-95 text-white font-bold flex items-center justify-center transition-all cursor-pointer shadow-xs"
-                    title="+0.5 kg"
-                  >
-                    <Plus size={18} strokeWidth={2.5} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Quick Weight Chips - Ringkas & Cepat */}
-              <div className="pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] uppercase font-bold text-slate-400 mr-1">Preset:</span>
-                {[2, 3, 4, 5, 7, 8, 10, 12, 15, 20].map((kg) => (
-                  <button
-                    key={kg}
-                    type="button"
-                    onClick={() => handleSelectPresetKg(kg)}
-                    className={`px-2.5 py-0.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      weightKg === kg
-                        ? 'bg-cyan-400 text-slate-950 shadow-xs font-black'
-                        : 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/80'
-                    }`}
-                  >
-                    {kg} kg
-                  </button>
-                ))}
-              </div>
-
-              {/* Multi-Mesin Breakdown (Jika > 1 Mesin Dipilih atau Dibutuhkan) */}
-              {totalMachines > 1 && (
-                <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
-                      <span>⚙️ Alokasi Berat Per Mesin ({totalMachines} Mesin):</span>
-                    </span>
-                    <span className="text-[10px] text-slate-400">
-                      Total: <strong className="text-cyan-200">{weightKg} kg</strong> (Kapasitas {totalMachines * 10} kg)
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-                    {Array.from({ length: totalMachines }).map((_, idx) => (
-                      <div key={idx} className="bg-slate-950/80 p-2 rounded-xl border border-slate-800 space-y-1">
-                        <label className="text-[10px] uppercase font-bold text-slate-400 block">
-                          Mesin {idx + 1}
-                        </label>
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="number"
-                            step="0.1"
-                            min="0"
-                            max="10"
-                            value={machineWeights[idx] !== undefined ? machineWeights[idx] : ''}
-                            onChange={(e) => handleMachineWeightChange(idx, parseFloat(e.target.value) || 0)}
-                            className="w-full px-2 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs font-bold text-cyan-300 text-center focus:outline-none focus:border-cyan-400 tabular-nums"
-                            placeholder="0.0"
-                          />
-                          <span className="text-[10px] text-slate-400 font-mono">kg</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* STEP 3: Pilih Layanan */}
-          <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-cyan-100 text-cyan-800 flex items-center justify-center font-bold text-xs">
-                  3
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
                     <h2 className="text-sm font-bold text-slate-900">Pilih Paket Layanan</h2>
                     {totalSelectedCount > 0 && (
-                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-cyan-700 text-white tracking-wide">
-                        {totalSelectedCount} Layanan Aktif
-                      </span>
+                      <>
+                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-cyan-700 text-white tracking-wide">
+                          {totalSelectedCount} Layanan Dipilih
+                        </span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          ⚖️ {weightKg} kg
+                        </span>
+                      </>
                     )}
                   </div>
                   <p className="text-[11px] text-slate-500">
@@ -1346,71 +1194,147 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
             )}
           </div>
 
-          {/* STEP 3b (Alternatif untuk Satuan Bedcover) */}
-          {hasPieceService && (
+          {/* STEP 3: Berat Timbangan Cucian (Kondisional: Hanya muncul setelah kasir memilih paket layanan) */}
+          {totalSelectedCount > 0 && (
             <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs space-y-3 animate-in fade-in duration-200">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <div className="w-7 h-7 rounded-lg bg-cyan-100 text-cyan-800 flex items-center justify-center font-bold text-xs">
-                    {showWeightSection ? '3b' : '3'}
+                    3
                   </div>
                   <div>
-                    <h2 className="text-sm font-bold text-slate-900">Jumlah Potong (Satuan / Bedcover)</h2>
-                    <p className="text-[11px] text-slate-500">Hitung kuantitas item satuan</p>
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-sm font-bold text-slate-900">Berat Timbangan Cucian</h2>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-50 text-cyan-700 border border-cyan-200">
+                        {totalMachines > 1
+                          ? `${totalMachines} Mesin (Kapasitas maks. ${totalMachines * 10} kg)`
+                          : 'Maks. 10 kg / Mesin'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Timbang pakaian cucian — angka timbangan tercatat akurat pada nota struk & tarif mesin dihitung presisi
+                    </p>
                   </div>
                 </div>
-                <span className="text-xs font-bold text-cyan-800 bg-cyan-50 px-2.5 py-1 rounded-lg border border-cyan-200/60">
-                  Total Satuan:{' '}
-                  {formatRupiah(
-                    serviceBreakdown
-                      .filter((s) => s.pricingModel === 'per_pcs')
-                      .reduce((sum, item) => sum + item.amount, 0)
-                  )}
-                </span>
+
+                {/* Peringatan kapasitas mesin jika berat melebihi mesin yang dipilih */}
+                {maxMachineServiceQty > 0 && weightKg > maxMachineServiceQty * 10 && (
+                  <span className="text-[11px] font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-xl border border-amber-200 flex items-center gap-1 self-start sm:self-auto">
+                    <span>⚠️ {weightKg} kg &gt; {maxMachineServiceQty * 10} kg (Otomatis dihitung {requiredMachines} mesin)</span>
+                  </span>
+                )}
               </div>
 
-              <div className="p-4 bg-slate-900 text-white rounded-2xl border border-slate-800 shadow-inner flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <div className="text-[11px] font-mono tracking-wider text-slate-400 uppercase">
-                    QUANTITY COUNTER
+              {/* Visual Digital Scale Controller (Compact & Ergonomis) */}
+              <div className="p-3.5 sm:p-4 bg-slate-900 text-white rounded-2xl border border-slate-800 shadow-inner space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  {/* Input Digital Manual */}
+                  <div className="flex items-center gap-3">
+                    <div className="relative inline-flex items-center bg-slate-950/90 border-2 border-slate-700 hover:border-slate-600 focus-within:border-cyan-400 focus-within:ring-2 focus-within:ring-cyan-400/40 rounded-xl px-3 py-1.5 transition-all shadow-inner group">
+                      <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse mr-2" />
+                      <input
+                        id="manual-weight-scale-input"
+                        type="text"
+                        inputMode="decimal"
+                        value={weightInput}
+                        onChange={handleWeightInputChange}
+                        onBlur={handleWeightInputBlur}
+                        placeholder="0.0"
+                        className="w-24 sm:w-28 text-2xl sm:text-3xl font-black font-mono tracking-tight text-cyan-400 bg-transparent text-left focus:outline-none tabular-nums placeholder:text-slate-700"
+                        aria-label="Isi berat timbangan manual dalam kilogram"
+                      />
+                      <span className="text-lg sm:text-xl font-black font-mono text-cyan-300 ml-1 select-none">
+                        KG
+                      </span>
+                    </div>
+
+                    <div className="text-[11px] leading-tight text-slate-300">
+                      <span className="font-semibold text-cyan-200">Input Manual Bebas</span>
+                      <p className="text-[10px] text-slate-400">Ketik angka langsung (misal: 3.5)</p>
+                    </div>
                   </div>
-                  <div className="flex items-baseline gap-2 mt-0.5">
-                    <span className="text-4xl sm:text-5xl font-black font-mono tracking-tight text-cyan-400 tabular-nums">
-                      {pieceCount}
-                    </span>
-                    <span className="text-lg font-bold font-mono text-slate-300">
-                      pcs
-                    </span>
+
+                  {/* Tactile Compact Stepper */}
+                  <div className="flex items-center gap-1.5 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => handleAddWeight(-0.5)}
+                      className="w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700 text-white font-bold flex items-center justify-center transition-all cursor-pointer"
+                      title="-0.5 kg"
+                    >
+                      <Minus size={18} strokeWidth={2.5} />
+                    </button>
+
+                    <div className="bg-slate-800/90 px-2.5 py-1.5 rounded-xl border border-slate-700 text-center min-w-[62px]">
+                      <span className="font-mono font-bold text-xs text-cyan-300">±0.5 kg</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleAddWeight(0.5)}
+                      className="w-10 h-10 rounded-xl bg-cyan-600 hover:bg-cyan-500 active:scale-95 text-white font-bold flex items-center justify-center transition-all cursor-pointer shadow-xs"
+                      title="+0.5 kg"
+                    >
+                      <Plus size={18} strokeWidth={2.5} />
+                    </button>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 self-center sm:self-auto">
-                  <button
-                    type="button"
-                    onClick={() => handleAddPiece(-1)}
-                    className="w-13 h-13 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700 text-white font-black text-2xl flex items-center justify-center transition-all cursor-pointer"
-                  >
-                    <Minus size={22} strokeWidth={3} />
-                  </button>
-                  <div className="bg-slate-800/90 px-3 py-2 rounded-xl border border-slate-700 text-center min-w-[80px]">
-                    <span className="text-[10px] text-slate-400 uppercase block font-semibold">Jumlah</span>
-                    <input
-                      type="number"
-                      step="1"
-                      min="1"
-                      value={pieceCount}
-                      onChange={(e) => setPieceCount(Math.max(1, parseInt(e.target.value) || 1))}
-                      className="w-16 text-center bg-transparent font-mono font-bold text-lg text-white focus:outline-none tabular-nums"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleAddPiece(1)}
-                    className="w-13 h-13 rounded-xl bg-cyan-600 hover:bg-cyan-500 active:scale-95 text-white font-black text-2xl flex items-center justify-center transition-all cursor-pointer shadow-xs"
-                  >
-                    <Plus size={22} strokeWidth={3} />
-                  </button>
+                {/* Quick Weight Chips - Ringkas & Cepat */}
+                <div className="pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 mr-1">Preset:</span>
+                  {[2, 3, 4, 5, 7, 8, 10, 12, 15, 20].map((kg) => (
+                    <button
+                      key={kg}
+                      type="button"
+                      onClick={() => handleSelectPresetKg(kg)}
+                      className={`px-2.5 py-0.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                        weightKg === kg
+                          ? 'bg-cyan-400 text-slate-950 shadow-xs font-black'
+                          : 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/80'
+                      }`}
+                    >
+                      {kg} kg
+                    </button>
+                  ))}
                 </div>
+
+                {/* Multi-Mesin Breakdown (Jika > 1 Mesin Dipilih atau Dibutuhkan) */}
+                {totalMachines > 1 && (
+                  <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                        <span>⚙️ Alokasi Berat Per Mesin ({totalMachines} Mesin):</span>
+                      </span>
+                      <span className="text-[10px] text-slate-400">
+                        Total: <strong className="text-cyan-200">{weightKg} kg</strong> (Kapasitas {totalMachines * 10} kg)
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                      {Array.from({ length: totalMachines }).map((_, idx) => (
+                        <div key={idx} className="bg-slate-950/80 p-2 rounded-xl border border-slate-800 space-y-1">
+                          <label className="text-[10px] uppercase font-bold text-slate-400 block">
+                            Mesin {idx + 1}
+                          </label>
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="number"
+                              step="0.1"
+                              min="0"
+                              max="10"
+                              value={machineWeights[idx] !== undefined ? machineWeights[idx] : ''}
+                              onChange={(e) => handleMachineWeightChange(idx, parseFloat(e.target.value) || 0)}
+                              className="w-full px-2 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs font-bold text-cyan-300 text-center focus:outline-none focus:border-cyan-400 tabular-nums"
+                              placeholder="0.0"
+                            />
+                            <span className="text-[10px] text-slate-400 font-mono">kg</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

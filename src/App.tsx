@@ -941,13 +941,13 @@ export function App() {
       const createdExpense = await api.addExpense({
         date: toLocalDateString(),
         category: 'salary',
-        categoryName: 'Komisi Drop-Off Karyawan',
+        categoryName: 'Uang Drop-Off Karyawan',
         amount,
-        notes: `Pencairan komisi drop-off untuk ${recipientName}${notes ? ` - ${notes}` : ''}`,
+        notes: `Pengambilan uang drop-off untuk ${recipientName}${notes ? ` - ${notes}` : ''}`,
         recordedBy: currentUser?.name || 'Kasir',
       });
 
-      // 2. Simpan riwayat pencairan ke penyimpanan
+      // 2. Simpan riwayat penarikan ke penyimpanan
       storage.addDropOffWithdrawal({
         amount,
         recipientName,
@@ -975,15 +975,15 @@ export function App() {
 
       notify(
         'success',
-        'Pencairan Berhasil',
-        `Komisi Drop-Off sebesar ${formatRupiah(amount)} berhasil dicairkan dan dicatat ke pengeluaran kas toko.`
+        'Pengambilan Berhasil',
+        `Uang Drop-Off sebesar ${formatRupiah(amount)} berhasil dicatat ke pengeluaran kas toko.`
       );
     } catch (err: any) {
-      console.error('[Withdraw Commission Error]:', err);
+      console.error('[Withdraw Drop-Off Error]:', err);
       notify(
         'error',
-        'Gagal Mencairkan Komisi',
-        err.message || 'Terjadi kesalahan saat memproses pencairan komisi.'
+        'Gagal Mencatat Pengambilan',
+        err.message || 'Terjadi kesalahan saat memproses penarikan uang drop-off.'
       );
       throw err;
     }
