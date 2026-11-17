@@ -18,6 +18,7 @@ import {
   ChevronDown,
   Printer,
   FileSpreadsheet,
+  Coins,
 } from 'lucide-react';
 import { DashboardSummary, UserRole, SettingsSubTab } from '../types';
 
@@ -104,6 +105,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       hasDot: false,
     },
     {
+      id: 'drop_off_commission',
+      label: 'Komisi Drop-Off',
+      icon: Coins,
+      hasDot: false,
+    },
+    {
       id: 'reports',
       label: 'Laporan',
       icon: FileSpreadsheet,
@@ -125,8 +132,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const visibleNavItems = navItems.filter((item) => {
     if (userRole === 'cashier') {
-      // Kasir boleh mengakses transaksi POS, daftar pesanan, data pelanggan, pengeluaran, dan laporan
-      return ['laundry_pos', 'retail_pos', 'orders', 'customers', 'expenses', 'reports'].includes(item.id);
+      // Kasir boleh mengakses transaksi POS, daftar pesanan, data pelanggan, pengeluaran, komisi drop-off, dan laporan
+      return ['laundry_pos', 'retail_pos', 'orders', 'customers', 'expenses', 'drop_off_commission', 'reports'].includes(item.id);
     }
     return true; // Owner memiliki akses penuh
   });

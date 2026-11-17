@@ -16,6 +16,7 @@ import {
   DailyExpense,
   ProductCategoryItem,
   ServiceCategoryItem,
+  DropOffWithdrawal,
 } from '../types';
 import { toLocalDateString, toLocalMonthString } from '../utils/formatters';
 import { isDropOffOrder } from '../utils/orderWorkflow';
@@ -42,6 +43,8 @@ const KEYS = {
   STOCK_MOVEMENTS: 'washly_stock_movements',
   ORDERS: 'washly_orders',
   EXPENSES: 'washly_daily_expenses',
+  DROPOFF_WITHDRAWALS: 'washly_dropoff_withdrawals',
+  DROPOFF_COMMISSION_RATE: 'washly_dropoff_commission_rate',
   SESSION: 'washly_user_session',
   USERS: 'washly_users',
   NOTIFICATION_TEMPLATES: 'washly_notification_templates',
@@ -612,6 +615,62 @@ class StorageService {
     return false;
   }
 
+  // DROP-OFF WITHDRAWALS & COMMISSION (Bagi Hasil Karyawan)
+  getDropOffWithdrawals(): DropOffWithdrawal[] {
+    try {
+      const data = localStorage.getItem(KEYS.DROPOFF_WITHDRAWALS);
+      if (!data) return [];
+      const parsed = JSON.parse(data);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  saveDropOffWithdrawals(withdrawals: DropOffWithdrawal[]): void {
+    localStorage.setItem(KEYS.DROPOFF_WITHDRAWALS, JSON.stringify(withdrawals));
+  }
+
+  addDropOffWithdrawal(withdrawal: Omit<DropOffWithdrawal, 'id' | 'createdAt'>): DropOffWithdrawal {
+    const list = this.getDropOffWithdrawals();
+    const newEntry: DropOffWithdrawal = {
+      ...withdrawal,
+      id: 'wdr-' + Date.now(),
+      createdAt: new Date().toISOString(),
+    };
+    list.unshift(newEntry);
+    this.saveDropOffWithdrawals(list);
+    return newEntry;
+  }
+
+  deleteDropOffWithdrawal(id: string): boolean {
+    const list = this.getDropOffWithdrawals();
+    const filtered = list.filter(w => w.id !== id);
+    if (filtered.length !== list.length) {
+      this.saveDropOffWithdrawals(filtered);
+      return true;
+    }
+    return false;
+  }
+
+  getDropOffCommissionRate(): number {
+    try {
+      const data = localStorage.getItem(KEYS.DROPOFF_COMMISSION_RATE);
+      if (data !== null) {
+        const val = Number(data);
+        if (!isNaN(val) && val >= 0 && val <= 100) return val;
+      }
+      return 50; // Default: porsi bagi hasil karyawan 50%
+    } catch {
+      return 50;
+    }
+  }
+
+  saveDropOffCommissionRate(rate: number): void {
+    const validRate = Math.min(100, Math.max(0, rate));
+    localStorage.setItem(KEYS.DROPOFF_COMMISSION_RATE, JSON.stringify(validRate));
+  }
+
   // DASHBOARD SUMMARY
   getDashboardSummary(): DashboardSummary {
     const orders = this.getOrders();
@@ -742,7 +801,9 @@ class StorageService {
       stockMovements: this.getStockMovements(),
       orders: this.getOrders(),
       expenses: this.getExpenses(),
-      version: '1.1',
+      dropOffWithdrawals: this.getDropOffWithdrawals(),
+      dropOffCommissionRate: this.getDropOffCommissionRate(),
+      version: '1.2',
     };
     return JSON.stringify(backup, null, 2);
   }
@@ -759,6 +820,8 @@ class StorageService {
       if (data.stockMovements) this.saveStockMovements(data.stockMovements);
       if (data.orders) this.saveOrders(data.orders);
       if (data.expenses) this.saveExpenses(data.expenses);
+      if (data.dropOffWithdrawals) this.saveDropOffWithdrawals(data.dropOffWithdrawals);
+      if (typeof data.dropOffCommissionRate === 'number') this.saveDropOffCommissionRate(data.dropOffCommissionRate);
       return true;
     } catch (e) {
       console.error('Failed to import data', e);
