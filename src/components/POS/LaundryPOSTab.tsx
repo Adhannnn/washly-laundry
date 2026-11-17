@@ -137,6 +137,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   const [weightKg, setWeightKg] = useState<number>(3.0);
   const [weightInput, setWeightInput] = useState<string>('3.0');
   const [machineWeights, setMachineWeights] = useState<number[]>([3.0]);
+  const [machineWeightInputs, setMachineWeightInputs] = useState<string[]>(['3.0']);
   const [notes, setNotes] = useState('');
   const [discount] = useState<number>(0);
 
@@ -270,6 +271,14 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
       }
       return next.slice(0, totalMachines);
     });
+    setMachineWeightInputs((prev) => {
+      if (prev.length === totalMachines) return prev;
+      const next = [...prev];
+      while (next.length < totalMachines) {
+        next.push('0');
+      }
+      return next.slice(0, totalMachines);
+    });
   }, [totalMachines]);
 
   const updateMachineWeightsFromTotal = (total: number, machinesCount: number) => {
@@ -279,21 +288,62 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
       const sumExceptLast = perMachine * (machinesCount - 1);
       updated[machinesCount - 1] = Math.max(0, Math.round((total - sumExceptLast) * 10) / 10);
       setMachineWeights(updated);
+      setMachineWeightInputs(updated.map((w) => w.toString()));
     } else {
       setMachineWeights([total]);
+      setMachineWeightInputs([total.toString()]);
     }
   };
 
-  const handleMachineWeightChange = (index: number, val: number) => {
-    const next = [...machineWeights];
-    while (next.length < totalMachines) {
-      next.push(0);
+  const handleMachineWeightInputChange = (index: number, raw: string) => {
+    const normalized = raw.replace(',', '.');
+    if (normalized === '' || /^[0-9]*\.?[0-9]*$/.test(normalized)) {
+      setMachineWeightInputs((prev) => {
+        const next = [...prev];
+        while (next.length < totalMachines) next.push('');
+        next[index] = raw;
+        return next;
+      });
+
+      const parsed = parseFloat(normalized);
+      if (!isNaN(parsed) && parsed >= 0) {
+        setMachineWeights((prev) => {
+          const next = [...prev];
+          while (next.length < totalMachines) next.push(0);
+          next[index] = Math.round(parsed * 10) / 10;
+          return next;
+        });
+      }
     }
-    next[index] = Math.max(0, Math.round(val * 10) / 10);
-    setMachineWeights(next);
-    const sum = Math.round(next.reduce((a, b) => a + b, 0) * 10) / 10;
-    setWeightKg(Math.max(0.1, sum));
-    setWeightInput(Math.max(0.1, sum).toString());
+  };
+
+  const handleMachineWeightInputBlur = (index: number) => {
+    const currentInput = machineWeightInputs[index];
+    const normalized = (currentInput || '').replace(',', '.');
+    const parsed = parseFloat(normalized);
+    if (isNaN(parsed) || parsed < 0) {
+      const fallback = machineWeights[index] !== undefined ? machineWeights[index] : 0;
+      setMachineWeightInputs((prev) => {
+        const next = [...prev];
+        while (next.length < totalMachines) next.push('0');
+        next[index] = fallback.toString();
+        return next;
+      });
+    } else {
+      const rounded = Math.round(parsed * 10) / 10;
+      setMachineWeights((prev) => {
+        const next = [...prev];
+        while (next.length < totalMachines) next.push(0);
+        next[index] = rounded;
+        return next;
+      });
+      setMachineWeightInputs((prev) => {
+        const next = [...prev];
+        while (next.length < totalMachines) next.push('0');
+        next[index] = rounded.toString();
+        return next;
+      });
+    }
   };
 
   // Section 'Berat Timbangan Cucian' hanya muncul jika kasir telah memilih paket layanan
@@ -430,6 +480,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     setWeightKg(3.0);
     setWeightInput('3.0');
     setMachineWeights([3.0]);
+    setMachineWeightInputs(['3.0']);
     setNotes('');
     setRetailItems([]);
     setPaymentStatus('paid');
@@ -1319,13 +1370,18 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                           </label>
                           <div className="flex items-center gap-1">
                             <input
-                              type="number"
-                              step="0.1"
-                              min="0"
-                              max="10"
-                              value={machineWeights[idx] !== undefined ? machineWeights[idx] : ''}
-                              onChange={(e) => handleMachineWeightChange(idx, parseFloat(e.target.value) || 0)}
-                              className="w-full px-2 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs font-bold text-cyan-300 text-center focus:outline-none focus:border-cyan-400 tabular-nums"
+                              type="text"
+                              inputMode="decimal"
+                              value={
+                                machineWeightInputs[idx] !== undefined
+                                  ? machineWeightInputs[idx]
+                                  : machineWeights[idx] !== undefined
+                                  ? machineWeights[idx].toString()
+                                  : ''
+                              }
+                              onChange={(e) => handleMachineWeightInputChange(idx, e.target.value)}
+                              onBlur={() => handleMachineWeightInputBlur(idx)}
+                              className="w-full px-2 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-bold text-cyan-300 text-center focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 tabular-nums transition-colors"
                               placeholder="0.0"
                             />
                             <span className="text-[10px] text-slate-400 font-mono">kg</span>

@@ -3,7 +3,6 @@ import {
   Coins,
   Wallet,
   Search,
-  ArrowUpRight,
   Receipt,
   CheckCircle2,
   Clock,
@@ -13,6 +12,7 @@ import {
   AlertCircle,
   TrendingUp,
   FileText,
+  Calendar,
 } from 'lucide-react';
 import {
   LaundryOrder,
@@ -25,13 +25,9 @@ import {
   formatRupiah,
   formatDate,
   formatDateTime,
-  toLocalDateString,
-  toLocalMonthString,
 } from '../../utils/formatters';
 import { isDropOffOrder, getOrderDropOffRevenue } from '../../utils/orderWorkflow';
 import { CurrencyInput } from '../common/CurrencyInput';
-
-export type PeriodFilter = 'today' | 'yesterday' | 'last7days' | 'thisMonth' | 'all' | 'custom';
 
 interface DropOffCommissionTabProps {
   orders: LaundryOrder[];
@@ -46,6 +42,37 @@ interface DropOffCommissionTabProps {
   onSelectOrder?: (order: LaundryOrder) => void;
 }
 
+/**
+ * Format tanggal lengkap bahasa Indonesia (Tanggal, Bulan lengkap, Tahun)
+ * Contoh: "17 November 2026"
+ */
+function formatFullDateIndo(dateStr?: string | null): string {
+  if (!dateStr) return '-';
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+/**
+ * Format waktu penarikan (Jam:Menit WIB)
+ * Contoh: "16:20 WIB"
+ */
+function formatTimeIndo(dateStr?: string | null): string {
+  if (!dateStr) return '';
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return '';
+  return (
+    d.toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+    }) + ' WIB'
+  );
+}
+
 export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
   orders,
   expenses: _expenses,
@@ -58,10 +85,6 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
   onDeleteWithdrawal,
   onSelectOrder,
 }) => {
-  // Period filter state
-  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('today');
-  const [customDate, setCustomDate] = useState<string>(() => toLocalDateString());
-
   // Search filter
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeSubView, setActiveSubView] = useState<'transactions' | 'withdrawals'>('transactions');
@@ -78,79 +101,47 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
   const [withdrawalToDelete, setWithdrawalToDelete] = useState<DropOffWithdrawal | null>(null);
   const [isDeletingWithdrawal, setIsDeletingWithdrawal] = useState<boolean>(false);
 
-  // Dates
-  const todayStr = toLocalDateString();
-  const monthStr = toLocalMonthString();
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayStr = toLocalDateString(yesterday);
-  const last7Days = new Date();
-  last7Days.setDate(last7Days.getDate() - 7);
-  const last7DaysStr = toLocalDateString(last7Days);
-
   // Filter Drop-Off orders in system
   const allDropOffOrders = useMemo(() => {
     return orders.filter((order) => order.status !== 'canceled' && isDropOffOrder(order));
   }, [orders]);
 
-  // Filtered Orders by Selected Period
+  // Total Omset Drop-Off (Keseluruhan)
+  const totalDropOffRevenue = useMemo(() => {
+    return allDropOffOrders.reduce((sum, order) => sum + getOrderDropOffRevenue(order), 0);
+  }, [allDropOffOrders]);
+
+  // Default otomatis nominal bagi hasil karyawan (total omset dibagi 2 = 50%)
+  const defaultEmployeeShare = useMemo(() => {
+    return Math.round(totalDropOffRevenue / 2);
+  }, [totalDropOffRevenue]);
+
+  // Filtered Orders by Search Query
   const filteredOrders = useMemo(() => {
+    if (!searchQuery.trim()) return allDropOffOrders;
+    const q = searchQuery.toLowerCase();
     return allDropOffOrders.filter((order) => {
-      const orderDate = toLocalDateString(order.createdAt);
-
-      if (periodFilter === 'today' && orderDate !== todayStr) return false;
-      if (periodFilter === 'yesterday' && orderDate !== yesterdayStr) return false;
-      if (periodFilter === 'last7days' && orderDate < last7DaysStr) return false;
-      if (periodFilter === 'thisMonth' && !orderDate.startsWith(monthStr)) return false;
-      if (periodFilter === 'custom' && orderDate !== customDate) return false;
-
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchInvoice = (order.invoiceNo || '').toLowerCase().includes(q);
-        const matchCustomer = (order.customerName || '').toLowerCase().includes(q);
-        const matchService = (order.serviceName || '').toLowerCase().includes(q);
-        if (!matchInvoice && !matchCustomer && !matchService) return false;
-      }
-
-      return true;
+      const matchInvoice = (order.invoiceNo || '').toLowerCase().includes(q);
+      const matchCustomer = (order.customerName || '').toLowerCase().includes(q);
+      const matchService = (order.serviceName || '').toLowerCase().includes(q);
+      return matchInvoice || matchCustomer || matchService;
     });
-  }, [allDropOffOrders, periodFilter, todayStr, yesterdayStr, last7DaysStr, monthStr, customDate, searchQuery]);
+  }, [allDropOffOrders, searchQuery]);
 
-  // Period Omset Drop-Off
-  const periodDropOffRevenue = useMemo(() => {
-    return filteredOrders.reduce((sum, order) => sum + getOrderDropOffRevenue(order), 0);
-  }, [filteredOrders]);
-
-  // Filtered Withdrawals by Period
+  // Filtered Withdrawals by Search Query
   const filteredWithdrawals = useMemo(() => {
+    if (!searchQuery.trim()) return withdrawals;
+    const q = searchQuery.toLowerCase();
     return withdrawals.filter((w) => {
-      const wDate = w.date || toLocalDateString(w.createdAt);
-
-      if (periodFilter === 'today' && wDate !== todayStr) return false;
-      if (periodFilter === 'yesterday' && wDate !== yesterdayStr) return false;
-      if (periodFilter === 'last7days' && wDate < last7DaysStr) return false;
-      if (periodFilter === 'thisMonth' && !wDate.startsWith(monthStr)) return false;
-      if (periodFilter === 'custom' && wDate !== customDate) return false;
-
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchRecipient = (w.recipientName || '').toLowerCase().includes(q);
-        const matchNotes = (w.notes || '').toLowerCase().includes(q);
-        if (!matchRecipient && !matchNotes) return false;
-      }
-
-      return true;
+      const matchRecipient = (w.recipientName || '').toLowerCase().includes(q);
+      const matchNotes = (w.notes || '').toLowerCase().includes(q);
+      return matchRecipient || matchNotes;
     });
-  }, [withdrawals, periodFilter, todayStr, yesterdayStr, last7DaysStr, monthStr, customDate, searchQuery]);
+  }, [withdrawals, searchQuery]);
 
-  // Total Uang Drop-Off yang Sudah Diambil
-  const periodWithdrawalsTotal = useMemo(() => {
-    return filteredWithdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
-  }, [filteredWithdrawals]);
-
-  // Handle open withdrawal modal
+  // Handle open withdrawal modal dengan otomatisasi default bagi hasil 50%
   const handleOpenWithdrawModal = () => {
-    setWithdrawAmount(periodDropOffRevenue > 0 ? periodDropOffRevenue : 0);
+    setWithdrawAmount(defaultEmployeeShare > 0 ? defaultEmployeeShare : 0);
     setRecipientName(currentUser?.name || 'Karyawan');
     setWithdrawNotes(`Pengambilan uang drop-off (${formatDate(new Date())})`);
     setWithdrawError('');
@@ -232,101 +223,98 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
         </div>
       </div>
 
-      {/* 2. Highlight Stats Grid (Hanya 2 Card Fokus) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {/* Card 1: Total Omset Drop-Off */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                <TrendingUp size={15} className="text-cyan-600" />
-                Total Omset Drop-Off
-              </span>
-              <span className="px-2.5 py-0.5 bg-cyan-50 text-cyan-800 text-xs font-bold rounded-full border border-cyan-200/60">
-                {filteredOrders.length} Pesanan
-              </span>
-            </div>
-            <p className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight tabular-nums mt-1">
-              {formatRupiah(periodDropOffRevenue)}
-            </p>
+      {/* 2. Highlight Stats Grid (Fokus 1 Card: Total Omset Drop-Off) */}
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2 mb-1.5">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <TrendingUp size={15} className="text-cyan-600" />
+              Total Omset Drop-Off
+            </span>
+            <span className="px-2.5 py-0.5 bg-cyan-50 text-cyan-800 text-xs font-bold rounded-full border border-cyan-200/60">
+              {allDropOffOrders.length} Pesanan
+            </span>
           </div>
-          <p className="text-xs text-slate-500 mt-3 pt-3 border-t border-slate-100">
-            Total uang jasa drop-off yang terkumpul pada periode terpilih
+          <p className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight tabular-nums">
+            {formatRupiah(totalDropOffRevenue)}
+          </p>
+          <p className="text-xs text-slate-500 mt-2">
+            Akumulasi seluruh pendapatan uang jasa drop-off dari transaksi pelanggan
           </p>
         </div>
 
-        {/* Card 2: Total Uang Drop-Off yang Sudah Diambil */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                <ArrowUpRight size={15} className="text-rose-600" />
-                Total Uang Drop-Off yang Sudah Diambil
-              </span>
-              <span className="px-2.5 py-0.5 bg-rose-50 text-rose-700 text-xs font-bold rounded-full border border-rose-200">
-                {filteredWithdrawals.length}x Penarikan
-              </span>
-            </div>
-            <p className="text-3xl sm:text-4xl font-extrabold text-rose-600 tracking-tight tabular-nums mt-1">
-              {formatRupiah(periodWithdrawalsTotal)}
-            </p>
+        {/* Preview Porsi Bagi Hasil Karyawan (50%) */}
+        <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-4 text-xs space-y-2 shrink-0 md:min-w-[260px]">
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-slate-600 font-medium">Porsi Hak Karyawan (50%):</span>
+            <strong className="text-cyan-700 font-bold text-sm tabular-nums">
+              {formatRupiah(defaultEmployeeShare)}
+            </strong>
           </div>
-          <p className="text-xs text-slate-500 mt-3 pt-3 border-t border-slate-100">
-            Riwayat total kas keluar yang sudah diambil oleh karyawan pada periode ini
-          </p>
+          <div className="flex items-center justify-between gap-4 pt-2 border-t border-slate-200/60">
+            <span className="text-slate-500 font-medium">Porsi Kas Toko (50%):</span>
+            <strong className="text-slate-700 font-bold text-sm tabular-nums">
+              {formatRupiah(totalDropOffRevenue - defaultEmployeeShare)}
+            </strong>
+          </div>
         </div>
       </div>
 
-      {/* 3. Filter Bar & Sub-Navigation */}
+      {/* 3. Sub-Navigation & Search Bar (Filter Periode Dihapus) */}
       <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
-        {/* Top row: Period Buttons & Search */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          {/* Period selector */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: 'today', label: 'Hari Ini' },
-                { id: 'yesterday', label: 'Kemarin' },
-                { id: 'last7days', label: '7 Hari Terakhir' },
-                { id: 'thisMonth', label: 'Bulan Ini' },
-                { id: 'all', label: 'Semua Periode' },
-                { id: 'custom', label: 'Pilih Tanggal' },
-              ] as const
-            ).map((p) => (
-              <button
-                key={p.id}
-                onClick={() => setPeriodFilter(p.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                  periodFilter === p.id
-                    ? 'bg-cyan-600 text-white shadow-2xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          {/* View Switcher: Transaksi Drop-Off vs Riwayat Pengambilan Uang */}
+          <div className="flex items-center gap-2 border-b sm:border-b-0 border-slate-200 pb-2 sm:pb-0">
+            <button
+              onClick={() => setActiveSubView('transactions')}
+              className={`pb-2 sm:pb-1 px-3 sm:px-4 text-sm font-bold border-b-2 transition-all flex items-center gap-2 cursor-pointer ${
+                activeSubView === 'transactions'
+                  ? 'border-cyan-600 text-cyan-800'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <span>Transaksi Drop-Off</span>
+              <span
+                className={`text-xs px-2 py-0.5 rounded-full ${
+                  activeSubView === 'transactions'
+                    ? 'bg-cyan-100 text-cyan-800'
+                    : 'bg-slate-100 text-slate-600'
                 }`}
               >
-                {p.label}
-              </button>
-            ))}
+                {filteredOrders.length}
+              </span>
+            </button>
 
-            {periodFilter === 'custom' && (
-              <div className="flex items-center gap-1.5 ml-1">
-                <input
-                  type="date"
-                  value={customDate}
-                  onChange={(e) => setCustomDate(e.target.value)}
-                  className="px-2.5 py-1 text-xs rounded-lg border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-cyan-500 bg-white"
-                />
-              </div>
-            )}
+            <button
+              onClick={() => setActiveSubView('withdrawals')}
+              className={`pb-2 sm:pb-1 px-3 sm:px-4 text-sm font-bold border-b-2 transition-all flex items-center gap-2 cursor-pointer ${
+                activeSubView === 'withdrawals'
+                  ? 'border-cyan-600 text-cyan-800'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <span>Riwayat Pengambilan Uang</span>
+              <span
+                className={`text-xs px-2 py-0.5 rounded-full ${
+                  activeSubView === 'withdrawals'
+                    ? 'bg-cyan-100 text-cyan-800'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {filteredWithdrawals.length}
+              </span>
+            </button>
           </div>
 
           {/* Search box */}
-          <div className="relative w-full sm:w-72 shrink-0">
+          <div className="relative w-full sm:w-80 shrink-0">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nota, pelanggan, penerima..."
-              className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-cyan-500 transition-colors"
+              placeholder="Cari nota, pelanggan, keterangan..."
+              className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-cyan-500 transition-colors"
             />
             {searchQuery && (
               <button
@@ -337,49 +325,6 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
               </button>
             )}
           </div>
-        </div>
-
-        {/* View Switcher: Transaksi Drop-Off vs Riwayat Pengambilan Uang */}
-        <div className="flex items-center border-b border-slate-200 pt-2">
-          <button
-            onClick={() => setActiveSubView('transactions')}
-            className={`pb-3 px-4 text-sm font-bold border-b-2 transition-all flex items-center gap-2 cursor-pointer ${
-              activeSubView === 'transactions'
-                ? 'border-cyan-600 text-cyan-800'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <span>Transaksi Drop-Off</span>
-            <span
-              className={`text-xs px-2 py-0.5 rounded-full ${
-                activeSubView === 'transactions'
-                  ? 'bg-cyan-100 text-cyan-800'
-                  : 'bg-slate-100 text-slate-600'
-              }`}
-            >
-              {filteredOrders.length}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubView('withdrawals')}
-            className={`pb-3 px-4 text-sm font-bold border-b-2 transition-all flex items-center gap-2 cursor-pointer ${
-              activeSubView === 'withdrawals'
-                ? 'border-cyan-600 text-cyan-800'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <span>Riwayat Pengambilan Uang</span>
-            <span
-              className={`text-xs px-2 py-0.5 rounded-full ${
-                activeSubView === 'withdrawals'
-                  ? 'bg-cyan-100 text-cyan-800'
-                  : 'bg-slate-100 text-slate-600'
-              }`}
-            >
-              {filteredWithdrawals.length}
-            </span>
-          </button>
         </div>
       </div>
 
@@ -393,13 +338,13 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
                 Daftar Transaksi Layanan Drop-Off
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Daftar seluruh transaksi yang menggunakan jasa Drop-Off pada periode terpilih.
+                Daftar seluruh transaksi yang menggunakan jasa Drop-Off.
               </p>
             </div>
             <div className="text-right">
-              <span className="text-xs text-slate-500">Total Omset Drop-Off:</span>
+              <span className="text-xs text-slate-500">Total Omset:</span>
               <p className="text-sm font-bold text-cyan-700 tabular-nums">
-                {formatRupiah(periodDropOffRevenue)}
+                {formatRupiah(totalDropOffRevenue)}
               </p>
             </div>
           </div>
@@ -411,7 +356,7 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
               </div>
               <h3 className="text-base font-bold text-slate-700">Tidak ada transaksi Drop-Off</h3>
               <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                Belum ada transaksi Drop-Off yang tercatat pada periode yang dipilih. Silakan ubah filter periode atau buat pesanan baru di Kasir Laundry.
+                Belum ada transaksi Drop-Off yang tercatat atau sesuai dengan kata kunci pencarian.
               </p>
             </div>
           ) : (
@@ -506,13 +451,13 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
                 Riwayat Pengambilan Uang Drop-Off
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Daftar transparan nominal uang drop-off yang telah ditarik oleh karyawan dan dicatat di kas toko.
+                Daftar transparan nominal uang drop-off yang telah ditarik oleh karyawan dan dicatat di buku kas toko.
               </p>
             </div>
             <div className="text-right">
-              <span className="text-xs text-slate-500">Total Uang Diambil:</span>
+              <span className="text-xs text-slate-500">Total Penarikan:</span>
               <p className="text-sm font-bold text-rose-600 tabular-nums">
-                {formatRupiah(periodWithdrawalsTotal)}
+                {formatRupiah(filteredWithdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0))}
               </p>
             </div>
           </div>
@@ -524,7 +469,7 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
               </div>
               <h3 className="text-base font-bold text-slate-700">Belum ada pengambilan uang</h3>
               <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                Belum ada catatan pengambilan uang pada periode ini. Klik tombol "Ambil Uang Drop-Off" untuk mencatat uang yang diambil.
+                Belum ada catatan pengambilan uang drop-off yang tercatat. Klik tombol &quot;Ambil Uang Drop-Off&quot; di atas untuk mencatat penarikan kas.
               </p>
             </div>
           ) : (
@@ -532,7 +477,7 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50/70 border-b border-slate-200/80 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                    <th className="py-3 px-4">Tanggal & Waktu Penarikan</th>
+                    <th className="py-3 px-4">Tanggal, Bulan, Tahun & Waktu</th>
                     <th className="py-3 px-4 text-right">Nominal Uang yang Diambil</th>
                     <th className="py-3 px-4">Keterangan</th>
                     <th className="py-3 px-4">Penerima (Karyawan)</th>
@@ -543,15 +488,22 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
                 <tbody className="divide-y divide-slate-100 text-sm">
                   {filteredWithdrawals.map((w) => (
                     <tr key={w.id} className="hover:bg-slate-50/70 transition-colors">
-                      {/* Tanggal & Waktu */}
+                      {/* Tanggal, Bulan, Tahun & Waktu Lengkap */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <span className="font-bold text-slate-900 block">
-                          {formatDate(w.date || w.createdAt)}
-                        </span>
-                        <span className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
-                          <Clock size={11} />
-                          {formatDateTime(w.createdAt)}
-                        </span>
+                        <div className="flex items-center gap-2.5">
+                          <div className="p-2 bg-slate-100 text-cyan-700 rounded-xl shrink-0">
+                            <Calendar size={15} />
+                          </div>
+                          <div>
+                            <span className="font-bold text-slate-900 block text-xs sm:text-sm">
+                              {formatFullDateIndo(w.createdAt || w.date)}
+                            </span>
+                            <span className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
+                              <Clock size={11} className="text-slate-400" />
+                              {formatTimeIndo(w.createdAt || w.date)}
+                            </span>
+                          </div>
+                        </div>
                       </td>
 
                       {/* Nominal Uang yang Diambil */}
@@ -604,7 +556,7 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
         </div>
       )}
 
-      {/* 5. MODAL: AMBIL UANG DROP-OFF (SEDERHANA TANPA RUMUS PERSENTASE) */}
+      {/* 5. MODAL: AMBIL UANG DROP-OFF (OTOMATIS 50% BAGI HASIL, DAPAT DIEDIT MANUAL) */}
       {isWithdrawModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl shadow-xl border border-slate-200 max-w-md w-full overflow-hidden animate-in zoom-in-95 duration-150">
@@ -642,9 +594,16 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
 
               {/* Nominal Penarikan */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Nominal Uang yang Diambil (Rp) *
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
+                    Nominal Uang yang Diambil (Rp) *
+                  </label>
+                  {defaultEmployeeShare > 0 && (
+                    <span className="text-[11px] text-cyan-700 font-semibold bg-cyan-50 px-2 py-0.5 rounded-md border border-cyan-200/60">
+                      Otomatis 50%: {formatRupiah(defaultEmployeeShare)}
+                    </span>
+                  )}
+                </div>
                 <div className="relative">
                   <CurrencyInput
                     value={withdrawAmount}
@@ -653,32 +612,48 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
                     className="w-full px-4 py-2.5 text-base font-bold text-slate-900 rounded-xl border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-cyan-500 bg-white"
                   />
                 </div>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  * Terisi otomatis dari total omset drop-off dibagi 2 (50% bagi hasil). Nominal tetap <strong>bisa diketik atau diubah secara manual</strong>.
+                </p>
 
-                {/* Quick nominal chips */}
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  {[20000, 50000, 100000, 200000].map((amt) => (
+                {/* Quick nominal buttons */}
+                <div className="flex flex-wrap gap-1.5 mt-2.5">
+                  {defaultEmployeeShare > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setWithdrawAmount(defaultEmployeeShare)}
+                      className={`px-2.5 py-1 text-xs rounded-lg font-bold transition-all cursor-pointer ${
+                        withdrawAmount === defaultEmployeeShare
+                          ? 'bg-cyan-600 text-white shadow-2xs'
+                          : 'bg-cyan-50 text-cyan-800 border border-cyan-200 hover:bg-cyan-100'
+                      }`}
+                    >
+                      Bagi Hasil 50% ({formatRupiah(defaultEmployeeShare)})
+                    </button>
+                  )}
+                  {totalDropOffRevenue > 0 && totalDropOffRevenue !== defaultEmployeeShare && (
+                    <button
+                      type="button"
+                      onClick={() => setWithdrawAmount(totalDropOffRevenue)}
+                      className="px-2.5 py-1 text-xs rounded-lg font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-all cursor-pointer"
+                    >
+                      Semua Omset ({formatRupiah(totalDropOffRevenue)})
+                    </button>
+                  )}
+                  {[25000, 50000, 100000, 200000].map((amt) => (
                     <button
                       key={amt}
                       type="button"
                       onClick={() => setWithdrawAmount(amt)}
                       className={`px-2.5 py-1 text-xs rounded-lg font-semibold transition-all cursor-pointer ${
                         withdrawAmount === amt
-                          ? 'bg-cyan-600 text-white'
+                          ? 'bg-slate-800 text-white'
                           : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                       }`}
                     >
                       {formatRupiah(amt)}
                     </button>
                   ))}
-                  {periodDropOffRevenue > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setWithdrawAmount(periodDropOffRevenue)}
-                      className="px-2.5 py-1 text-xs rounded-lg font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 transition-all cursor-pointer"
-                    >
-                      Semua Omset ({formatRupiah(periodDropOffRevenue)})
-                    </button>
-                  )}
                 </div>
               </div>
 
