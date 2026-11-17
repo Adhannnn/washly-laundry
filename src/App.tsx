@@ -15,6 +15,7 @@ import { FinancialReportsTab } from './components/Reports/FinancialReportsTab';
 import { SettingsTab } from './components/Settings/SettingsTab';
 import { DailyExpensesTab } from './components/Expenses/DailyExpensesTab';
 import { ExpenseModal } from './components/Expenses/ExpenseModal';
+import { DropOffCommissionTab } from './components/Commissions/DropOffCommissionTab';
 import { LoginPage } from './components/Auth/LoginPage';
 import { OrderTrackingModal } from './components/Tracking/OrderTrackingModal';
 import { OrderTrackingPage } from './components/Tracking/OrderTrackingPage';
@@ -23,7 +24,7 @@ import { NotificationBanner } from './components/common/NotificationBanner';
 import { storage } from './services/storage';
 import { api } from './services/api';
 import { notify } from './services/notification';
-import { toLocalDateString } from './utils/formatters';
+import { toLocalDateString, formatRupiah } from './utils/formatters';
 import {
   LaundryOrder,
   InventoryItem,
@@ -41,6 +42,7 @@ import {
   SettingsSubTab,
   ProductCategoryItem,
   ServiceCategoryItem,
+  DropOffWithdrawal,
 } from './types';
 
 export function App() {
@@ -84,6 +86,12 @@ export function App() {
   const [serviceCategories, setServiceCategories] = useState<ServiceCategoryItem[]>(() => storage.getServiceCategories());
   const [productCategories, setProductCategories] = useState<ProductCategoryItem[]>(() => storage.getProductCategories());
   const [expenses, setExpenses] = useState<DailyExpense[]>(() => storage.getExpenses());
+  const [dropOffWithdrawals, setDropOffWithdrawals] = useState<DropOffWithdrawal[]>(() =>
+    storage.getDropOffWithdrawals()
+  );
+  const [dropOffCommissionRate, setDropOffCommissionRate] = useState<number>(() =>
+    storage.getDropOffCommissionRate()
+  );
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState<boolean>(false);
   const [editingExpense, setEditingExpense] = useState<DailyExpense | null>(null);
 
@@ -922,6 +930,109 @@ export function App() {
     setIsExpenseModalOpen(true);
   };
 
+  // 10. Drop-Off Commission Actions (Bagi Hasil Karyawan & Pencairan Kas Real-time)
+  const handleWithdrawCommission = async (
+    amount: number,
+    recipientName: string,
+    notes?: string
+  ) => {
+    try {
+      // 1. Catat otomatis ke pengeluaran kas toko secara real-time
+      const createdExpense = await api.addExpense({
+        date: toLocalDateString(),
+        category: 'salary',
+        categoryName: 'Komisi Drop-Off Karyawan',
+        amount,
+        notes: `Pencairan komisi drop-off untuk ${recipientName}${notes ? ` - ${notes}` : ''}`,
+        recordedBy: currentUser?.name || 'Kasir',
+      });
+
+      // 2. Simpan riwayat pencairan ke penyimpanan
+      storage.addDropOffWithdrawal({
+        amount,
+        recipientName,
+        date: toLocalDateString(),
+        notes,
+        expenseId: createdExpense.id,
+      });
+
+      setDropOffWithdrawals(storage.getDropOffWithdrawals());
+
+      // 3. Refresh pengeluaran kas toko dan dashboard summary secara real-time
+      await Promise.all([
+        refreshExpenses(true),
+        refreshSummary(true),
+      ]);
+
+      // 4. Perayaan animasi confetti
+      try {
+        confetti({
+          particleCount: 60,
+          spread: 60,
+          origin: { y: 0.7 },
+        });
+      } catch {}
+
+      notify(
+        'success',
+        'Pencairan Berhasil',
+        `Komisi Drop-Off sebesar ${formatRupiah(amount)} berhasil dicairkan dan dicatat ke pengeluaran kas toko.`
+      );
+    } catch (err: any) {
+      console.error('[Withdraw Commission Error]:', err);
+      notify(
+        'error',
+        'Gagal Mencairkan Komisi',
+        err.message || 'Terjadi kesalahan saat memproses pencairan komisi.'
+      );
+      throw err;
+    }
+  };
+
+  const handleDeleteWithdrawal = async (id: string) => {
+    try {
+      const existing = dropOffWithdrawals.find((w) => w.id === id);
+      if (existing?.expenseId) {
+        try {
+          await api.deleteExpense(existing.expenseId);
+        } catch (e) {
+          console.warn('[Delete Linked Expense Warning]:', e);
+        }
+      }
+
+      storage.deleteDropOffWithdrawal(id);
+      setDropOffWithdrawals(storage.getDropOffWithdrawals());
+
+      await Promise.all([
+        refreshExpenses(true),
+        refreshSummary(true),
+      ]);
+
+      notify(
+        'info',
+        'Pencairan Dibatalkan',
+        'Catatan pencairan komisi telah dihapus dan saldo telah dikembalikan.'
+      );
+    } catch (err: any) {
+      console.error('[Delete Withdrawal Error]:', err);
+      notify(
+        'error',
+        'Gagal Menghapus Pencairan',
+        err.message || 'Gagal menghapus data pencairan.'
+      );
+    }
+  };
+
+  const handleUpdateCommissionRate = (rate: number) => {
+    storage.saveDropOffCommissionRate(rate);
+    setDropOffCommissionRate(rate);
+    notify(
+      'success',
+      'Persentase Disimpan',
+      `Porsi bagi hasil komisi Drop-Off berhasil diatur ke ${rate}%.`
+    );
+  };
+
   const handleToggleServiceActive = async (id: string, active: boolean) => {
     try {
       await api.updateService(id, { is_active: active });
@@ -1120,6 +1231,22 @@ export function App() {
                 onOpenAddModal={handleOpenAddExpense}
                 onOpenEditModal={handleOpenEditExpense}
                 onDeleteExpense={handleDeleteExpense}
+              />
+            )}
+
+            {/* Komisi Drop-Off Karyawan - Akses Kasir & Owner */}
+            {activeTab === 'drop_off_commission' && (
+              <DropOffCommissionTab
+                orders={orders}
+                expenses={expenses}
+                withdrawals={dropOffWithdrawals}
+                storeProfile={storeProfile}
+                currentUser={currentUser}
+                commissionRate={dropOffCommissionRate}
+                onUpdateCommissionRate={handleUpdateCommissionRate}
+                onWithdrawCommission={handleWithdrawCommission}
+                onDeleteWithdrawal={handleDeleteWithdrawal}
+                onSelectOrder={handleOpenReceipt}
               />
             )}
 
