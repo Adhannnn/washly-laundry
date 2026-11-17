@@ -152,6 +152,8 @@ type CreateProductRequest struct {
 	SellingPriceAlt  *float64 `json:"sellingPrice"`
 	StockQuantity    *float64 `json:"stock_quantity"`
 	StockQuantityAlt *float64 `json:"stockQuantity"`
+	CurrentStock     *float64 `json:"current_stock"`
+	CurrentStockAlt  *float64 `json:"currentStock"`
 	Unit             string   `json:"unit"`
 	MinStockAlert    *float64 `json:"min_stock_alert"`
 	MinStockAlertAlt *float64 `json:"minStockAlert"`
@@ -184,6 +186,12 @@ func (r *CreateProductRequest) GetStockQuantity() float64 {
 	if r.StockQuantityAlt != nil {
 		return *r.StockQuantityAlt
 	}
+	if r.CurrentStock != nil {
+		return *r.CurrentStock
+	}
+	if r.CurrentStockAlt != nil {
+		return *r.CurrentStockAlt
+	}
 	return 0
 }
 
@@ -195,42 +203,6 @@ func (r *CreateProductRequest) GetMinStockAlert() float64 {
 		return *r.MinStockAlertAlt
 	}
 	return 5
-}
-
-func (c *CreateProductRequest) UnmarshalJSON(data []byte) error {
-	type Alias CreateProductRequest
-	var a Alias
-	if err := json.Unmarshal(data, &a); err != nil {
-		return err
-	}
-	*c = CreateProductRequest(a)
-
-	var raw map[string]interface{}
-	if err := json.Unmarshal(data, &raw); err == nil {
-		if c.CostPrice == 0 {
-			if cp, ok := raw["costPrice"].(float64); ok {
-				c.CostPrice = cp
-			}
-		}
-		if c.SellingPrice == 0 {
-			if sp, ok := raw["sellingPrice"].(float64); ok {
-				c.SellingPrice = sp
-			}
-		}
-		if c.StockQuantity == 0 {
-			if sq, ok := raw["stockQuantity"].(float64); ok {
-				c.StockQuantity = sq
-			} else if cs, ok := raw["current_stock"].(float64); ok {
-				c.StockQuantity = cs
-			}
-		}
-		if c.MinStockAlert == 0 {
-			if msa, ok := raw["minStockAlert"].(float64); ok {
-				c.MinStockAlert = msa
-			}
-		}
-	}
-	return nil
 }
 
 func (h *InventoryHandler) CreateProduct(w http.ResponseWriter, r *http.Request) {
@@ -347,12 +319,16 @@ func (h *InventoryHandler) UpdateProduct(w http.ResponseWriter, r *http.Request)
 		targetMinStock = *req.MinStockAlertAlt
 	}
 
-	hasNewStock := req.StockQuantity != nil || req.StockQuantityAlt != nil
+	hasNewStock := req.StockQuantity != nil || req.StockQuantityAlt != nil || req.CurrentStock != nil || req.CurrentStockAlt != nil
 	targetStock := oldStock
 	if req.StockQuantity != nil {
 		targetStock = *req.StockQuantity
 	} else if req.StockQuantityAlt != nil {
 		targetStock = *req.StockQuantityAlt
+	} else if req.CurrentStock != nil {
+		targetStock = *req.CurrentStock
+	} else if req.CurrentStockAlt != nil {
+		targetStock = *req.CurrentStockAlt
 	}
 
 	_, err = tx.Exec(r.Context(), `
