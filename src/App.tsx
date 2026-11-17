@@ -15,6 +15,7 @@ import { FinancialReportsTab } from './components/Reports/FinancialReportsTab';
 import { SettingsTab } from './components/Settings/SettingsTab';
 import { DailyExpensesTab } from './components/Expenses/DailyExpensesTab';
 import { ExpenseModal } from './components/Expenses/ExpenseModal';
+import { DropOffCommissionTab } from './components/Commissions/DropOffCommissionTab';
 import { LoginPage } from './components/Auth/LoginPage';
 import { OrderTrackingModal } from './components/Tracking/OrderTrackingModal';
 import { OrderTrackingPage } from './components/Tracking/OrderTrackingPage';
@@ -23,7 +24,7 @@ import { NotificationBanner } from './components/common/NotificationBanner';
 import { storage } from './services/storage';
 import { api } from './services/api';
 import { notify } from './services/notification';
-import { toLocalDateString } from './utils/formatters';
+import { toLocalDateString, formatRupiah } from './utils/formatters';
 import {
   LaundryOrder,
   InventoryItem,
@@ -41,6 +42,7 @@ import {
   SettingsSubTab,
   ProductCategoryItem,
   ServiceCategoryItem,
+  DropOffWithdrawal,
 } from './types';
 
 export function App() {
@@ -84,6 +86,12 @@ export function App() {
   const [serviceCategories, setServiceCategories] = useState<ServiceCategoryItem[]>(() => storage.getServiceCategories());
   const [productCategories, setProductCategories] = useState<ProductCategoryItem[]>(() => storage.getProductCategories());
   const [expenses, setExpenses] = useState<DailyExpense[]>(() => storage.getExpenses());
+  const [dropOffWithdrawals, setDropOffWithdrawals] = useState<DropOffWithdrawal[]>(() =>
+    storage.getDropOffWithdrawals()
+  );
+  const [dropOffCommissionRate, setDropOffCommissionRate] = useState<number>(() =>
+    storage.getDropOffCommissionRate()
+  );
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState<boolean>(false);
   const [editingExpense, setEditingExpense] = useState<DailyExpense | null>(null);
 
@@ -520,6 +528,10 @@ export function App() {
   const handleUpdateOrderStatus = async (orderId: string, newStatus: OrderStatus) => {
     try {
       await api.updateOrderStatus(orderId, newStatus);
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o))
+      );
+      setSummary(storage.getDashboardSummary());
       await Promise.all([
         refreshOrders(true),
         refreshSummary(true),
@@ -558,6 +570,19 @@ export function App() {
   ) => {
     try {
       await api.updateOrderPayment(orderId, status, amount, method);
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                paymentStatus: status,
+                amountPaid: status === 'paid' ? o.totalAmount : amount,
+                paymentMethod: method,
+              }
+            : o
+        )
+      );
+      setSummary(storage.getDashboardSummary());
       await Promise.all([
         refreshOrders(true),
         refreshSummary(true),
@@ -578,6 +603,9 @@ export function App() {
   const handleDeleteOrder = async (orderId: string) => {
     try {
       await api.deleteOrder(orderId);
+      setOrders((prev) => prev.filter((o) => o.id !== orderId));
+      storage.deleteOrder(orderId);
+      setSummary(storage.getDashboardSummary());
       await Promise.all([
         refreshOrders(true),
         refreshSummary(true),
@@ -585,10 +613,13 @@ export function App() {
       notify('success', 'Pesanan Dihapus', 'Data pesanan telah dihapus dari database.');
     } catch (err: any) {
       console.error('[Delete Order Error]:', err);
+      storage.deleteOrder(orderId);
+      setOrders((prev) => prev.filter((o) => o.id !== orderId));
+      setSummary(storage.getDashboardSummary());
       notify(
         'error',
         'Gagal Menghapus Pesanan',
-        err.message || 'Gagal menghapus data dari database.'
+        err.message || 'Gagal menghapus pesanan dari database server.'
       );
       throw err;
     }
@@ -660,10 +691,17 @@ export function App() {
   const handleUpdateInventoryItem = async (itemId: string, updates: Partial<InventoryItem>) => {
     try {
       await api.updateInventoryItem(itemId, updates);
+      setInventory((prev) =>
+        prev.map((i) => (i.id === itemId ? { ...i, ...updates } : i))
+      );
       await refreshInventory(true);
       notify('success', 'Data Barang Diperbarui', 'Perubahan produk berhasil disimpan.');
     } catch (err: any) {
       console.error('[Update Inventory Item Error]:', err);
+      storage.updateInventoryItem(itemId, updates);
+      setInventory((prev) =>
+        prev.map((i) => (i.id === itemId ? { ...i, ...updates } : i))
+      );
       notify(
         'error',
         'Gagal Memperbarui Barang',
@@ -892,6 +930,109 @@ export function App() {
     setIsExpenseModalOpen(true);
   };
 
+  // 10. Drop-Off Commission Actions (Bagi Hasil Karyawan & Pencairan Kas Real-time)
+  const handleWithdrawCommission = async (
+    amount: number,
+    recipientName: string,
+    notes?: string
+  ) => {
+    try {
+      // 1. Catat otomatis ke pengeluaran kas toko secara real-time
+      const createdExpense = await api.addExpense({
+        date: toLocalDateString(),
+        category: 'salary',
+        categoryName: 'Uang Drop-Off Karyawan',
+        amount,
+        notes: `Pengambilan uang drop-off untuk ${recipientName}${notes ? ` - ${notes}` : ''}`,
+        recordedBy: currentUser?.name || 'Kasir',
+      });
+
+      // 2. Simpan riwayat penarikan ke penyimpanan
+      storage.addDropOffWithdrawal({
+        amount,
+        recipientName,
+        date: toLocalDateString(),
+        notes,
+        expenseId: createdExpense.id,
+      });
+
+      setDropOffWithdrawals(storage.getDropOffWithdrawals());
+
+      // 3. Refresh pengeluaran kas toko dan dashboard summary secara real-time
+      await Promise.all([
+        refreshExpenses(true),
+        refreshSummary(true),
+      ]);
+
+      // 4. Perayaan animasi confetti
+      try {
+        confetti({
+          particleCount: 60,
+          spread: 60,
+          origin: { y: 0.7 },
+        });
+      } catch {}
+
+      notify(
+        'success',
+        'Pengambilan Berhasil',
+        `Uang Drop-Off sebesar ${formatRupiah(amount)} berhasil dicatat ke pengeluaran kas toko.`
+      );
+    } catch (err: any) {
+      console.error('[Withdraw Drop-Off Error]:', err);
+      notify(
+        'error',
+        'Gagal Mencatat Pengambilan',
+        err.message || 'Terjadi kesalahan saat memproses penarikan uang drop-off.'
+      );
+      throw err;
+    }
+  };
+
+  const handleDeleteWithdrawal = async (id: string) => {
+    try {
+      const existing = dropOffWithdrawals.find((w) => w.id === id);
+      if (existing?.expenseId) {
+        try {
+          await api.deleteExpense(existing.expenseId);
+        } catch (e) {
+          console.warn('[Delete Linked Expense Warning]:', e);
+        }
+      }
+
+      storage.deleteDropOffWithdrawal(id);
+      setDropOffWithdrawals(storage.getDropOffWithdrawals());
+
+      await Promise.all([
+        refreshExpenses(true),
+        refreshSummary(true),
+      ]);
+
+      notify(
+        'info',
+        'Pencairan Dibatalkan',
+        'Catatan pencairan komisi telah dihapus dan saldo telah dikembalikan.'
+      );
+    } catch (err: any) {
+      console.error('[Delete Withdrawal Error]:', err);
+      notify(
+        'error',
+        'Gagal Menghapus Pencairan',
+        err.message || 'Gagal menghapus data pencairan.'
+      );
+    }
+  };
+
+  const handleUpdateCommissionRate = (rate: number) => {
+    storage.saveDropOffCommissionRate(rate);
+    setDropOffCommissionRate(rate);
+    notify(
+      'success',
+      'Persentase Disimpan',
+      `Porsi bagi hasil komisi Drop-Off berhasil diatur ke ${rate}%.`
+    );
+  };
+
   const handleToggleServiceActive = async (id: string, active: boolean) => {
     try {
       await api.updateService(id, { is_active: active });
@@ -1035,6 +1176,7 @@ export function App() {
                 }}
                 onCompleteRetailSale={handleCompleteRetailSale}
                 onAddItem={handleAddInventoryItem}
+                onUpdateItem={handleUpdateInventoryItem}
               />
             )}
 
@@ -1089,6 +1231,22 @@ export function App() {
                 onOpenAddModal={handleOpenAddExpense}
                 onOpenEditModal={handleOpenEditExpense}
                 onDeleteExpense={handleDeleteExpense}
+              />
+            )}
+
+            {/* Komisi Drop-Off Karyawan - Akses Kasir & Owner */}
+            {activeTab === 'drop_off_commission' && (
+              <DropOffCommissionTab
+                orders={orders}
+                expenses={expenses}
+                withdrawals={dropOffWithdrawals}
+                storeProfile={storeProfile}
+                currentUser={currentUser}
+                commissionRate={dropOffCommissionRate}
+                onUpdateCommissionRate={handleUpdateCommissionRate}
+                onWithdrawCommission={handleWithdrawCommission}
+                onDeleteWithdrawal={handleDeleteWithdrawal}
+                onSelectOrder={handleOpenReceipt}
               />
             )}
 

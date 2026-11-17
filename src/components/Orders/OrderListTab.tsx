@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   Loader2, // UI spinner for server-side pagination & debounce search
   FileSpreadsheet,
+  XCircle,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { notify } from '../../services/notification';
@@ -222,6 +223,12 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
       // Notifications handled centrally
     } finally {
       setIsSettling(false);
+    }
+  };
+
+  const handleCancelOrder = async (order: LaundryOrder) => {
+    if (confirm(`Batalkan pesanan ${order.invoiceNo}? Transaksi yang dibatalkan tidak akan dihitung ke omset dan kas.`)) {
+      await handleUpdateStatus(order.id, 'canceled');
     }
   };
 
@@ -474,21 +481,21 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                     </td>
 
                     {/* Customer */}
-                    <td className="py-3 px-3.5">
-                      <div className="font-semibold text-slate-900">{order.customerName}</div>
+                    <td className="py-3 px-3.5 max-w-[200px] break-words">
+                      <div className="font-semibold text-slate-900 break-words whitespace-normal">{order.customerName}</div>
                       <div className="text-[10px] text-slate-400 font-mono">
                         {order.customerPhone}
                       </div>
                       {order.customerAddress && (
-                        <div className="text-[10px] text-slate-500 truncate max-w-xs mt-0.5">
+                        <div className="text-[10px] text-slate-500 break-words whitespace-normal mt-0.5">
                           {order.customerAddress}
                         </div>
                       )}
                     </td>
 
                     {/* Service Details */}
-                    <td className="py-3 px-3.5">
-                      <div className="font-medium text-slate-800">{order.serviceName}</div>
+                    <td className="py-3 px-3.5 max-w-[240px] break-words">
+                      <div className="font-medium text-slate-800 break-words whitespace-normal">{order.serviceName}</div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
                         <strong className="text-slate-700">{order.weightKg} kg</strong> &bull;{' '}
                         {needsIroning(order) ? 'Setrika' : 'Lipat'} &bull;{' '}
@@ -623,6 +630,18 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                           <Printer size={14} />
                         </button>
 
+
+                        {/* Cancel order button if not already canceled/completed */}
+                        {order.status !== 'canceled' && order.status !== 'completed' && (
+                          <button
+                            type="button"
+                            onClick={() => handleCancelOrder(order)}
+                            className="p-1.5 rounded text-amber-500 hover:text-amber-700 hover:bg-amber-50 transition-colors"
+                            title="Batalkan transaksi ini (keluarkan dari omset)"
+                          >
+                            <XCircle size={14} />
+                          </button>
+                        )}
 
                         {/* Delete button */}
                         <button

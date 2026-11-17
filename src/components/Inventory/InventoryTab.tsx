@@ -507,14 +507,8 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                           {formatRupiah(item.costPrice)}
                         </td>
 
-                        <td className="py-3.5 px-4 text-xs font-bold text-slate-900">
-                          {item.sellingPrice > 0 ? (
-                            formatRupiah(item.sellingPrice)
-                          ) : NON_RETAIL_CATEGORIES.includes(item.category.toLowerCase()) ? (
-                            <span className="text-slate-400 font-normal italic">Hanya Pakai</span>
-                          ) : (
-                            <span className="text-slate-400 font-normal">Rp 0 (Belum diatur)</span>
-                          )}
+                        <td className="py-3.5 px-4 text-xs font-bold text-slate-900 tabular-nums">
+                          {formatRupiah(item.sellingPrice || 0)}
                         </td>
 
                         <td className="py-3.5 px-4">
@@ -777,7 +771,8 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Harga Jual Pelanggan (Rp)</label>
                   <CurrencyInput
-                    placeholder="0 jika tidak dijual eceran"
+                    placeholder="0"
+                    allowZero={true}
                     value={sellingPrice}
                     onChange={(val) => setSellingPrice(val)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-cyan-800"
@@ -1077,7 +1072,8 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Harga Jual Pelanggan (Rp)</label>
                   <CurrencyInput
-                    placeholder="0 jika tidak dijual eceran"
+                    placeholder="0"
+                    allowZero={true}
                     value={editSellingPrice}
                     onChange={(val) => setEditSellingPrice(val)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold text-cyan-800 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"

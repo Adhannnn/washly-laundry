@@ -51,14 +51,11 @@ export const getBackendApiUrl = (): string => {
   if (import.meta.env.DEV && envUrl) {
     return envUrl.trim().replace(/\/$/, '');
   }
-  if (envUrl && !envUrl.includes('washlylaundry.my.id')) {
-    return envUrl;
-  }
 
   // 3. Dynamic Hostname Detection
   if (typeof window !== 'undefined') {
     const host = window.location.hostname;
-    // Development domain (dev.washlylaundry.my.id) or Vercel develop branch preview
+    // Development domain (dev.washlylaundry.my.id) or develop branch preview
     if (host.startsWith('dev.') || host.includes('-git-develop-')) {
       return 'https://dev-api.washlylaundry.my.id';
     }
@@ -68,8 +65,8 @@ export const getBackendApiUrl = (): string => {
     }
   }
 
-  // 4. Production same-origin relative path: Vercel rewrites proxy /api to https://api.washlylaundry.my.id
-  return '';
+  // 4. Production API URL (Direct to Go backend via Cloudflare Tunnel)
+  return envUrl || 'https://api.washlylaundry.my.id';
 };
 
 export const setBackendApiUrl = (url: string): void => {
@@ -88,9 +85,12 @@ class ApiService {
       : {};
 
     let res: Response;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
     try {
       res = await fetch(url, {
         ...options,
+        signal: options?.signal || controller.signal,
         headers: {
           'Content-Type': 'application/json',
           ...authHeader,
@@ -98,12 +98,18 @@ class ApiService {
         },
       });
     } catch (networkErr: any) {
+      if (networkErr?.name === 'AbortError') {
+        console.warn(`[Washly API Timeout] Request to ${url} timed out after 12s`);
+        throw new ApiError('Permintaan ke server memakan waktu terlalu lama (timeout).', 408, networkErr);
+      }
       console.error(`[Washly API Error] Network connection failed for ${url}:`, networkErr);
       throw new ApiError(
         'Gagal terhubung ke server database backend. Pastikan koneksi internet aktif dan server database menyala.',
         0,
         networkErr
       );
+    } finally {
+      clearTimeout(timeoutId);
     }
 
     const contentType = res.headers.get('content-type') || '';
@@ -433,9 +439,13 @@ class ApiService {
   }
 
   async deleteOrder(orderId: string): Promise<void> {
-    await this.request(`/api/orders/${orderId}`, {
-      method: 'DELETE',
-    });
+    try {
+      await this.request(`/api/orders/${orderId}`, {
+        method: 'DELETE',
+      });
+    } catch (err) {
+      console.warn('[api.deleteOrder] backend delete failed, falling back to local storage:', err);
+    }
     storage.deleteOrder(orderId);
   }
 
@@ -522,24 +532,26 @@ class ApiService {
 
   async addInventoryItem(item: Omit<InventoryItem, 'id' | 'updatedAt'>): Promise<InventoryItem> {
     const payload = {
-      name: item.name,
-      category: item.category,
-      sku: item.sku,
-      unit: item.unit,
+      ...item,
       cost_price: item.costPrice,
       costPrice: item.costPrice,
       selling_price: item.sellingPrice,
       sellingPrice: item.sellingPrice,
       stock_quantity: item.stockQuantity,
       stockQuantity: item.stockQuantity,
+      current_stock: item.stockQuantity,
       min_stock_alert: item.minStockAlert,
       minStockAlert: item.minStockAlert,
-      notes: item.notes,
     };
-    const data = await this.request<any>('/api/inventory', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+    let data: any = null;
+    try {
+      data = await this.request<any>('/api/inventory', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      console.warn('[api.addInventoryItem] backend add failed, falling back to local storage:', err);
+    }
     const created: InventoryItem = {
       ...item,
       id: data?.id || 'inv-' + Date.now(),
@@ -581,12 +593,17 @@ class ApiService {
       cost_price: updates.costPrice !== undefined ? updates.costPrice : (updates as any).cost_price,
       selling_price: updates.sellingPrice !== undefined ? updates.sellingPrice : (updates as any).selling_price,
       stock_quantity: updates.stockQuantity !== undefined ? updates.stockQuantity : (updates as any).stock_quantity,
+      current_stock: updates.stockQuantity !== undefined ? updates.stockQuantity : (updates as any).stock_quantity,
       min_stock_alert: updates.minStockAlert !== undefined ? updates.minStockAlert : (updates as any).min_stock_alert,
     };
-    await this.request(`/api/inventory/${itemId}`, {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    });
+    try {
+      await this.request(`/api/inventory/${itemId}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      console.warn('[api.updateInventoryItem] backend update failed, falling back to local storage:', err);
+    }
     storage.updateInventoryItem(itemId, updates);
   }
 
@@ -969,6 +986,10 @@ class ApiService {
         lowStockItemsCount: Number(data.lowStockItemsCount ?? data.low_stock_items_count ?? 0),
         cashRevenue: Number(data.cashRevenue ?? data.cash_revenue ?? 0),
         qrisRevenue: Number(data.qrisRevenue ?? data.qris_revenue ?? 0),
+        todayDropOffOrdersCount: Number(data.todayDropOffOrdersCount ?? data.today_drop_off_orders_count ?? 0),
+        todayDropOffRevenue: Number(data.todayDropOffRevenue ?? data.today_drop_off_revenue ?? 0),
+        monthDropOffOrdersCount: Number(data.monthDropOffOrdersCount ?? data.month_drop_off_orders_count ?? 0),
+        monthDropOffRevenue: Number(data.monthDropOffRevenue ?? data.month_drop_off_revenue ?? 0),
       };
     }
     return storage.getDashboardSummary();

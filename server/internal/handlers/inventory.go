@@ -152,6 +152,8 @@ type CreateProductRequest struct {
 	SellingPriceAlt  *float64 `json:"sellingPrice"`
 	StockQuantity    *float64 `json:"stock_quantity"`
 	StockQuantityAlt *float64 `json:"stockQuantity"`
+	CurrentStock     *float64 `json:"current_stock"`
+	CurrentStockAlt  *float64 `json:"currentStock"`
 	Unit             string   `json:"unit"`
 	MinStockAlert    *float64 `json:"min_stock_alert"`
 	MinStockAlertAlt *float64 `json:"minStockAlert"`
@@ -183,6 +185,12 @@ func (r *CreateProductRequest) GetStockQuantity() float64 {
 	}
 	if r.StockQuantityAlt != nil {
 		return *r.StockQuantityAlt
+	}
+	if r.CurrentStock != nil {
+		return *r.CurrentStock
+	}
+	if r.CurrentStockAlt != nil {
+		return *r.CurrentStockAlt
 	}
 	return 0
 }
@@ -311,12 +319,16 @@ func (h *InventoryHandler) UpdateProduct(w http.ResponseWriter, r *http.Request)
 		targetMinStock = *req.MinStockAlertAlt
 	}
 
-	hasNewStock := req.StockQuantity != nil || req.StockQuantityAlt != nil
+	hasNewStock := req.StockQuantity != nil || req.StockQuantityAlt != nil || req.CurrentStock != nil || req.CurrentStockAlt != nil
 	targetStock := oldStock
 	if req.StockQuantity != nil {
 		targetStock = *req.StockQuantity
 	} else if req.StockQuantityAlt != nil {
 		targetStock = *req.StockQuantityAlt
+	} else if req.CurrentStock != nil {
+		targetStock = *req.CurrentStock
+	} else if req.CurrentStockAlt != nil {
+		targetStock = *req.CurrentStockAlt
 	}
 
 	_, err = tx.Exec(r.Context(), `

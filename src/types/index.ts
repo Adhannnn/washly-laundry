@@ -264,6 +264,10 @@ export interface DashboardSummary {
   lowStockItemsCount: number;
   cashRevenue: number;
   qrisRevenue: number;
+  todayDropOffOrdersCount?: number;
+  todayDropOffRevenue?: number;
+  monthDropOffOrdersCount?: number;
+  monthDropOffRevenue?: number;
 }
 
 export interface CustomerSummary {
@@ -309,6 +313,18 @@ export interface NotificationTemplate {
 }
 
 export type SettingsSubTab = 'pricing' | 'profile' | 'printer' | 'whatsapp' | 'backup' | 'account';
+
+// Pencatatan Penarikan / Pencairan Komisi Drop-Off Karyawan
+export interface DropOffWithdrawal {
+  id: string;
+  amount: number;
+  recipientName: string;
+  date: string;               // YYYY-MM-DD
+  createdAt: string;          // ISO Datetime
+  notes?: string;
+  expenseId?: string;         // Referensi ke DailyExpense yang dicatat otomatis
+}
+
 
 
 
