@@ -102,7 +102,6 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
   const [stockQuantity, setStockQuantity] = useState<number>(10);
   const [unit, setUnit] = useState('liter');
   const [minStockAlert, setMinStockAlert] = useState<number>(5);
-  const [autoDeductOnWashKg, setAutoDeductOnWashKg] = useState<number>(0);
   const [notes, setNotes] = useState('');
 
   // Edit Item Modal State
@@ -115,7 +114,6 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
   const [editStockQuantity, setEditStockQuantity] = useState<number>(10);
   const [editUnit, setEditUnit] = useState('liter');
   const [editMinStockAlert, setEditMinStockAlert] = useState<number>(5);
-  const [editAutoDeductOnWashKg, setEditAutoDeductOnWashKg] = useState<number>(0);
   const [editNotes, setEditNotes] = useState('');
 
   // Restock / Quick Adjust Modal State
@@ -224,7 +222,6 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
     setStockQuantity(10);
     setUnit('pcs');
     setMinStockAlert(3);
-    setAutoDeductOnWashKg(0);
     setNotes('');
     setIsAddModalOpen(true);
   };
@@ -244,7 +241,6 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
         stockQuantity,
         unit: unit.trim() || 'pcs',
         minStockAlert,
-        autoDeductOnWashKg: autoDeductOnWashKg > 0 ? autoDeductOnWashKg : undefined,
         notes: notes.trim() || undefined,
       });
 
@@ -267,7 +263,6 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
     setEditStockQuantity(item.stockQuantity);
     setEditUnit(item.unit);
     setEditMinStockAlert(item.minStockAlert);
-    setEditAutoDeductOnWashKg(item.autoDeductOnWashKg || 0);
     setEditNotes(item.notes || '');
   };
 
@@ -286,7 +281,6 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
         stockQuantity: editStockQuantity,
         unit: editUnit.trim() || 'pcs',
         minStockAlert: editMinStockAlert,
-        autoDeductOnWashKg: editAutoDeductOnWashKg > 0 ? editAutoDeductOnWashKg : 0,
         notes: editNotes.trim() || undefined,
       });
 
@@ -492,7 +486,6 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                           </div>
                           <div className="text-[11px] text-slate-400 font-mono mt-0.5">
                             SKU: {item.sku}
-                            {item.autoDeductOnWashKg ? ` • -${item.autoDeductOnWashKg}${item.unit}/kg cuci` : ''}
                           </div>
                         </td>
 
@@ -794,7 +787,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                       const val = parseFloat(e.target.value);
                       setStockQuantity(isNaN(val) ? 0 : Math.max(0, val));
                     }}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
                   />
                 </div>
 
@@ -811,29 +804,10 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                       const val = parseFloat(e.target.value);
                       setMinStockAlert(isNaN(val) ? 0 : Math.max(0, val));
                     }}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
                   />
                 </div>
               </div>
-
-              {category === 'soap' && (
-                <div className="p-3 bg-cyan-50/70 border border-cyan-200 rounded-xl">
-                  <label className="block font-bold text-cyan-950 mb-0.5">
-                    Auto-Potong Stok Saat Cuci Laundry (Liter / Unit per 1 kg)
-                  </label>
-                  <p className="text-[10px] text-cyan-800 mb-1.5">
-                    Jika diisi 0.05, maka setiap ada cucian 10 kg dengan sabun toko, stok otomatis berkurang 0.5 liter.
-                  </p>
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="0.05"
-                    value={autoDeductOnWashKg || ''}
-                    onChange={(e) => setAutoDeductOnWashKg(parseFloat(e.target.value) || 0)}
-                    className="w-full px-3 py-1.5 rounded-lg border border-cyan-300 text-xs font-bold bg-white"
-                  />
-                </div>
-              )}
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Catatan</label>
@@ -842,7 +816,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                   placeholder="Lokasi simpan di lemari belakang kasir"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
                 />
               </div>
 
@@ -1031,35 +1005,6 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Kode SKU</label>
-                  <input
-                    type="text"
-                    value={editSku}
-                    onChange={(e) => setEditSku(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-semibold focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Batas Peringatan Tipis</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={editMinStockAlert === 0 ? '' : editMinStockAlert}
-                    placeholder="0"
-                    onFocus={(e) => e.target.select()}
-                    onChange={(e) => {
-                      const val = parseFloat(e.target.value);
-                      setEditMinStockAlert(isNaN(val) ? 0 : Math.max(0, val));
-                    }}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
                   <label className="block font-bold text-slate-700 mb-1">Harga Beli / Modal (Rp)</label>
                   <CurrencyInput
                     placeholder="0"
@@ -1081,24 +1026,34 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                 </div>
               </div>
 
-              {editCategory === 'soap' && (
-                <div className="p-3 bg-cyan-50/70 border border-cyan-200 rounded-xl">
-                  <label className="block font-bold text-cyan-950 mb-0.5">
-                    Auto-Potong Stok Saat Cuci Laundry (Liter / Unit per 1 kg)
-                  </label>
-                  <p className="text-[10px] text-cyan-800 mb-1.5">
-                    Jika diisi 0.05, maka setiap ada cucian 10 kg dengan sabun toko, stok otomatis berkurang 0.5 liter.
-                  </p>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Kode SKU</label>
                   <input
-                    type="number"
-                    step="0.01"
-                    placeholder="0.05"
-                    value={editAutoDeductOnWashKg || ''}
-                    onChange={(e) => setEditAutoDeductOnWashKg(parseFloat(e.target.value) || 0)}
-                    className="w-full px-3 py-1.5 rounded-lg border border-cyan-300 text-xs font-bold bg-white focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                    type="text"
+                    value={editSku}
+                    onChange={(e) => setEditSku(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono font-semibold focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
                   />
                 </div>
-              )}
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Batas Peringatan Stok Tipis</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={editMinStockAlert === 0 ? '' : editMinStockAlert}
+                    placeholder="0"
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      setEditMinStockAlert(isNaN(val) ? 0 : Math.max(0, val));
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-500"
+                  />
+                </div>
+              </div>
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Catatan</label>

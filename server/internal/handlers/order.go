@@ -591,43 +591,7 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 6. Deduct raw detergent only if explicitly requested as bulk shop soap and not already bought via retail items
-	hasRetailSoap := false
-	for _, itRaw := range retailItemsRaw {
-		if itMap, ok := itRaw.(map[string]interface{}); ok {
-			name, _ := itMap["name"].(string)
-			nameLower := strings.ToLower(name)
-			if strings.Contains(nameLower, "sabun") || strings.Contains(nameLower, "deterjen") || strings.Contains(nameLower, "soap") {
-				hasRetailSoap = true
-				break
-			}
-		}
-	}
-
-	if soapOption == "shop_soap" && !hasRetailSoap && weightKg > 0 {
-		var soapID, soapName string
-		var currentStock float64
-		err = tx.QueryRow(r.Context(), `
-			SELECT id, name, current_stock FROM products 
-			WHERE (category = 'raw_material' OR category = 'soap') AND is_active = TRUE
-			ORDER BY created_at ASC LIMIT 1
-		`).Scan(&soapID, &soapName, &currentStock)
-
-		if err == nil {
-			deductQty := weightKg * 0.05
-			rem := currentStock - deductQty
-			if rem < 0 {
-				rem = 0
-			}
-			_, _ = tx.Exec(r.Context(), `UPDATE products SET current_stock = $1, updated_at = NOW() WHERE id = $2`, rem, soapID)
-			_, _ = tx.Exec(r.Context(), `
-				INSERT INTO stock_mutations (id, product_id, mutation_type, qty_change, remaining_stock, reference_id, notes, created_by_user_id)
-				VALUES ($1, $2, 'usage', $3, $4, $5, $6, $7)
-			`, uuid.New().String(), soapID, -deductQty, rem, invoiceNo, fmt.Sprintf("Pemakaian deterjen cuci %.2f kg", weightKg), cashierID)
-		}
-	}
-
-	// 7. Record Payment
+	// 6. Record Payment
 	if amountPaid > 0 {
 		_, err = tx.Exec(r.Context(), `
 			INSERT INTO order_payments (id, order_id, payment_method, amount, received_by_user_id)
@@ -639,7 +603,7 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 8. Update Customer Statistics (if customer is linked)
+	// 7. Update Customer Statistics (if customer is linked)
 	if customerIDPtr != nil && *customerIDPtr != "" {
 		_, _ = tx.Exec(r.Context(), `
 			UPDATE customers 

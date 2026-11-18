@@ -82,7 +82,6 @@ CREATE TABLE IF NOT EXISTS inventory_items (
   stock_quantity NUMERIC NOT NULL DEFAULT 0,
   unit TEXT NOT NULL DEFAULT 'pcs',
   min_stock_alert NUMERIC NOT NULL DEFAULT 5,
-  auto_deduct_on_wash_kg NUMERIC DEFAULT 0,
   notes TEXT,
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );

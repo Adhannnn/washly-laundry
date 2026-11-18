@@ -477,7 +477,6 @@ class ApiService {
         stockQuantity: parseFloat(i.stock_quantity ?? i.current_stock) || 0,
         unit: i.unit,
         minStockAlert: parseFloat(i.min_stock_alert) || 0,
-        autoDeductOnWashKg: parseFloat(i.auto_deduct_on_wash_kg) || 0,
         notes: i.notes,
         updatedAt: i.updated_at,
       }));
@@ -523,7 +522,6 @@ class ApiService {
       stockQuantity: parseFloat(i.stock_quantity ?? i.current_stock) || 0,
       unit: i.unit,
       minStockAlert: parseFloat(i.min_stock_alert) || 0,
-      autoDeductOnWashKg: parseFloat(i.auto_deduct_on_wash_kg) || 0,
       notes: i.notes,
       updatedAt: i.updated_at,
     }));
