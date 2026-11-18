@@ -146,7 +146,6 @@ export interface InventoryItem {
   stockQuantity: number;    // Sisa stok saat ini
   unit: string;             // 'botol', 'sachet', 'liter', 'pcs', 'pack'
   minStockAlert: number;    // Peringatan stok menipis
-  autoDeductOnWashKg?: number; // Jika sabun, berapa unit terpotong per kg cucian (misal 0.05 liter per kg)
   notes?: string;
   updatedAt: string;
 }
