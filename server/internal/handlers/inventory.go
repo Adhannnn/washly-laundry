@@ -114,7 +114,6 @@ func (h *InventoryHandler) GetProducts(w http.ResponseWriter, r *http.Request) {
 				"stock_quantity":         p.CurrentStock,
 				"unit":                   p.Unit,
 				"min_stock_alert":        p.MinStockAlert,
-				"auto_deduct_on_wash_kg": 0,
 				"updated_at":             p.UpdatedAt,
 			})
 		}

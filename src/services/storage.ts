@@ -482,28 +482,6 @@ class StorageService {
       });
     }
 
-    // Auto deduct shop soap if customer used shop soap
-    if (newOrder.soapOption === 'shop_soap' && newOrder.weightKg > 0) {
-      // Auto soap deduction
-      const inventory = this.getInventory();
-
-      const detergent = inventory.find(
-        i => i.category === 'soap' && (i.autoDeductOnWashKg || 0) > 0
-      );
-      if (detergent && detergent.autoDeductOnWashKg) {
-        const amountUsed = parseFloat((newOrder.weightKg * detergent.autoDeductOnWashKg).toFixed(2));
-        if (amountUsed > 0) {
-          this.adjustStock(
-            detergent.id,
-            -amountUsed,
-            'out_wash',
-            `Pemakaian cuci ${newOrder.weightKg} kg (Nota ${newOrder.invoiceNo})`,
-            newOrder.id
-          );
-        }
-      }
-    }
-
     return newOrder;
   }
 
