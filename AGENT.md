@@ -11,7 +11,7 @@ Proyek ini menerapkan pemisahan lingkungan **Production** dan **Development** ya
 | Komponen | 🔴 Production (`main`) | 🟡 Development (`develop`) |
 |---|---|---|
 | **Branch Git** | `main` | `develop` |
-| **Frontend Live** | **`https://washlylaundry.my.id`** (Vercel Prod) | **`https://dev.washlylaundry.my.id`** (Vercel Dev) |
+| **Frontend Live** | **`https://washlylaundry.my.id`** (Cloudflare Pages Prod) | **`https://dev.washlylaundry.my.id`** (Cloudflare Pages Dev) |
 | **Docker Compose** | `docker-compose.yml` | `docker-compose.dev.yml` |
 | **Backend Container** | `washly-backend` | `washly-backend-dev` |
 | **Backend Port** | **`5000`** | **`5001`** |
@@ -24,8 +24,8 @@ Proyek ini menerapkan pemisahan lingkungan **Production** dan **Development** ya
 
 ### Prinsip Utama Isolasi Data & Kolaborasi Tim:
 1. **Frontend Hostname Auto-Detection:** Modul API client di frontend (`src/services/api.ts`) otomatis mengenali hostname tempat aplikasi dibuka:
-   - Jika dibuka di **`dev.washlylaundry.my.id`** (atau preview Vercel branch `develop`), frontend otomatis menghubungkan panggilan API ke **`https://dev-api.washlylaundry.my.id`**.
-   - Jika dibuka di **`washlylaundry.my.id`**, frontend menggunakan same-origin relative path `/api` yang di-proxy oleh Vercel ke **`https://api.washlylaundry.my.id`**.
+   - Jika dibuka di **`dev.washlylaundry.my.id`** (atau preview branch `develop`), frontend otomatis menghubungkan panggilan API ke **`https://dev-api.washlylaundry.my.id`**.
+   - Jika dibuka di **`washlylaundry.my.id`**, frontend langsung memanggil backend production **`https://api.washlylaundry.my.id`** secara langsung via Cloudflare Tunnel.
    - Jika dijalankan di **`localhost`**, frontend otomatis mengarah ke backend development lokal port `5001`.
 2. **Zero Data Leaks:** Volume database development (`pgdata_dev`) **dilarang keras** dihubungkan atau dimount ke database production (`pgdata`). Eksperimen schema, drop table, atau seeding data uji coba hanya boleh dilakukan di development.
 3. **Single Cloudflare Tunnel:** Container `washly-tunnel` terhubung ke shared network `washly-net` sehingga satu tunnel dapat merutekan:
