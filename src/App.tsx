@@ -937,13 +937,17 @@ export function App() {
     notes?: string
   ) => {
     try {
+      const expenseNotes = notes && notes.trim()
+        ? `Penarikan uang drop-off oleh ${recipientName} (${notes.trim()})`
+        : `Penarikan uang drop-off oleh ${recipientName}`;
+
       // 1. Catat otomatis ke pengeluaran kas toko secara real-time
       const createdExpense = await api.addExpense({
         date: toLocalDateString(),
         category: 'salary',
         categoryName: 'Uang Drop-Off Karyawan',
         amount,
-        notes: `Pengambilan uang drop-off untuk ${recipientName}${notes ? ` - ${notes}` : ''}`,
+        notes: expenseNotes,
         recordedBy: currentUser?.name || 'Kasir',
       });
 

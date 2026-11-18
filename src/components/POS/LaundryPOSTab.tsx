@@ -1247,23 +1247,23 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
           {/* STEP 3: Berat Timbangan Cucian (Kondisional: Hanya muncul setelah kasir memilih paket layanan) */}
           {totalSelectedCount > 0 && (
-            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs space-y-3 animate-in fade-in duration-200">
+            <div className="bg-white rounded-2xl p-3.5 sm:p-4 border border-slate-200/90 shadow-xs space-y-2.5 animate-in fade-in duration-200">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-lg bg-cyan-100 text-cyan-800 flex items-center justify-center font-bold text-xs">
+                  <div className="w-6 h-6 rounded-lg bg-cyan-100 text-cyan-800 flex items-center justify-center font-bold text-xs shrink-0">
                     3
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
                       <h2 className="text-sm font-bold text-slate-900">Berat Timbangan Cucian</h2>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-50 text-cyan-700 border border-cyan-200">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-50 text-cyan-700 border border-cyan-200/80">
                         {totalMachines > 1
                           ? `${totalMachines} Mesin (Kapasitas maks. ${totalMachines * 10} kg)`
                           : 'Maks. 10 kg / Mesin'}
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-500">
-                      Timbang pakaian cucian — angka timbangan tercatat akurat pada nota struk & tarif mesin dihitung presisi
+                      Timbang pakaian cucian: angka timbangan tercatat akurat pada nota struk dan tarif dihitung presisi.
                     </p>
                   </div>
                 </div>
@@ -1276,13 +1276,13 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                 )}
               </div>
 
-              {/* Visual Digital Scale Controller (Compact & Ergonomis) */}
-              <div className="p-3.5 sm:p-4 bg-slate-900 text-white rounded-2xl border border-slate-800 shadow-inner space-y-3">
+              {/* Visual Digital Scale Controller (Elegan, Lembut & Ergonomis) */}
+              <div className="p-3 sm:p-3.5 bg-slate-50/80 rounded-xl border border-slate-200/80 space-y-2.5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   {/* Input Digital Manual */}
                   <div className="flex items-center gap-3">
-                    <div className="relative inline-flex items-center bg-slate-950/90 border-2 border-slate-700 hover:border-slate-600 focus-within:border-cyan-400 focus-within:ring-2 focus-within:ring-cyan-400/40 rounded-xl px-3 py-1.5 transition-all shadow-inner group">
-                      <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse mr-2" />
+                    <div className="relative inline-flex items-center bg-white border border-slate-300 hover:border-slate-400 focus-within:border-cyan-600 focus-within:ring-2 focus-within:ring-cyan-600/20 rounded-xl px-3 py-1 transition-all shadow-xs group">
+                      <span className="w-2 h-2 rounded-full bg-cyan-600 mr-2" />
                       <input
                         id="manual-weight-scale-input"
                         type="text"
@@ -1291,17 +1291,17 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                         onChange={handleWeightInputChange}
                         onBlur={handleWeightInputBlur}
                         placeholder="0.0"
-                        className="w-24 sm:w-28 text-2xl sm:text-3xl font-black font-mono tracking-tight text-cyan-400 bg-transparent text-left focus:outline-none tabular-nums placeholder:text-slate-700"
+                        className="w-20 sm:w-24 text-2xl font-bold font-mono tracking-tight text-slate-900 bg-transparent text-left focus:outline-none tabular-nums placeholder:text-slate-300"
                         aria-label="Isi berat timbangan manual dalam kilogram"
                       />
-                      <span className="text-lg sm:text-xl font-black font-mono text-cyan-300 ml-1 select-none">
+                      <span className="text-base font-bold font-mono text-cyan-700 ml-1 select-none">
                         KG
                       </span>
                     </div>
 
-                    <div className="text-[11px] leading-tight text-slate-300">
-                      <span className="font-semibold text-cyan-200">Input Manual Bebas</span>
-                      <p className="text-[10px] text-slate-400">Ketik angka langsung (misal: 3.5)</p>
+                    <div className="text-[11px] leading-tight text-slate-600">
+                      <span className="font-bold text-slate-800">Input Manual Bebas</span>
+                      <p className="text-[10px] text-slate-500">Ketik angka langsung (misal: 3.5)</p>
                     </div>
                   </div>
 
@@ -1310,39 +1310,39 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                     <button
                       type="button"
                       onClick={() => handleAddWeight(-0.5)}
-                      className="w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700 text-white font-bold flex items-center justify-center transition-all cursor-pointer"
+                      className="w-9 h-9 rounded-lg bg-white hover:bg-slate-100 active:scale-95 border border-slate-300 text-slate-700 font-bold flex items-center justify-center transition-all cursor-pointer shadow-xs"
                       title="-0.5 kg"
                     >
-                      <Minus size={18} strokeWidth={2.5} />
+                      <Minus size={16} strokeWidth={2.5} />
                     </button>
 
-                    <div className="bg-slate-800/90 px-2.5 py-1.5 rounded-xl border border-slate-700 text-center min-w-[62px]">
-                      <span className="font-mono font-bold text-xs text-cyan-300">±0.5 kg</span>
+                    <div className="bg-white px-2.5 py-1 rounded-lg border border-slate-200 text-center min-w-[56px] shadow-2xs">
+                      <span className="font-mono font-bold text-xs text-slate-700">±0.5 kg</span>
                     </div>
 
                     <button
                       type="button"
                       onClick={() => handleAddWeight(0.5)}
-                      className="w-10 h-10 rounded-xl bg-cyan-600 hover:bg-cyan-500 active:scale-95 text-white font-bold flex items-center justify-center transition-all cursor-pointer shadow-xs"
+                      className="w-9 h-9 rounded-lg bg-cyan-600 hover:bg-cyan-700 active:scale-95 text-white font-bold flex items-center justify-center transition-all cursor-pointer shadow-xs"
                       title="+0.5 kg"
                     >
-                      <Plus size={18} strokeWidth={2.5} />
+                      <Plus size={16} strokeWidth={2.5} />
                     </button>
                   </div>
                 </div>
 
                 {/* Quick Weight Chips - Ringkas & Cepat */}
-                <div className="pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 mr-1">Preset:</span>
+                <div className="pt-2 border-t border-slate-200/70 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] uppercase font-bold text-slate-500 mr-1">Preset:</span>
                   {[2, 3, 4, 5, 7, 8, 10, 12, 15, 20].map((kg) => (
                     <button
                       key={kg}
                       type="button"
                       onClick={() => handleSelectPresetKg(kg)}
-                      className={`px-2.5 py-0.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      className={`px-2.5 py-0.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                         weightKg === kg
-                          ? 'bg-cyan-400 text-slate-950 shadow-xs font-black'
-                          : 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/80'
+                          ? 'bg-cyan-600 text-white shadow-xs font-bold'
+                          : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200/80 shadow-2xs'
                       }`}
                     >
                       {kg} kg
@@ -1352,20 +1352,20 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
                 {/* Multi-Mesin Breakdown (Jika > 1 Mesin Dipilih atau Dibutuhkan) */}
                 {totalMachines > 1 && (
-                  <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
+                  <div className="pt-2 border-t border-slate-200/70 space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                      <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                         <span>⚙️ Alokasi Berat Per Mesin ({totalMachines} Mesin):</span>
                       </span>
-                      <span className="text-[10px] text-slate-400">
-                        Total: <strong className="text-cyan-200">{weightKg} kg</strong> (Kapasitas {totalMachines * 10} kg)
+                      <span className="text-[10px] text-slate-500">
+                        Total: <strong className="text-cyan-700">{weightKg} kg</strong> (Kapasitas {totalMachines * 10} kg)
                       </span>
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
                       {Array.from({ length: totalMachines }).map((_, idx) => (
-                        <div key={idx} className="bg-slate-950/80 p-2 rounded-xl border border-slate-800 space-y-1">
-                          <label className="text-[10px] uppercase font-bold text-slate-400 block">
+                        <div key={idx} className="bg-white p-2 rounded-xl border border-slate-200 shadow-2xs space-y-1">
+                          <label className="text-[10px] uppercase font-bold text-slate-500 block">
                             Mesin {idx + 1}
                           </label>
                           <div className="flex items-center gap-1">
@@ -1381,10 +1381,10 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                               }
                               onChange={(e) => handleMachineWeightInputChange(idx, e.target.value)}
                               onBlur={() => handleMachineWeightInputBlur(idx)}
-                              className="w-full px-2 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-bold text-cyan-300 text-center focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 tabular-nums transition-colors"
+                              className="w-full px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-bold text-slate-900 text-center focus:outline-none focus:border-cyan-600 focus:ring-1 focus:ring-cyan-600 tabular-nums transition-colors"
                               placeholder="0.0"
                             />
-                            <span className="text-[10px] text-slate-400 font-mono">kg</span>
+                            <span className="text-[10px] text-slate-500 font-mono">kg</span>
                           </div>
                         </div>
                       ))}
