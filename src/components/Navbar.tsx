@@ -132,9 +132,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className="h-8 w-auto object-contain rounded-md"
               />
               <div className="hidden sm:block">
-                <span className="font-bold text-sm text-slate-900 leading-tight block">
-                  {storeProfile.storeName || 'Washly Laundry'}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-sm text-slate-900 leading-tight block">
+                    {storeProfile.storeName || 'Washly Laundry'}
+                  </span>
+                  <span className="px-2 py-0.5 text-[10px] font-bold tracking-wide rounded-md bg-amber-500 text-white shadow-xs">
+                    DEV PREVIEW
+                  </span>
+                </div>
                 <p className="text-[11px] text-slate-400 mt-0.5 truncate max-w-xs leading-none">
                   {storeProfile.tagline || 'Sistem Kasir & Operasional Laundry'}
                 </p>
