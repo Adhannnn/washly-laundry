@@ -336,6 +336,8 @@ export function App() {
 
       case 'retail_pos':
         refreshInventory();
+        refreshOrders();
+        refreshExpenses();
         break;
 
       case 'orders':
@@ -495,6 +497,7 @@ export function App() {
       });
 
       await Promise.all([
+        refreshOrders(true),
         refreshInventory(true),
         refreshSummary(true),
         refreshMovements(true),
@@ -1185,6 +1188,15 @@ export function App() {
                 onSwitchTab={setActiveTab}
                 inventory={inventory}
                 productCategories={productCategories}
+                orders={orders}
+                expenses={expenses}
+                onOpenExpenseModal={(category, notes, amount) => {
+                  handleOpenAddExpense(
+                    category || 'Belanja / Restock Stok Retail',
+                    notes || 'Belanja stok barang retail',
+                    amount || 0
+                  );
+                }}
                 onNavigateToSettings={(subTab) => {
                   setActiveTab('settings');
                   setSettingsSubTab(subTab || 'pricing');
@@ -1192,6 +1204,7 @@ export function App() {
                 onCompleteRetailSale={handleCompleteRetailSale}
                 onAddItem={handleAddInventoryItem}
                 onUpdateItem={handleUpdateInventoryItem}
+                onSelectOrder={handleOpenReceipt}
               />
             )}
 

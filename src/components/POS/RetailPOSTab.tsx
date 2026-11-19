@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useId } from 'react';
+import React, { useState, useEffect, useId, useMemo } from 'react';
 import {
   ShoppingBag,
   Plus,
@@ -16,15 +16,32 @@ import {
   Loader2,
   Tag,
   Edit2,
+  TrendingUp,
+  Wallet,
+  DollarSign,
+  Receipt,
+  FileText,
 } from 'lucide-react';
-import { InventoryItem, OrderItemRetail, PaymentMethod, ProductCategory, ProductCategoryItem, SettingsSubTab } from '../../types';
-import { formatRupiah, formatNumber } from '../../utils/formatters';
+import {
+  InventoryItem,
+  OrderItemRetail,
+  PaymentMethod,
+  ProductCategory,
+  ProductCategoryItem,
+  SettingsSubTab,
+  LaundryOrder,
+  DailyExpense,
+} from '../../types';
+import { formatRupiah, formatNumber, formatDateTime, toLocalDateString } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
 import { NON_RETAIL_CATEGORIES } from '../../utils/constants';
 
 interface RetailPOSTabProps {
   inventory: InventoryItem[];
   productCategories?: ProductCategoryItem[];
+  orders?: LaundryOrder[];
+  expenses?: DailyExpense[];
+  onOpenExpenseModal?: (category?: string, notes?: string, amount?: number) => void;
   onNavigateToSettings?: (subTab?: SettingsSubTab) => void;
   onSwitchTab?: (tab: 'laundry_pos' | 'retail_pos') => void;
   onCompleteRetailSale: (
@@ -36,20 +53,80 @@ interface RetailPOSTabProps {
   ) => Promise<void> | void;
   onAddItem?: (item: Omit<InventoryItem, 'id' | 'updatedAt'>) => void;
   onUpdateItem?: (itemId: string, updates: Partial<InventoryItem>) => Promise<void> | void;
+  onSelectOrder?: (order: LaundryOrder) => void;
 }
+
+// Helper to identify special items (Soap, Perfume, Beverage) for purchase history
+const getSpecialCategory = (
+  name: string,
+  category?: string
+): { type: 'soap' | 'perfume' | 'beverage'; label: string; icon: string } | null => {
+  const n = (name || '').toLowerCase();
+  const c = (category || '').toLowerCase();
+
+  // 1. Minuman
+  if (
+    c === 'beverage' || c === 'minuman' || c === 'drink' ||
+    n.includes('aqua') || n.includes('le minerale') || n.includes('minerale') ||
+    n.includes('teh') || n.includes('kopi') || n.includes('larutan') ||
+    n.includes('pocari') || n.includes('cola') || n.includes('fanta') ||
+    n.includes('sprite') || n.includes('air mineral') || n.includes('jus') ||
+    n.includes('nutrisari') || n.includes('nescafe') || n.includes('susu') ||
+    n.includes('frestea') || n.includes('pucuk') || n.includes('cleo') ||
+    n.includes('oasis') || n.includes('ades') || n.includes('minuman') || n.includes('drink')
+  ) {
+    return { type: 'beverage', label: 'Minuman', icon: '🥤' };
+  }
+
+  // 2. Pewangi & Parfum
+  if (
+    c === 'perfume' || c === 'parfum' || c === 'pewangi' ||
+    n.includes('parfum') || n.includes('pewangi') || n.includes('pelicin') ||
+    n.includes('downy') || n.includes('molto') || n.includes('kispray') ||
+    n.includes('softener') || n.includes('trika')
+  ) {
+    return { type: 'perfume', label: 'Pewangi & Parfum', icon: '🌸' };
+  }
+
+  // 3. Sabun & Deterjen
+  if (
+    c === 'soap' || c === 'sabun' || c === 'detergent' ||
+    n.includes('sabun') || n.includes('deterjen') || n.includes('detergent') ||
+    n.includes('rinso') || n.includes('daia') || n.includes('boom') ||
+    n.includes('attack') || n.includes('softergent') || n.includes('vanish') ||
+    n.includes('soklin')
+  ) {
+    return { type: 'soap', label: 'Sabun & Deterjen', icon: '🧼' };
+  }
+
+  return null;
+};
 
 export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
   inventory,
   productCategories = [],
+  orders = [],
+  expenses = [],
+  onOpenExpenseModal,
   onNavigateToSettings,
   onSwitchTab,
   onCompleteRetailSale,
   onAddItem,
   onUpdateItem,
+  onSelectOrder,
 }) => {
   const customerNameId = useId();
   const cashAmountId = useId();
   const searchInputId = useId();
+
+  // Sub-view switcher: 'catalog' (POS & Katalog) vs 'history' (Riwayat Sabun, Pewangi, & Minuman)
+  const [activeSubView, setActiveSubView] = useState<'catalog' | 'history'>('catalog');
+
+  // History sub-filters & pagination
+  const [historyCategoryFilter, setHistoryCategoryFilter] = useState<'all' | 'soap' | 'perfume' | 'beverage'>('all');
+  const [historySearchQuery, setHistorySearchQuery] = useState<string>('');
+  const [historyPage, setHistoryPage] = useState<number>(1);
+  const historyPerPage = 10;
 
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -339,10 +416,192 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
     return list;
   }, [productCategories, inventory]);
 
-  const categories = React.useMemo(() => [
-    { id: 'all', label: 'Semua Produk' },
-    ...categoriesList.map((c) => ({ id: c.id, label: `${c.icon ? `${c.icon} ` : ''}${c.name}` })),
-  ], [categoriesList]);
+  const todayStr = toLocalDateString();
+
+  // Financial calculations for Retail POS
+  const retailFinancials = useMemo(() => {
+    const validOrders = orders.filter((o) => o.status !== 'canceled');
+
+    let totalRetailRevenue = 0;
+    let todayRetailRevenue = 0;
+    let totalRetailItemsCount = 0;
+    let todayRetailItemsCount = 0;
+
+    validOrders.forEach((order) => {
+      const orderDateStr = toLocalDateString(order.createdAt);
+      const isToday = orderDateStr === todayStr;
+      const isPureRetail = (order.serviceName || '').toLowerCase().includes('retail');
+
+      const retailRev = order.retailTotal || (isPureRetail ? order.totalAmount : 0) || 0;
+
+      if (retailRev > 0) {
+        totalRetailRevenue += retailRev;
+        if (isToday) todayRetailRevenue += retailRev;
+
+        const count = order.retailItems && order.retailItems.length > 0
+          ? order.retailItems.reduce((acc, i) => acc + (i.quantity || 1), 0)
+          : 1;
+
+        totalRetailItemsCount += count;
+        if (isToday) todayRetailItemsCount += count;
+      }
+    });
+
+    const retailExpensesList = expenses.filter((e) => {
+      const cat = (e.category || '').toLowerCase();
+      const notes = (e.notes || '').toLowerCase();
+      const catName = (e.categoryName || '').toLowerCase();
+      return cat === 'retail_stock' || notes.includes('retail') || catName.includes('retail');
+    });
+
+    let totalRetailExpense = 0;
+    let todayRetailExpense = 0;
+
+    retailExpensesList.forEach((e) => {
+      const expDate = e.date || toLocalDateString(e.createdAt);
+      const isToday = expDate === todayStr;
+
+      totalRetailExpense += e.amount;
+      if (isToday) todayRetailExpense += e.amount;
+    });
+
+    const todayRetailNetProfit = todayRetailRevenue - todayRetailExpense;
+    const totalRetailNetProfit = totalRetailRevenue - totalRetailExpense;
+
+    return {
+      totalRetailRevenue,
+      todayRetailRevenue,
+      totalRetailItemsCount,
+      todayRetailItemsCount,
+      totalRetailExpense,
+      todayRetailExpense,
+      todayRetailNetProfit,
+      totalRetailNetProfit,
+      retailExpensesCount: retailExpensesList.length,
+    };
+  }, [orders, expenses, todayStr]);
+
+  // Special Purchase History for Soap, Perfume, & Beverages
+  const specialPurchaseHistory = useMemo(() => {
+    const list: Array<{
+      id: string;
+      orderId: string;
+      invoiceNo: string;
+      customerName: string;
+      itemName: string;
+      categoryType: 'soap' | 'perfume' | 'beverage';
+      categoryLabel: string;
+      categoryIcon: string;
+      quantity: number;
+      unitPrice: number;
+      totalPrice: number;
+      createdAt: string;
+      paymentMethod: PaymentMethod;
+      rawOrder?: LaundryOrder;
+    }> = [];
+
+    const invMap = new Map<string, InventoryItem>();
+    inventory.forEach((i) => invMap.set(i.id, i));
+
+    orders.forEach((order) => {
+      if (order.status === 'canceled') return;
+
+      // Check retail items
+      if (order.retailItems && order.retailItems.length > 0) {
+        order.retailItems.forEach((ritem, idx) => {
+          const inv = invMap.get(ritem.itemId);
+          const cat = getSpecialCategory(ritem.name, inv?.category);
+          if (cat) {
+            list.push({
+              id: `${order.id}-ritem-${idx}-${ritem.itemId}`,
+              orderId: order.id,
+              invoiceNo: order.invoiceNo,
+              customerName: order.customerName,
+              itemName: ritem.name,
+              categoryType: cat.type,
+              categoryLabel: cat.label,
+              categoryIcon: cat.icon,
+              quantity: ritem.quantity || 1,
+              unitPrice: ritem.unitPrice || 0,
+              totalPrice: ritem.totalPrice || ((ritem.quantity || 1) * (ritem.unitPrice || 0)),
+              createdAt: order.createdAt,
+              paymentMethod: order.paymentMethod,
+              rawOrder: order,
+            });
+          }
+        });
+      }
+
+      // Check soapFee in order
+      if ((order.soapFee || 0) > 0) {
+        list.push({
+          id: `${order.id}-soap-fee`,
+          orderId: order.id,
+          invoiceNo: order.invoiceNo,
+          customerName: order.customerName,
+          itemName: 'Sabun Toko (Tambahan Cuci)',
+          categoryType: 'soap',
+          categoryLabel: 'Sabun & Deterjen',
+          categoryIcon: '🧼',
+          quantity: 1,
+          unitPrice: order.soapFee || 0,
+          totalPrice: order.soapFee || 0,
+          createdAt: order.createdAt,
+          paymentMethod: order.paymentMethod,
+          rawOrder: order,
+        });
+      }
+
+      // Check perfumeFee in order
+      if ((order.perfumeFee || 0) > 0) {
+        list.push({
+          id: `${order.id}-perfume-fee`,
+          orderId: order.id,
+          invoiceNo: order.invoiceNo,
+          customerName: order.customerName,
+          itemName: 'Parfum Ekstra Premium',
+          categoryType: 'perfume',
+          categoryLabel: 'Pewangi & Parfum',
+          categoryIcon: '🌸',
+          quantity: 1,
+          unitPrice: order.perfumeFee || 0,
+          totalPrice: order.perfumeFee || 0,
+          createdAt: order.createdAt,
+          paymentMethod: order.paymentMethod,
+          rawOrder: order,
+        });
+      }
+    });
+
+    return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [orders, inventory]);
+
+  const soapCount = useMemo(() => specialPurchaseHistory.filter((i) => i.categoryType === 'soap').length, [specialPurchaseHistory]);
+  const perfumeCount = useMemo(() => specialPurchaseHistory.filter((i) => i.categoryType === 'perfume').length, [specialPurchaseHistory]);
+  const beverageCount = useMemo(() => specialPurchaseHistory.filter((i) => i.categoryType === 'beverage').length, [specialPurchaseHistory]);
+
+  const filteredHistory = useMemo(() => {
+    return specialPurchaseHistory.filter((item) => {
+      const matchCategory = historyCategoryFilter === 'all' || item.categoryType === historyCategoryFilter;
+      const q = historySearchQuery.toLowerCase();
+      const matchSearch =
+        !q ||
+        item.itemName.toLowerCase().includes(q) ||
+        item.invoiceNo.toLowerCase().includes(q) ||
+        item.customerName.toLowerCase().includes(q);
+      return matchCategory && matchSearch;
+    });
+  }, [specialPurchaseHistory, historyCategoryFilter, historySearchQuery]);
+
+  const totalHistoryNominal = useMemo(() => {
+    return filteredHistory.reduce((sum, i) => sum + i.totalPrice, 0);
+  }, [filteredHistory]);
+
+  const totalHistoryPages = Math.max(1, Math.ceil(filteredHistory.length / historyPerPage));
+  const paginatedHistory = useMemo(() => {
+    const start = (historyPage - 1) * historyPerPage;
+    return filteredHistory.slice(start, start + historyPerPage);
+  }, [filteredHistory, historyPage, historyPerPage]);
 
   return (
     <div className="space-y-4 pb-24 lg:pb-8">
@@ -353,35 +612,63 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
             <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
               Kasir Retail Toko
             </h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Penjualan langsung produk retail, minuman dingin, sabun laundry, dan kebutuhan harian.
+            </p>
           </div>
 
-          {/* Quick POS Navigation */}
-          <div className="flex items-center gap-2 self-start md:self-auto">
+          {/* Quick POS Navigation & Sub-View Switcher */}
+          <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+            {/* View Mode Switcher: Katalog vs Riwayat Khusus */}
+            <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setActiveSubView('catalog')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  activeSubView === 'catalog'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <ShoppingBag size={14} className={activeSubView === 'catalog' ? 'text-cyan-700' : 'text-slate-500'} />
+                <span>Katalog Kasir</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSubView('history')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  activeSubView === 'history'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Receipt size={14} className={activeSubView === 'history' ? 'text-cyan-700' : 'text-slate-500'} />
+                <span>Riwayat Sabun, Pewangi & Minuman</span>
+                {specialPurchaseHistory.length > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-cyan-100 text-cyan-800 font-extrabold">
+                    {specialPurchaseHistory.length}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {/* Laundry POS switch button */}
             {onSwitchTab && (
-              <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => onSwitchTab('laundry_pos')}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 transition-colors flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Shirt size={14} />
-                  <span>Kasir Laundry</span>
-                </button>
-                <button
-                  type="button"
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-900 shadow-xs flex items-center gap-1.5"
-                >
-                  <ShoppingBag size={14} className="text-cyan-700" />
-                  <span>Kasir Retail</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => onSwitchTab('laundry_pos')}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/70 border border-slate-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+              >
+                <Shirt size={14} />
+                <span>Kasir Laundry</span>
+              </button>
             )}
 
-            {cart.length > 0 && (
+            {cart.length > 0 && activeSubView === 'catalog' && (
               <button
                 type="button"
                 onClick={handleClearCart}
-                className="p-2 sm:px-3 sm:py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer hover:bg-rose-100"
+                className="p-2 sm:px-3 sm:py-1.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer hover:bg-rose-100"
               >
                 <Trash2 size={14} />
                 <span className="hidden sm:inline">Kosongkan</span>
@@ -391,77 +678,141 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left Column: Product Catalog & Search (7 cols on desktop) */}
-        <div className="lg:col-span-7 xl:col-span-7 space-y-4 min-w-0">
-          {/* Search, Tambahkan Barang, & Category Filter */}
-          <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs space-y-3">
-            {/* Search and Action Bar */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-              {/* Search Input */}
-              <div className="relative flex-1">
-                <Search size={18} className="absolute left-3.5 top-3.5 text-slate-400 pointer-events-none" />
-                <input
-                  id={searchInputId}
-                  type="text"
-                  placeholder="Cari nama barang atau kode SKU..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-9 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 transition-all bg-slate-50/40 focus:bg-white"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-3 top-3 text-slate-400 hover:text-slate-600 cursor-pointer"
-                    aria-label="Hapus pencarian"
-                  >
-                    <X size={16} />
-                  </button>
-                )}
-              </div>
-
-              {/* Button Tambahkan Barang */}
-              <button
-                type="button"
-                onClick={() => handleOpenAddModal(selectedCategory === 'all' ? undefined : selectedCategory)}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-800 active:scale-95 text-white font-bold text-sm shadow-xs transition-all cursor-pointer shrink-0"
-              >
-                <Plus size={18} strokeWidth={2.5} />
-                <span>Tambahkan Barang</span>
-              </button>
-            </div>
-
-            {/* Category Chips with Horizontal Scroll */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-              {categories.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setSelectedCategory(cat.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all border flex items-center gap-1.5 cursor-pointer ${
-                    selectedCategory === cat.id
-                      ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
-                      : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                  }`}
-                >
-                  <span>{cat.label}</span>
-                </button>
-              ))}
-
-              {onNavigateToSettings && (
-                <button
-                  type="button"
-                  onClick={() => onNavigateToSettings('pricing')}
-                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-cyan-700 bg-cyan-50 hover:bg-cyan-100 transition-colors whitespace-nowrap flex items-center gap-1 cursor-pointer shrink-0 ml-1"
-                  title="Atur Kategori di Pengaturan"
-                >
-                  <Tag size={13} />
-                  <span>Kelola Kategori</span>
-                </button>
-              )}
+      {/* 2. Ringkasan Finansial Kasir Retail (Pendapatan, Pengeluaran & Laba) */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        {/* Card 1: Pendapatan Retail */}
+        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs hover:shadow-xs transition-shadow">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Pendapatan Retail
+            </span>
+            <div className="w-9 h-9 rounded-xl bg-cyan-50 border border-cyan-100 text-cyan-600 flex items-center justify-center font-bold">
+              <TrendingUp size={18} />
             </div>
           </div>
+          <div className="mt-2.5">
+            <div className="text-xl sm:text-2xl font-extrabold text-slate-900 tabular-nums">
+              {formatRupiah(retailFinancials.todayRetailRevenue)}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-1 mt-1 text-[11px] text-slate-500">
+              <span>Hari ini • <strong>{retailFinancials.todayRetailItemsCount} item terjual</strong></span>
+            </div>
+            <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+              <span className="text-slate-400">Total Akumulasi:</span>
+              <span className="font-bold text-slate-800">{formatRupiah(retailFinancials.totalRetailRevenue)}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Card 2: Pengeluaran Belanja Retail */}
+        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs hover:shadow-xs transition-shadow">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-rose-600">
+              Belanja Stok Retail
+            </span>
+            <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-100 text-rose-600 flex items-center justify-center font-bold">
+              <Wallet size={18} />
+            </div>
+          </div>
+          <div className="mt-2.5">
+            <div className="text-xl sm:text-2xl font-extrabold text-rose-600 tabular-nums">
+              {formatRupiah(retailFinancials.todayRetailExpense)}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-1 mt-1 text-[11px] text-slate-500">
+              <span>Pengeluaran kas stok hari ini</span>
+              <span className="font-semibold text-slate-700">Total: {formatRupiah(retailFinancials.totalRetailExpense)}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenExpenseModal) {
+                  onOpenExpenseModal('retail_stock', 'Belanja stok barang retail');
+                }
+              }}
+              className="mt-2.5 w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold border border-rose-200 transition-colors cursor-pointer shadow-2xs"
+            >
+              <Plus size={14} />
+              <span>+ Catat Belanja Retail</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Card 3: Laba Bersih Retail */}
+        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs hover:shadow-xs transition-shadow">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Laba Bersih Retail
+            </span>
+            <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold ${
+              retailFinancials.todayRetailNetProfit >= 0
+                ? 'bg-emerald-50 border border-emerald-100 text-emerald-600'
+                : 'bg-rose-50 border border-rose-100 text-rose-600'
+            }`}>
+              <DollarSign size={18} />
+            </div>
+          </div>
+          <div className="mt-2.5">
+            <div className={`text-xl sm:text-2xl font-extrabold tabular-nums ${
+              retailFinancials.todayRetailNetProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+            }`}>
+              {formatRupiah(retailFinancials.todayRetailNetProfit)}
+            </div>
+            <p className="text-[11px] text-slate-500 mt-1">
+              Pendapatan retail dikurangi belanja stok hari ini
+            </p>
+            <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+              <span className="text-slate-400">Total Laba Akumulasi:</span>
+              <span className={`font-bold ${retailFinancials.totalRetailNetProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                {formatRupiah(retailFinancials.totalRetailNetProfit)}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* VIEW 1: KATALOG & KERANJANG BELANJA KASIR */}
+      {activeSubView === 'catalog' && (
+        <>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Left Column: Product Catalog & Search (7 cols on desktop) */}
+          <div className="lg:col-span-7 xl:col-span-7 space-y-4 min-w-0">
+            {/* Search & Tambahkan Barang (Clean without category chips) */}
+            <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-xs">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                {/* Search Input */}
+                <div className="relative flex-1">
+                  <Search size={18} className="absolute left-3.5 top-3.5 text-slate-400 pointer-events-none" />
+                  <input
+                    id={searchInputId}
+                    type="text"
+                    placeholder="Cari nama barang atau kode SKU retail..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full pl-10 pr-9 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 transition-all bg-slate-50/40 focus:bg-white"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-3 top-3 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      aria-label="Hapus pencarian"
+                    >
+                      <X size={16} />
+                    </button>
+                  )}
+                </div>
+
+                {/* Button Tambahkan Barang */}
+                <button
+                  type="button"
+                  onClick={() => handleOpenAddModal()}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-800 active:scale-95 text-white font-bold text-sm shadow-xs transition-all cursor-pointer shrink-0"
+                >
+                  <Plus size={18} strokeWidth={2.5} />
+                  <span>Tambahkan Barang</span>
+                </button>
+              </div>
+            </div>
 
           {/* Product Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-3 gap-3">
@@ -1018,6 +1369,250 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
           </div>
         </div>
       )}
+        </>
+      )}
+
+      {/* VIEW 2: RIWAYAT PEMBELIAN KHUSUS (SABUN, PEWANGI, & MINUMAN) */}
+      {activeSubView === 'history' && (
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+          {/* Header & Filter Bar */}
+          <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-gradient-to-r from-slate-50/70 via-white to-slate-50/40">
+            <div>
+              <div className="flex items-center gap-2.5">
+                <span className="p-2 rounded-xl bg-cyan-50 border border-cyan-200/70 text-cyan-700">
+                  <Receipt size={18} />
+                </span>
+                <div>
+                  <h3 className="font-bold text-base text-slate-900">
+                    Riwayat Pembelian Sabun, Pewangi, & Minuman
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Daftar transaksi penjualan sabun laundry, parfum/pewangi pakaian, dan minuman segar
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Quick Stats Badges */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold px-3 py-1 bg-cyan-50 text-cyan-800 rounded-full border border-cyan-200">
+                Total: {filteredHistory.length} transaksi
+              </span>
+              <span className="text-xs font-bold px-3 py-1 bg-emerald-50 text-emerald-800 rounded-full border border-emerald-200">
+                Nominal: {formatRupiah(totalHistoryNominal)}
+              </span>
+            </div>
+          </div>
+
+          {/* Sub-Filters: Category Chips & Search */}
+          <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+            {/* Category Chips */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0 no-scrollbar">
+              <button
+                type="button"
+                onClick={() => {
+                  setHistoryCategoryFilter('all');
+                  setHistoryPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all border flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                  historyCategoryFilter === 'all'
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                    : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
+                }`}
+              >
+                <span>Semua Item ({specialPurchaseHistory.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHistoryCategoryFilter('soap');
+                  setHistoryPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all border flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                  historyCategoryFilter === 'soap'
+                    ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                    : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
+                }`}
+              >
+                <span>🧼 Sabun & Deterjen ({soapCount})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHistoryCategoryFilter('perfume');
+                  setHistoryPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all border flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                  historyCategoryFilter === 'perfume'
+                    ? 'bg-purple-700 text-white border-purple-700 shadow-xs'
+                    : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
+                }`}
+              >
+                <span>🌸 Pewangi & Parfum ({perfumeCount})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHistoryCategoryFilter('beverage');
+                  setHistoryPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all border flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                  historyCategoryFilter === 'beverage'
+                    ? 'bg-cyan-700 text-white border-cyan-700 shadow-xs'
+                    : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
+                }`}
+              >
+                <span>🥤 Minuman ({beverageCount})</span>
+              </button>
+            </div>
+
+            {/* History Search Input */}
+            <div className="relative min-w-[220px]">
+              <Search size={15} className="absolute left-3 top-2.5 text-slate-400 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Cari item, nota, atau pelanggan..."
+                value={historySearchQuery}
+                onChange={(e) => {
+                  setHistorySearchQuery(e.target.value);
+                  setHistoryPage(1);
+                }}
+                className="w-full pl-9 pr-8 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-600 focus:border-cyan-600 bg-white"
+              />
+              {historySearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setHistorySearchQuery('')}
+                  className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* History Table */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="bg-slate-50/80 border-b border-slate-200/80 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
+                  <th className="py-3 px-4">Nota & Waktu</th>
+                  <th className="py-3 px-4">Nama Item & Kategori</th>
+                  <th className="py-3 px-4">Pelanggan</th>
+                  <th className="py-3 px-4 text-center">Jumlah</th>
+                  <th className="py-3 px-4 text-right">Total Nominal</th>
+                  <th className="py-3 px-4 text-center">Metode</th>
+                  {onSelectOrder && <th className="py-3 px-4 text-center">Aksi</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {paginatedHistory.length === 0 ? (
+                  <tr>
+                    <td colSpan={onSelectOrder ? 7 : 6} className="py-12 text-center text-slate-400">
+                      <Receipt className="w-8 h-8 mx-auto mb-2 text-slate-300" />
+                      <p className="font-semibold text-slate-600">Tidak ada riwayat pembelian yang cocok</p>
+                      <p className="text-xs text-slate-400 mt-1">
+                        Transaksi penjualan sabun, pewangi, atau minuman dari kasir akan otomatis muncul di sini.
+                      </p>
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedHistory.map((item) => (
+                    <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3 px-4">
+                        <span className="font-mono font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
+                          {item.invoiceNo}
+                        </span>
+                        <p className="text-[11px] text-slate-400 mt-1">
+                          {formatDateTime(item.createdAt)}
+                        </p>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2">
+                          <span className="text-base">{item.categoryIcon}</span>
+                          <div>
+                            <p className="font-bold text-slate-900">{item.itemName}</p>
+                            <span
+                              className={`inline-block text-[10px] font-semibold px-1.5 py-0.2 rounded border mt-0.5 ${
+                                item.categoryType === 'soap'
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  : item.categoryType === 'perfume'
+                                  ? 'bg-purple-50 text-purple-800 border-purple-200'
+                                  : 'bg-cyan-50 text-cyan-800 border-cyan-200'
+                              }`}
+                            >
+                              {item.categoryLabel}
+                            </span>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <p className="font-medium text-slate-800">{item.customerName || 'Pelanggan Umum'}</p>
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <span className="font-bold text-slate-800 bg-slate-100 px-2.5 py-0.5 rounded-full text-xs">
+                          {item.quantity} pcs
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <span className="font-extrabold text-slate-900 tabular-nums">
+                          {formatRupiah(item.totalPrice)}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <span className="uppercase text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                          {item.paymentMethod}
+                        </span>
+                      </td>
+                      {onSelectOrder && (
+                        <td className="py-3 px-4 text-center">
+                          {item.rawOrder ? (
+                            <button
+                              type="button"
+                              onClick={() => onSelectOrder(item.rawOrder!)}
+                              className="px-2.5 py-1 rounded-lg bg-cyan-50 hover:bg-cyan-100 text-cyan-800 text-xs font-semibold border border-cyan-200 transition-colors cursor-pointer"
+                            >
+                              Lihat Nota
+                            </button>
+                          ) : (
+                            <span className="text-slate-400 text-xs">-</span>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Pagination */}
+          {totalHistoryPages > 1 && (
+            <div className="p-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+              <span>Halaman {historyPage} dari {totalHistoryPages}</span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={historyPage <= 1}
+                  onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium cursor-pointer"
+                >
+                  Sebelumnya
+                </button>
+                <button
+                  type="button"
+                  disabled={historyPage >= totalHistoryPages}
+                  onClick={() => setHistoryPage((p) => Math.min(totalHistoryPages, p + 1))}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-medium cursor-pointer"
+                >
+                  Berikutnya
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Modal Tambahkan Barang Retail */}
       {isAddModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
