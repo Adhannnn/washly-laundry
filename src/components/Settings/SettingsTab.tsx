@@ -160,9 +160,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   // Initial Service Form Data (Tanpa manual input code & tanpa konfigurasi setrika)
   const defaultServiceFormData = {
     name: '',
-    category: '',
-    unit: 'kg',
-    pricing_model: 'per_kg' as 'per_unit' | 'per_mesin' | 'per_kg' | 'per_pcs',
+    category: 'Layanan Cuci',
+    unit: 'mesin',
+    pricing_model: 'per_mesin' as 'per_unit' | 'per_mesin' | 'per_kg' | 'per_pcs',
     base_price: 10000,
     est_duration_minutes: 1440,
     description: '',
@@ -359,23 +359,20 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     setEditingService(null);
     setServiceForm({
       ...defaultServiceFormData,
-      category: categoryDropdownOptions[0]?.value || '',
+      category: 'Layanan Cuci',
+      unit: 'mesin',
+      pricing_model: 'per_mesin',
     });
     setIsServiceModalOpen(true);
   };
 
   const handleOpenEditService = (service: LaundryService) => {
     setEditingService(service);
-    const normalizedPricing =
-      service.pricing_model === 'per_pcs'
-        ? 'per_unit'
-        : service.pricing_model ||
-          (service.unit === 'kg' ? 'per_kg' : service.unit === 'mesin' ? 'per_mesin' : 'per_unit');
     setServiceForm({
       name: service.name,
-      category: service.category ? service.category.toLowerCase() : (categoryDropdownOptions[0]?.value || ''),
-      unit: service.unit ? service.unit.toLowerCase() : 'kg',
-      pricing_model: normalizedPricing,
+      category: 'Layanan Cuci',
+      unit: 'mesin',
+      pricing_model: 'per_mesin',
       base_price: service.base_price,
       est_duration_minutes: service.est_duration_minutes || (service.est_duration_hours ? service.est_duration_hours * 60 : 1440),
       description: service.description || '',
@@ -393,7 +390,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
     const priceNum = Number(serviceForm.base_price);
     if (isNaN(priceNum) || priceNum < 0) {
-      alert('Tarif dasar harus berupa angka yang valid.');
+      alert('Harga harus berupa angka yang valid.');
       return;
     }
 
@@ -412,9 +409,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         id: idVal,
         code: codeVal,
         name: serviceForm.name.trim(),
-        category: serviceForm.category.trim().toLowerCase() || categoryDropdownOptions[0]?.value || 'umum',
-        unit: serviceForm.unit.trim().toLowerCase() || 'kg',
-        pricing_model: serviceForm.pricing_model,
+        category: 'Layanan Cuci',
+        unit: 'mesin',
+        pricing_model: 'per_mesin',
         base_price: priceNum,
         est_duration_minutes: durationMin,
         est_duration_hours: Math.round(durationMin / 60),
@@ -1328,192 +1325,40 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     />
                   </div>
 
-                  {/* Kategori & Satuan Unit (Dropdown) */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Kategori Layanan <span className="text-rose-600">*</span>
-                      </label>
-                      <select
-                        required
-                        value={serviceForm.category}
-                        onChange={(e) =>
-                          setServiceForm({ ...serviceForm, category: e.target.value.toLowerCase() })
-                        }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-sm text-slate-900 bg-white focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600 cursor-pointer"
-                      >
-                        {categoryDropdownOptions.length === 0 ? (
-                          <option value="umum">✨ Umum (Default)</option>
-                        ) : (
-                          categoryDropdownOptions.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))
-                        )}
-                      </select>
-                      {categoryDropdownOptions.length === 0 && (
-                        <p className="text-[11px] text-slate-500 mt-1">
-                          Belum ada kategori kustom. Anda bisa menambahkannya di tab "Kategori Layanan".
-                        </p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Satuan Unit <span className="text-rose-600">*</span>
-                      </label>
-                      <select
-                        required
-                        value={serviceForm.unit}
-                        onChange={(e) => {
-                          const newUnit = e.target.value.toLowerCase();
-                          let autoPricing = serviceForm.pricing_model;
-                          if (newUnit === 'kg') autoPricing = 'per_kg';
-                          else if (newUnit === 'mesin') autoPricing = 'per_mesin';
-                          else autoPricing = 'per_unit';
-
-                          setServiceForm({
-                            ...serviceForm,
-                            unit: newUnit,
-                            pricing_model: autoPricing,
-                          });
-                        }}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold text-sm text-slate-900 bg-white focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600 cursor-pointer"
-                      >
-                        {unitDropdownOptions.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Model Perhitungan Tarif */}
+                  {/* Kategori Layanan (Label Permanen Statis) */}
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                      Model Perhitungan Tarif <span className="text-rose-600">*</span>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Kategori Layanan
                     </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      {[
-                        {
-                          id: 'per_kg',
-                          label: 'Per Kilogram',
-                          desc: 'Dikalikan timbangan fisik pakaian (kg)',
-                        },
-                        {
-                          id: 'per_mesin',
-                          label: 'Flat Per Mesin',
-                          desc: 'Dikalikan per mesin cuci / pengering',
-                        },
-                        {
-                          id: 'per_unit',
-                          label: 'Per Satuan / Unit',
-                          desc: 'Dikalikan jumlah potong/pasang/pcs',
-                        },
-                      ].map((m) => {
-                        const isSelected =
-                          serviceForm.pricing_model === m.id ||
-                          (m.id === 'per_unit' && serviceForm.pricing_model === 'per_pcs');
-                        return (
-                          <div
-                            key={m.id}
-                            onClick={() =>
-                              setServiceForm({
-                                ...serviceForm,
-                                pricing_model: m.id as typeof serviceForm.pricing_model,
-                              })
-                            }
-                            className={`p-2.5 rounded-xl border cursor-pointer transition-all select-none ${
-                              isSelected
-                                ? 'border-cyan-600 bg-cyan-50/60 ring-1 ring-cyan-600/30'
-                                : 'border-slate-200 hover:border-slate-300 bg-white'
-                            }`}
-                          >
-                            <span className="font-extrabold text-xs text-slate-900 block">
-                              {m.label}
-                            </span>
-                            <span className="text-[10px] text-slate-500 block mt-0.5 leading-snug">
-                              {m.desc}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Tarif Dasar & Estimasi Durasi */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Tarif Dasar (Rp) <span className="text-rose-600">*</span>
-                      </label>
-                      <div className="relative">
-                        <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
-                        <CurrencyInput
-                          required
-                          value={serviceForm.base_price}
-                          onChange={(val) =>
-                            setServiceForm({
-                              ...serviceForm,
-                              base_price: val,
-                            })
-                          }
-                          className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
-                        />
-                      </div>
-                      <span className="text-[10px] text-slate-400 mt-1 block">
-                        Harga per {serviceForm.unit || 'satuan'}
+                    <div className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-bold text-xs sm:text-sm text-slate-800 flex items-center justify-between">
+                      <span className="flex items-center gap-2">
+                        <span>🧺</span>
+                        <span>Layanan Cuci</span>
+                      </span>
+                      <span className="text-[10px] font-semibold text-cyan-800 bg-cyan-100/70 px-2.5 py-0.5 rounded-md border border-cyan-200">
+                        Per Mesin (Default)
                       </span>
                     </div>
+                  </div>
 
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Estimasi Waktu Selesai (Menit)
-                      </label>
-                      <div className="relative">
-                        <input
-                          type="number"
-                          min={10}
-                          step={10}
-                          value={serviceForm.est_duration_minutes}
-                          onChange={(e) =>
-                            setServiceForm({
-                              ...serviceForm,
-                              est_duration_minutes: parseInt(e.target.value, 10) || 1440,
-                            })
-                          }
-                          className="w-full pl-3 pr-14 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
-                        />
-                        <span className="absolute right-3 top-2.5 text-xs text-slate-400 font-medium">Menit</span>
-                      </div>
-                      {/* Pilihan Cepat Menit */}
-                      <div className="flex items-center gap-1 mt-1.5 flex-wrap">
-                        {[
-                          { label: '60 mnt (1 Jam)', val: 60 },
-                          { label: '120 mnt (2 Jam)', val: 120 },
-                          { label: '360 mnt (6 Jam)', val: 360 },
-                          { label: '1440 mnt (1 Hari)', val: 1440 },
-                          { label: '2880 mnt (2 Hari)', val: 2880 },
-                          { label: '4320 mnt (3 Hari)', val: 4320 },
-                        ].map((preset) => (
-                          <button
-                            key={preset.val}
-                            type="button"
-                            onClick={() =>
-                              setServiceForm({ ...serviceForm, est_duration_minutes: preset.val })
-                            }
-                            className={`text-[10px] px-2 py-0.5 rounded-md font-semibold transition-all ${
-                              serviceForm.est_duration_minutes === preset.val
-                                ? 'bg-cyan-100 text-cyan-800 border border-cyan-300 font-bold'
-                                : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
-                            }`}
-                          >
-                            {preset.label}
-                          </button>
-                        ))}
-                      </div>
+                  {/* Harga (Rp) */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Harga (Rp) <span className="text-rose-600">*</span>
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-2.5 text-xs text-slate-400 font-bold">Rp</span>
+                      <CurrencyInput
+                        required
+                        value={serviceForm.base_price}
+                        onChange={(val) =>
+                          setServiceForm({
+                            ...serviceForm,
+                            base_price: val,
+                          })
+                        }
+                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-bold text-sm text-slate-900 focus:ring-2 focus:ring-cyan-500/20 focus:border-cyan-600"
+                      />
                     </div>
                   </div>
 

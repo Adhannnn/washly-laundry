@@ -920,9 +920,20 @@ export function App() {
     }
   };
 
-  const handleOpenAddExpense = () => {
+  const [expenseDefaultCategory, setExpenseDefaultCategory] = useState<string>('');
+  const [expenseDefaultNotes, setExpenseDefaultNotes] = useState<string>('');
+  const [expenseDefaultAmount, setExpenseDefaultAmount] = useState<number>(0);
+
+  const handleOpenAddExpense = (defaultCat?: string, defaultNotes?: string, defaultAmt?: number) => {
     setEditingExpense(null);
+    setExpenseDefaultCategory(defaultCat || '');
+    setExpenseDefaultNotes(defaultNotes || '');
+    setExpenseDefaultAmount(defaultAmt || 0);
     setIsExpenseModalOpen(true);
+  };
+
+  const handleOpenRetailStockExpense = () => {
+    handleOpenAddExpense('Belanja / Restock Stok Retail', 'Belanja kulakan stok retail');
   };
 
   const handleOpenEditExpense = (exp: DailyExpense) => {
@@ -1223,6 +1234,8 @@ export function App() {
                 onUpdateItem={handleUpdateInventoryItem}
                 onAdjustStock={handleAdjustStock}
                 onDeleteItem={handleDeleteInventoryItem}
+                onOpenExpenseModal={handleOpenAddExpense}
+                onAddExpense={handleSaveExpense}
               />
             )}
 
@@ -1233,6 +1246,7 @@ export function App() {
                 storeProfile={storeProfile}
                 currentUser={currentUser}
                 onOpenAddModal={handleOpenAddExpense}
+                onOpenRetailStockExpense={handleOpenRetailStockExpense}
                 onOpenEditModal={handleOpenEditExpense}
                 onDeleteExpense={handleDeleteExpense}
               />
@@ -1308,10 +1322,16 @@ export function App() {
         onClose={() => {
           setIsExpenseModalOpen(false);
           setEditingExpense(null);
+          setExpenseDefaultCategory('');
+          setExpenseDefaultNotes('');
+          setExpenseDefaultAmount(0);
         }}
         onSave={handleSaveExpense}
         initialData={editingExpense}
         currentUser={currentUser}
+        defaultCategory={expenseDefaultCategory}
+        defaultNotes={expenseDefaultNotes}
+        defaultAmount={expenseDefaultAmount}
       />
 
       {/* Customer Order Tracking Modal (Real-time timeline progress) */}

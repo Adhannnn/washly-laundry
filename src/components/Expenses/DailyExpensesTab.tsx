@@ -16,6 +16,7 @@ import {
   Clock,
   User,
   CheckCircle2,
+  ShoppingBag,
 } from 'lucide-react';
 import { DailyExpense, ExpenseCategory, StoreProfile, UserSession } from '../../types';
 import { formatRupiah, formatDate, formatDateTime, toLocalDateString, toLocalMonthString } from '../../utils/formatters';
@@ -28,6 +29,7 @@ interface DailyExpensesTabProps {
   storeProfile: StoreProfile;
   currentUser?: UserSession | null;
   onOpenAddModal: () => void;
+  onOpenRetailStockExpense?: () => void;
   onOpenEditModal: (expense: DailyExpense) => void;
   onDeleteExpense: (id: string) => Promise<void> | void;
 }
@@ -39,6 +41,7 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
   storeProfile,
   currentUser,
   onOpenAddModal,
+  onOpenRetailStockExpense,
   onOpenEditModal,
   onDeleteExpense,
 }) => {
@@ -257,13 +260,23 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
           </div>
         </div>
 
-        <button
-          onClick={onOpenAddModal}
-          className="flex items-center justify-center gap-2 bg-cyan-600 hover:bg-cyan-700 text-white font-bold h-11 px-5 rounded-xl shadow-md transition-all active:scale-95 text-xs sm:text-sm cursor-pointer"
-        >
-          <Plus size={18} />
-          <span>Catat Pengeluaran Baru</span>
-        </button>
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <button
+            onClick={() => onOpenRetailStockExpense ? onOpenRetailStockExpense() : onOpenAddModal()}
+            className="flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-11 px-4 rounded-xl shadow-md transition-all active:scale-95 text-xs sm:text-sm cursor-pointer"
+          >
+            <ShoppingBag size={18} />
+            <span>Belanja Stok Retail</span>
+          </button>
+
+          <button
+            onClick={onOpenAddModal}
+            className="flex items-center justify-center gap-2 bg-cyan-600 hover:bg-cyan-700 text-white font-bold h-11 px-5 rounded-xl shadow-md transition-all active:scale-95 text-xs sm:text-sm cursor-pointer"
+          >
+            <Plus size={18} />
+            <span>Catat Pengeluaran Baru</span>
+          </button>
+        </div>
       </div>
 
       {/* KPI Cards: Executive Expense Summary */}

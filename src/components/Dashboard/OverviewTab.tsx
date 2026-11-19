@@ -17,6 +17,7 @@ import {
   Wallet,
   TrendingDown,
   Truck,
+  ShoppingBag,
 } from 'lucide-react';
 import {
   LaundryOrder,
@@ -167,6 +168,30 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       ? summary.monthDropOffOrdersCount
       : monthDropOffOrders.length;
 
+  // Filter today's & this month's retail sales
+  const todayOrders = orders.filter(
+    (o) => o.status !== 'canceled' && toLocalDateString(o.createdAt) === todayDateStr
+  );
+  const monthOrders = orders.filter(
+    (o) => o.status !== 'canceled' && toLocalDateString(o.createdAt).slice(0, 7) === currentMonthStr
+  );
+
+  const todayRetailRevenue = todayOrders.reduce((sum, o) => sum + (o.retailTotal || 0), 0);
+  const todayRetailQty = todayOrders.reduce((sum, o) => {
+    if (!o.retailItems || o.retailItems.length === 0) {
+      return sum + ((o.retailTotal || 0) > 0 ? 1 : 0);
+    }
+    return sum + o.retailItems.reduce((iSum, item) => iSum + (item.quantity || 1), 0);
+  }, 0);
+
+  const monthRetailRevenue = monthOrders.reduce((sum, o) => sum + (o.retailTotal || 0), 0);
+  const monthRetailQty = monthOrders.reduce((sum, o) => {
+    if (!o.retailItems || o.retailItems.length === 0) {
+      return sum + ((o.retailTotal || 0) > 0 ? 1 : 0);
+    }
+    return sum + o.retailItems.reduce((iSum, item) => iSum + (item.quantity || 1), 0);
+  }, 0);
+
   return (
     <div className="space-y-6">
       {/* Welcome & Quick Action Banner */}
@@ -247,6 +272,11 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 <span className="inline-flex items-center gap-1 text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-md font-semibold">
                   <CreditCard size={12} /> QRIS: {formatRupiah(summary?.qrisRevenue || 0)}
                 </span>
+                {todayRetailRevenue > 0 && (
+                  <span className="inline-flex items-center gap-1 text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md font-semibold border border-teal-100">
+                    <ShoppingBag size={12} /> Retail: {formatRupiah(todayRetailRevenue)}
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -315,7 +345,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       </div>
 
       {/* 2. Status Operasional & Pesanan Layanan */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
         {/* Total Kg Dicuci */}
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
@@ -360,6 +390,33 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 {formatRupiah(todayDropOffRevenue)}
               </span>
               <span>Bulan ini: <strong>{monthDropOffCount} pesanan</strong></span>
+            </div>
+          </div>
+        </div>
+
+        {/* Penjualan Retail & Minuman */}
+        <div
+          onClick={() => onNavigateTab('reports')}
+          className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-all cursor-pointer group"
+          title="Klik untuk melihat rekapitulasi retail di laporan keuangan"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-teal-600 transition-colors">
+              PENJUALAN RETAIL
+            </span>
+            <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center font-bold group-hover:bg-teal-100 transition-colors">
+              <ShoppingBag size={20} />
+            </div>
+          </div>
+          <div className="mt-3">
+            <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
+              {formatRupiah(todayRetailRevenue)}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-1 mt-2 text-xs text-slate-500">
+              <span className="inline-flex items-center font-semibold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md border border-teal-100/80">
+                {todayRetailQty} barang terjual
+              </span>
+              <span>Bulan ini: <strong>{formatRupiah(monthRetailRevenue)}</strong></span>
             </div>
           </div>
         </div>
