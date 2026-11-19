@@ -58,6 +58,53 @@ interface FinancialReportsTabProps {
 
 type PeriodPreset = 'today' | 'yesterday' | 'last7days' | 'thisMonth' | 'lastMonth' | 'custom';
 
+// Helper to categorize retail items into standard retail groups (Beverage, Soap, Snack, Others)
+const classifyRetailCategory = (category?: string, name?: string): { key: 'beverage' | 'soap' | 'snack' | 'other'; label: string; icon: string } => {
+  const c = (category || '').toLowerCase();
+  const n = (name || '').toLowerCase();
+
+  // 1. Minuman & Minuman Dingin
+  if (
+    c === 'beverage' || c === 'minuman' || c === 'drink' ||
+    n.includes('aqua') || n.includes('le minerale') || n.includes('minerale') ||
+    n.includes('teh') || n.includes('kopi') || n.includes('larutan') ||
+    n.includes('pocari') || n.includes('cola') || n.includes('fanta') ||
+    n.includes('sprite') || n.includes('air mineral') || n.includes('jus') ||
+    n.includes('nutrisari') || n.includes('nescafe') || n.includes('susu') ||
+    n.includes('frestea') || n.includes('pucuk') || n.includes('cleo') ||
+    n.includes('oasis') || n.includes('ades') || n.includes('minuman')
+  ) {
+    return { key: 'beverage', label: 'Minuman & Minuman Dingin', icon: '🥤' };
+  }
+
+  // 2. Sabun & Deterjen Retail
+  if (
+    c === 'soap' || c === 'sabun' || c === 'detergent' || c === 'parfum' ||
+    n.includes('sabun') || n.includes('deterjen') || n.includes('detergent') ||
+    n.includes('parfum') || n.includes('pewangi') || n.includes('pelicin') ||
+    n.includes('downy') || n.includes('molto') || n.includes('rinso') ||
+    n.includes('daia') || n.includes('boom') || n.includes('attack') ||
+    n.includes('softergent') || n.includes('vanish') || n.includes('soklin') ||
+    n.includes('kispray')
+  ) {
+    return { key: 'soap', label: 'Sabun & Deterjen Retail', icon: '🧼' };
+  }
+
+  // 3. Makanan & Snack
+  if (
+    c === 'snack' || c === 'food' || c === 'makanan' ||
+    n.includes('snack') || n.includes('makanan') || n.includes('chiki') ||
+    n.includes('oreo') || n.includes('mie') || n.includes('indomie') ||
+    n.includes('pop mie') || n.includes('biskuit') || n.includes('roti') ||
+    n.includes('wafer') || n.includes('keripik') || n.includes('taro')
+  ) {
+    return { key: 'snack', label: 'Makanan & Snack', icon: '🍿' };
+  }
+
+  // 4. Barang Retail Lainnya
+  return { key: 'other', label: 'Barang Retail Lainnya', icon: '📦' };
+};
+
 export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
   orders,
   inventory,
@@ -246,6 +293,33 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
     // Service Breakdown
     const serviceBreakdownMap = new Map<string, { count: number; kg: number; revenue: number }>();
 
+    // Granular Retail Categories & Products Breakdown
+    const retailCategoryMap = new Map<string, {
+      key: 'beverage' | 'soap' | 'snack' | 'other';
+      label: string;
+      icon: string;
+      totalQty: number;
+      totalRevenue: number;
+      totalCost: number;
+    }>([
+      ['beverage', { key: 'beverage', label: 'Minuman & Minuman Dingin', icon: '🥤', totalQty: 0, totalRevenue: 0, totalCost: 0 }],
+      ['soap', { key: 'soap', label: 'Sabun & Deterjen Retail', icon: '🧼', totalQty: 0, totalRevenue: 0, totalCost: 0 }],
+      ['snack', { key: 'snack', label: 'Makanan & Snack', icon: '🍿', totalQty: 0, totalRevenue: 0, totalCost: 0 }],
+      ['other', { key: 'other', label: 'Barang Retail Lainnya', icon: '📦', totalQty: 0, totalRevenue: 0, totalCost: 0 }],
+    ]);
+
+    const retailProductMap = new Map<string, {
+      itemId: string;
+      name: string;
+      categoryLabel: string;
+      quantity: number;
+      revenue: number;
+      cost: number;
+    }>();
+
+    let totalRetailItemsCount = 0;
+    let totalRetailCost = 0;
+
     // Estimate COGS (HPP) for retail items & soap
     let estimatedHppTotal = 0;
     const inventoryMap = new Map<string, InventoryItem>();
@@ -290,14 +364,48 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
       curSvc.revenue += order.baseAmount + (order.soapFee || 0) + (order.expressFee || 0) + (order.dropOffFee || 0);
       serviceBreakdownMap.set(svcName, curSvc);
 
-      // Estimate HPP from retail items
+      // Estimate HPP and track detailed retail breakdown
       if (order.retailItems && order.retailItems.length > 0) {
         order.retailItems.forEach((ritem) => {
           const invItem = inventoryMap.get(ritem.itemId);
-          if (invItem && invItem.costPrice) {
-            estimatedHppTotal += invItem.costPrice * ritem.quantity;
+          const catInfo = classifyRetailCategory(invItem?.category, ritem.name);
+          const itemQty = ritem.quantity || 1;
+          const itemRev = ritem.totalPrice || (ritem.unitPrice * itemQty) || 0;
+          const unitCost = invItem?.costPrice || 0;
+          const itemHpp = unitCost * itemQty;
+
+          estimatedHppTotal += itemHpp;
+          totalRetailItemsCount += itemQty;
+          totalRetailCost += itemHpp;
+
+          const catObj = retailCategoryMap.get(catInfo.key);
+          if (catObj) {
+            catObj.totalQty += itemQty;
+            catObj.totalRevenue += itemRev;
+            catObj.totalCost += itemHpp;
           }
+
+          const prodKey = ritem.itemId || ritem.name;
+          const curProd = retailProductMap.get(prodKey) || {
+            itemId: ritem.itemId,
+            name: ritem.name,
+            categoryLabel: catInfo.label,
+            quantity: 0,
+            revenue: 0,
+            cost: 0,
+          };
+          curProd.quantity += itemQty;
+          curProd.revenue += itemRev;
+          curProd.cost += itemHpp;
+          retailProductMap.set(prodKey, curProd);
         });
+      } else if ((order.retailTotal || 0) > 0) {
+        totalRetailItemsCount += 1;
+        const otherCat = retailCategoryMap.get('other');
+        if (otherCat) {
+          otherCat.totalQty += 1;
+          otherCat.totalRevenue += order.retailTotal || 0;
+        }
       }
     });
 
@@ -316,6 +424,23 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
       .map(([name, data]) => ({ name, ...data }))
       .sort((a, b) => b.revenue - a.revenue);
 
+    const retailCategoryBreakdown = Array.from(retailCategoryMap.values()).map((cat) => ({
+      ...cat,
+      profit: Math.max(0, cat.totalRevenue - cat.totalCost),
+      percentage: totalRetailRevenue > 0 ? (cat.totalRevenue / totalRetailRevenue) * 100 : 0,
+    }));
+
+    const topRetailProducts = Array.from(retailProductMap.values())
+      .map((p) => ({
+        ...p,
+        profit: Math.max(0, p.revenue - p.cost),
+        marginPercent: p.revenue > 0 ? ((p.revenue - p.cost) / p.revenue) * 100 : 0,
+      }))
+      .sort((a, b) => b.revenue - a.revenue);
+
+    const totalRetailProfit = Math.max(0, totalRetailRevenue - totalRetailCost);
+    const retailMarginPercent = totalRetailRevenue > 0 ? (totalRetailProfit / totalRetailRevenue) * 100 : 0;
+
     return {
       totalGrossRevenue,
       totalRealCashIn,
@@ -323,6 +448,12 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
       totalLaundryKg,
       totalLaundryRevenue,
       totalRetailRevenue,
+      totalRetailItemsCount,
+      totalRetailCost,
+      totalRetailProfit,
+      retailMarginPercent,
+      retailCategoryBreakdown,
+      topRetailProducts,
       totalOrdersCount,
       paidOrdersCount,
       unpaidOrdersCount,
@@ -1297,6 +1428,166 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
               ))
             )}
           </div>
+        </div>
+      </div>
+
+      {/* Rekapitulasi Pendapatan Retail (Minuman, Sabun & Barang Lainnya) */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+        <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-gradient-to-r from-slate-50/80 via-white to-slate-50/40">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200/60 text-teal-700 flex items-center justify-center font-bold shadow-2xs">
+              <ShoppingBag className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-bold text-base text-slate-900">Rekapitulasi Pendapatan Retail (Minuman, Sabun & Produk)</h3>
+              <p className="text-xs text-slate-500">
+                Rincian omset produk retail, kontribusi per kategori, estimasi modal HPP, dan margin keuntungan
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold px-3 py-1 bg-teal-50 text-teal-800 rounded-full border border-teal-200">
+              Total Omset Retail: {formatRupiah(metrics.totalRetailRevenue)}
+            </span>
+          </div>
+        </div>
+
+        {/* Highlight Summary Strip */}
+        <div className="grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-slate-100 border-b border-slate-100 bg-slate-50/40">
+          <div className="p-4">
+            <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Total Omset Retail</p>
+            <p className="text-lg font-extrabold text-slate-900 mt-0.5">{formatRupiah(metrics.totalRetailRevenue)}</p>
+            <p className="text-[10px] text-slate-400 mt-0.5">
+              {metrics.totalGrossRevenue > 0
+                ? `${((metrics.totalRetailRevenue / metrics.totalGrossRevenue) * 100).toFixed(1)}% dari total omset toko`
+                : '0% dari total omset'}
+            </p>
+          </div>
+          <div className="p-4">
+            <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Total Barang Terjual</p>
+            <p className="text-lg font-extrabold text-slate-900 mt-0.5">{metrics.totalRetailItemsCount} <span className="text-xs font-normal text-slate-500">unit / pcs</span></p>
+            <p className="text-[10px] text-slate-400 mt-0.5">Akumulasi seluruh produk retail</p>
+          </div>
+          <div className="p-4">
+            <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Estimasi Modal (HPP)</p>
+            <p className="text-lg font-extrabold text-rose-600 mt-0.5">-{formatRupiah(metrics.totalRetailCost)}</p>
+            <p className="text-[10px] text-slate-400 mt-0.5">Berdasarkan harga modal stok</p>
+          </div>
+          <div className="p-4">
+            <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Keuntungan Bersih Retail</p>
+            <p className="text-lg font-extrabold text-emerald-700 mt-0.5">{formatRupiah(metrics.totalRetailProfit)}</p>
+            <p className="text-[10px] text-emerald-600 font-medium mt-0.5">Margin {metrics.retailMarginPercent.toFixed(1)}%</p>
+          </div>
+        </div>
+
+        {/* Content Body: Category Breakdown & Top Products */}
+        <div className="p-5">
+          {metrics.totalRetailRevenue === 0 && metrics.totalRetailItemsCount === 0 ? (
+            <div className="py-8 text-center text-slate-400">
+              <ShoppingBag className="w-10 h-10 mx-auto mb-2 text-slate-300" />
+              <p className="font-semibold text-sm text-slate-600">Belum ada transaksi produk retail pada periode ini</p>
+              <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
+                Penjualan minuman, sabun kemasan retail, dan barang lainnya yang diinput melalui Kasir Retail atau ditambahkan saat transaksi cuci akan otomatis terperinci di sini.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Category Breakdown Cards */}
+              <div className="lg:col-span-6 space-y-3">
+                <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center justify-between">
+                  <span>Rincian Kategori Produk</span>
+                  <span className="text-[11px] text-slate-400 font-normal">Minuman, Sabun, Makanan & Lainnya</span>
+                </h4>
+                <div className="space-y-2.5">
+                  {metrics.retailCategoryBreakdown.map((cat) => (
+                    <div
+                      key={cat.key}
+                      className="p-3 rounded-xl border border-slate-200/80 bg-white hover:border-slate-300 transition-colors shadow-2xs"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2.5">
+                          <span className="text-xl p-1.5 rounded-lg bg-slate-50 border border-slate-100">{cat.icon}</span>
+                          <div>
+                            <p className="font-bold text-xs text-slate-800">{cat.label}</p>
+                            <p className="text-[11px] text-slate-500">
+                              {cat.totalQty} unit terjual {cat.totalCost > 0 ? `• HPP ${formatRupiah(cat.totalCost)}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <p className="font-extrabold text-xs text-slate-900">{formatRupiah(cat.totalRevenue)}</p>
+                          <p className="text-[10px] text-emerald-600 font-semibold">
+                            Laba: {formatRupiah(cat.profit)}
+                          </p>
+                        </div>
+                      </div>
+                      {/* Progress Bar */}
+                      <div className="mt-2.5">
+                        <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              cat.key === 'beverage'
+                                ? 'bg-cyan-500'
+                                : cat.key === 'soap'
+                                ? 'bg-emerald-500'
+                                : cat.key === 'snack'
+                                ? 'bg-amber-500'
+                                : 'bg-indigo-500'
+                            }`}
+                            style={{ width: `${cat.percentage}%` }}
+                          />
+                        </div>
+                        <div className="flex justify-between items-center text-[10px] text-slate-400 mt-1">
+                          <span>Kontribusi terhadap total retail</span>
+                          <span className="font-semibold text-slate-600">{cat.percentage.toFixed(1)}%</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Top Selling Products List */}
+              <div className="lg:col-span-6 space-y-3">
+                <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center justify-between">
+                  <span>Produk Retail Terlaris</span>
+                  <span className="text-[11px] text-slate-400 font-normal">Berdasarkan nominal omset</span>
+                </h4>
+                {metrics.topRetailProducts.length === 0 ? (
+                  <div className="p-4 rounded-xl border border-slate-100 bg-slate-50 text-center text-xs text-slate-400">
+                    Belum ada detail produk perorangan.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-[310px] overflow-y-auto pr-1">
+                    {metrics.topRetailProducts.slice(0, 10).map((prod, idx) => (
+                      <div
+                        key={`${prod.itemId}-${idx}`}
+                        className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50/70 hover:bg-slate-100/80 border border-slate-100 transition-colors text-xs"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 pr-2">
+                          <span className="w-5 h-5 rounded-md bg-white border border-slate-200 flex items-center justify-center font-bold text-[10px] text-slate-600 shrink-0">
+                            #{idx + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-800 truncate">{prod.name}</p>
+                            <p className="text-[10px] text-slate-400 truncate">
+                              {prod.categoryLabel} • <span className="font-medium text-slate-600">{prod.quantity} pcs terjual</span>
+                            </p>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="font-bold text-slate-900">{formatRupiah(prod.revenue)}</p>
+                          <p className="text-[10px] text-emerald-600 font-medium">
+                            +Laba {formatRupiah(prod.profit)}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

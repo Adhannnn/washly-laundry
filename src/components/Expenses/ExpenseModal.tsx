@@ -21,6 +21,11 @@ export interface ExpenseCategoryOption {
 
 export const EXPENSE_CATEGORIES: ExpenseCategoryOption[] = [
   {
+    id: 'retail_stock',
+    name: 'Belanja / Restock Stok Retail',
+    badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  },
+  {
     id: 'detergent_chemical',
     name: 'Beli Deterjen / Sabun',
     badgeClass: 'bg-cyan-50 text-cyan-800 border-cyan-200',
@@ -73,6 +78,9 @@ interface ExpenseModalProps {
   ) => Promise<void> | void;
   initialData?: DailyExpense | null;
   currentUser?: UserSession | null;
+  defaultCategory?: string;
+  defaultNotes?: string;
+  defaultAmount?: number;
 }
 
 export const ExpenseModal: React.FC<ExpenseModalProps> = ({
@@ -81,6 +89,9 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   onSave,
   initialData,
   currentUser,
+  defaultCategory,
+  defaultNotes,
+  defaultAmount,
 }) => {
   const [date, setDate] = useState<string>(() => toLocalDateString());
   const [category, setCategory] = useState<string>('');
@@ -101,13 +112,13 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
       setNotes(initialData.notes || '');
     } else {
       setDate(toLocalDateString());
-      setCategory('');
-      setAmount(0);
-      setNotes('');
+      setCategory(defaultCategory || '');
+      setAmount(defaultAmount || 0);
+      setNotes(defaultNotes || '');
     }
     setError(null);
     setIsSubmitting(false);
-  }, [initialData, isOpen]);
+  }, [initialData, isOpen, defaultCategory, defaultNotes, defaultAmount]);
 
   // Handle Escape key to close
   useEffect(() => {
@@ -254,6 +265,34 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
             <p className="text-[11px] text-slate-400 mt-1">
               Ketik bebas jenis atau keperluan pengeluaran kas tanpa batasan kategori kaku.
             </p>
+
+            {/* Quick Category Chips */}
+            <div className="flex flex-wrap items-center gap-1.5 mt-2">
+              <span className="text-[11px] font-semibold text-slate-400 mr-1">Pilihan Cepat:</span>
+              {[
+                'Belanja / Restock Stok Retail',
+                'Beli Deterjen / Sabun',
+                'Beli Gas (LPG)',
+                'Token Listrik',
+                'Plastik & Kresek',
+              ].map((cName) => (
+                <button
+                  key={cName}
+                  type="button"
+                  onClick={() => {
+                    setCategory(cName);
+                    if (error) setError(null);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors border cursor-pointer ${
+                    category === cName
+                      ? 'bg-indigo-100 text-indigo-800 border-indigo-300 font-bold'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200/80'
+                  }`}
+                >
+                  {cName}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* 3. Nominal Pengeluaran (dengan CurrencyInput auto dot-formatting) */}

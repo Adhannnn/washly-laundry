@@ -147,7 +147,9 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
 
   // Handle open withdrawal modal
   const handleOpenWithdrawModal = () => {
-    setWithdrawAmount(0);
+    // Default otomatis: total omset drop-off dibagi 2 (fleksibel dan dapat diubah secara manual)
+    const defaultHalfRevenue = Math.round(totalDropOffRevenue / 2);
+    setWithdrawAmount(defaultHalfRevenue);
     setRecipientName(currentUser?.name || 'Karyawan');
     setWithdrawNotes(`Pengambilan uang drop-off (${formatDate(new Date())})`);
     setWithdrawError('');
