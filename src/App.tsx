@@ -1191,10 +1191,11 @@ export function App() {
                 orders={orders}
                 expenses={expenses}
                 onOpenExpenseModal={(category, notes, amount) => {
-                  setExpenseDefaultCategory(category || 'retail_stock');
-                  setExpenseDefaultNotes(notes || 'Belanja stok barang retail');
-                  setExpenseDefaultAmount(amount);
-                  setIsExpenseModalOpen(true);
+                  handleOpenAddExpense(
+                    category || 'Belanja / Restock Stok Retail',
+                    notes || 'Belanja stok barang retail',
+                    amount || 0
+                  );
                 }}
                 onNavigateToSettings={(subTab) => {
                   setActiveTab('settings');
