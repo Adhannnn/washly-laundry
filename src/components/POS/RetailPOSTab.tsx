@@ -612,9 +612,6 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
             <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
               Kasir Retail Toko
             </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Penjualan langsung produk retail, minuman dingin, sabun laundry, dan kebutuhan harian.
-            </p>
           </div>
 
           {/* Quick POS Navigation & Sub-View Switcher */}
@@ -757,9 +754,6 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
             }`}>
               {formatRupiah(retailFinancials.todayRetailNetProfit)}
             </div>
-            <p className="text-[11px] text-slate-500 mt-1">
-              Pendapatan retail dikurangi belanja stok hari ini
-            </p>
             <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
               <span className="text-slate-400">Total Laba Akumulasi:</span>
               <span className={`font-bold ${retailFinancials.totalRetailNetProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
@@ -1386,9 +1380,6 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                   <h3 className="font-bold text-base text-slate-900">
                     Riwayat Pembelian Sabun, Pewangi, & Minuman
                   </h3>
-                  <p className="text-xs text-slate-500">
-                    Daftar transaksi penjualan sabun laundry, parfum/pewangi pakaian, dan minuman segar
-                  </p>
                 </div>
               </div>
             </div>
@@ -1625,7 +1616,6 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                 </div>
                 <div>
                   <h2 className="text-base font-bold text-slate-900">Tambahkan Barang Retail</h2>
-                  <p className="text-xs text-slate-500">Pilih kategori makanan, minuman, atau sabun</p>
                 </div>
               </div>
               <button
@@ -1842,7 +1832,6 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                 </div>
                 <div>
                   <h3 className="font-bold text-slate-900 text-sm">Edit Produk Retail & Stok</h3>
-                  <p className="text-[11px] text-slate-500">Perbarui harga jual, modal, dan jumlah stok</p>
                 </div>
               </div>
               <button

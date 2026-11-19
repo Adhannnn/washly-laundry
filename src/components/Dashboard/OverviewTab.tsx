@@ -195,29 +195,26 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   return (
     <div className="space-y-6">
       {/* Welcome & Quick Action Banner */}
-      <div className="bg-gradient-to-r from-cyan-900 via-blue-900 to-indigo-950 rounded-2xl p-6 text-white shadow-lg relative overflow-hidden">
-        <div className="absolute -right-8 -bottom-8 w-60 h-60 bg-cyan-500/10 rounded-full blur-2xl" />
+      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-teal-950 rounded-2xl p-6 text-white border border-slate-800/80 shadow-sm relative overflow-hidden">
+        <div className="absolute -right-8 -bottom-8 w-60 h-60 bg-teal-500/10 rounded-full blur-2xl pointer-events-none" />
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
               {storeProfile.storeName || 'Washly Laundry'}
             </h1>
-            <p className="text-xs text-cyan-200 mt-1">
-              Ringkasan performa omset, pengeluaran kas operasional, dan antrean cucian
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               onClick={() => onNavigateTab('laundry_pos')}
-              className="flex items-center gap-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold px-4 py-2.5 rounded-xl shadow-md transition-all active:scale-95 text-sm cursor-pointer"
+              className="flex items-center gap-2 bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold px-4 py-2.5 rounded-xl shadow-xs transition-all active:scale-95 text-sm cursor-pointer"
             >
               <Plus size={18} />
               <span>Kasir Laundry Baru</span>
             </button>
             <button
               onClick={() => onNavigateTab('retail_pos')}
-              className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white font-medium px-4 py-2.5 rounded-xl border border-white/20 transition-all text-sm backdrop-blur-xs cursor-pointer"
+              className="flex items-center gap-2 bg-slate-800/90 hover:bg-slate-700 text-white font-medium px-4 py-2.5 rounded-xl border border-slate-700/80 transition-all text-sm cursor-pointer"
             >
               <Boxes size={18} />
               <span>Jual Retail Minuman/Sabun</span>
@@ -227,9 +224,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 if (onOpenExpenseModal) onOpenExpenseModal();
                 else onNavigateTab('expenses');
               }}
-              className="flex items-center gap-2 bg-rose-500/25 hover:bg-rose-500/40 text-rose-200 font-semibold px-4 py-2.5 rounded-xl border border-rose-400/40 transition-all text-sm backdrop-blur-xs cursor-pointer"
+              className="flex items-center gap-2 bg-slate-800/90 hover:bg-slate-700 text-slate-200 font-medium px-4 py-2.5 rounded-xl border border-slate-700/80 transition-all text-sm cursor-pointer"
             >
-              <Wallet size={18} className="text-rose-300" />
+              <Wallet size={18} className="text-rose-400" />
               <span>Catat Pengeluaran</span>
             </button>
           </div>
@@ -295,8 +292,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               <div className="text-2xl font-extrabold text-rose-600 tabular-nums">
                 {formatRupiah(summary?.todayExpense || 0)}
               </div>
-              <div className="flex items-center justify-between mt-2 text-xs text-slate-500">
-                <span>Biaya operasional outlet keluar</span>
+              <div className="flex items-center justify-end mt-2 text-xs text-slate-500">
                 <button
                   type="button"
                   onClick={() => {
@@ -336,9 +332,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               >
                 {formatRupiah(netProfitToday)}
               </div>
-              <p className="text-xs text-slate-500 mt-2">
-                Pemasukan kotor dikurangi pengeluaran harian
-              </p>
             </div>
           </div>
         </div>
@@ -435,9 +428,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
               {summary?.activeOrdersCount || 0} <span className="text-base font-medium text-slate-500">pesanan</span>
             </div>
-            <p className="text-xs text-slate-500 mt-2">
-              Dalam tahap cuci, jemur, atau setrika
-            </p>
           </div>
         </div>
 
@@ -455,9 +445,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
               {summary?.readyOrdersCount || 0} <span className="text-base font-medium text-slate-500">paket</span>
             </div>
-            <p className="text-xs text-purple-700 font-medium mt-2 flex items-center gap-1">
-              <span>Siap dikabari via WhatsApp</span>
-            </p>
           </div>
         </div>
       </div>
@@ -526,9 +513,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               <h3 className="font-bold text-slate-900 text-sm sm:text-base">
                 Pengeluaran Kas Keluar Hari Ini ({todayExpenses.length})
               </h3>
-              <p className="text-xs text-slate-500">
-                Biaya deterjen, token listrik, galon air, dan operasional hari ini
-              </p>
             </div>
           </div>
 
@@ -595,9 +579,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 <h3 className="font-bold text-slate-900 text-sm sm:text-base">
                   Cucian Siap Diambil ({readyOrders.length})
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Kirim notifikasi WhatsApp 1-klik ke pelanggan bahwa cucian sudah rapi dan wangi
-                </p>
               </div>
             </div>
             <button
@@ -685,9 +666,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             <h3 className="font-bold text-slate-900 text-base">
               Antrean Cucian Dalam Proses ({activeOrders.length})
             </h3>
-            <p className="text-xs text-slate-500">
-              Perbarui tahapan status cucian secara langsung dengan satu klik
-            </p>
           </div>
           <button
             onClick={() => onNavigateTab('orders')}
@@ -792,11 +770,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         <div className="flex items-center justify-between mb-4">
           <div>
             <h3 className="font-bold text-slate-900 text-base">Riwayat Transaksi Terkini</h3>
-            <p className="text-xs text-slate-500">
-              {totalRecentOrders > 0
-                ? `${totalRecentOrders} transaksi tercatat di kasir`
-                : 'Belum ada transaksi tercatat'}
-            </p>
           </div>
           <button
             onClick={() => onNavigateTab('orders')}

@@ -312,9 +312,6 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
             <Users className="w-6 h-6 text-teal-700" />
             Data Pelanggan
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Daftar seluruh kontak pelanggan toko dan riwayat transaksi cucian
-          </p>
         </div>
       </div>
 

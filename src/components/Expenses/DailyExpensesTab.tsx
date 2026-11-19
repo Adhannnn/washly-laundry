@@ -251,9 +251,6 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
             <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
               Catat Pengeluaran Kas (Kas Keluar)
             </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Pencatatan biaya deterjen, gas, listrik, air, gaji, dan kebutuhan operasional laundry
-            </p>
           </div>
         </div>
 
@@ -445,9 +442,6 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
         <div className="p-5 border-b border-slate-100 flex items-center justify-between">
           <div>
             <h3 className="font-bold text-base text-slate-900">Daftar Riwayat Pengeluaran</h3>
-            <p className="text-xs text-slate-500">
-              Riwayat kas keluar yang telah dicatat untuk operasional toko
-            </p>
           </div>
           <span className="text-xs font-bold text-slate-500">
             Total: <span className="text-rose-700 font-extrabold">{formatRupiah(metrics.filteredTotal)}</span>
