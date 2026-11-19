@@ -12,6 +12,7 @@ import {
   X,
   Loader2,
   Tag,
+  ShoppingBag,
 } from 'lucide-react';
 import {
   InventoryItem,
@@ -40,6 +41,8 @@ interface InventoryTabProps {
     notes: string
   ) => Promise<void> | void;
   onDeleteItem: (itemId: string) => Promise<void> | void;
+  onOpenExpenseModal?: (defaultCategory?: string, defaultNotes?: string, defaultAmount?: number) => void;
+  onAddExpense?: (expense: any) => Promise<void> | void;
 }
 
 export const InventoryTab: React.FC<InventoryTabProps> = ({
@@ -51,6 +54,8 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
   onUpdateItem,
   onAdjustStock,
   onDeleteItem,
+  onOpenExpenseModal,
+  onAddExpense,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -121,6 +126,8 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
   const [adjustQty, setAdjustQty] = useState<number>(10);
   const [adjustType, setAdjustType] = useState<'in' | 'adjustment'>('in');
   const [adjustNotes, setAdjustNotes] = useState('Restock kulakan barang');
+  const [recordAsExpense, setRecordAsExpense] = useState<boolean>(true);
+  const [restockCost, setRestockCost] = useState<number>(0);
 
   // Submission & mutation loading states to prevent double submission
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -300,6 +307,32 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
     setIsSubmitting(true);
     try {
       await onAdjustStock(adjustItem.id, delta, adjustType, adjustNotes);
+
+      // Otomatis catat sebagai pengeluaran kas jika jenis mutasi adalah restock (stok masuk) dan dicentang
+      if (adjustType === 'in' && recordAsExpense && restockCost > 0) {
+        try {
+          if (onAddExpense) {
+            await onAddExpense({
+              date: new Date().toISOString().slice(0, 10),
+              category: 'Belanja / Restock Stok Retail',
+              categoryName: 'Belanja / Restock Stok Retail',
+              amount: restockCost,
+              notes: adjustNotes || `Belanja kulakan stok ${adjustItem.name} (${adjustQty} ${adjustItem.unit})`,
+            });
+          } else {
+            await api.addExpense({
+              date: new Date().toISOString().slice(0, 10),
+              category: 'Belanja / Restock Stok Retail',
+              categoryName: 'Belanja / Restock Stok Retail',
+              amount: restockCost,
+              notes: adjustNotes || `Belanja kulakan stok ${adjustItem.name} (${adjustQty} ${adjustItem.unit})`,
+            });
+          }
+        } catch (expErr) {
+          console.warn('[Inventory] Gagal mencatat pengeluaran restock:', expErr);
+        }
+      }
+
       setAdjustItem(null);
       await fetchServerInventory(currentPage);
     } catch (err) {
@@ -333,18 +366,27 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
             <Boxes className="text-cyan-600" />
             <span>Manajemen Stok & Inventaris</span>
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Pencatatan persediaan sabun cuci, pewangi, minuman dingin, snack, dan plastik packing
-          </p>
         </div>
 
-        <button
-          onClick={handleOpenAddItem}
-          className="flex items-center gap-2 bg-cyan-600 hover:bg-cyan-700 text-white font-bold px-4 py-2.5 rounded-xl shadow-xs text-xs sm:text-sm active:scale-95 transition-all self-start sm:self-auto cursor-pointer"
-        >
-          <Plus size={18} />
-          <span>Tambah Barang Baru</span>
-        </button>
+        <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
+          {onOpenExpenseModal && (
+            <button
+              onClick={() => onOpenExpenseModal('Belanja / Restock Stok Retail', 'Belanja kulakan stok retail')}
+              className="flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-white font-bold px-4 py-2.5 rounded-xl border border-slate-700 shadow-xs text-xs sm:text-sm active:scale-95 transition-all cursor-pointer"
+            >
+              <ShoppingBag size={17} />
+              <span>Belanja Stok Retail</span>
+            </button>
+          )}
+
+          <button
+            onClick={handleOpenAddItem}
+            className="flex items-center gap-2 bg-cyan-600 hover:bg-cyan-700 text-white font-bold px-4 py-2.5 rounded-xl shadow-xs text-xs sm:text-sm active:scale-95 transition-all cursor-pointer"
+          >
+            <Plus size={18} />
+            <span>Tambah Barang Baru</span>
+          </button>
+        </div>
       </div>
 
       {/* KPI Cards for Inventory */}
@@ -538,6 +580,8 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                                 setAdjustItem(item);
                                 setAdjustType('in');
                                 setAdjustQty(10);
+                                setRestockCost((item.costPrice || 0) * 10);
+                                setRecordAsExpense(true);
                                 setAdjustNotes('Restock kulakan barang');
                               }}
                               className="px-2.5 py-1.5 rounded-xl bg-cyan-50 hover:bg-cyan-100 text-cyan-800 text-xs font-bold transition-colors flex items-center gap-1"
@@ -606,9 +650,6 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
           <div className="p-4 border-b border-slate-200 flex items-center justify-between">
             <div>
               <h3 className="font-bold text-slate-900 text-sm">Riwayat Mutasi Persediaan</h3>
-              <p className="text-xs text-slate-500">
-                Log audit setiap penambahan stok, pemakaian laundry, dan penjualan retail kasir
-              </p>
             </div>
           </div>
 
@@ -866,9 +907,6 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                 <h3 id="edit-item-modal-title" className="text-lg font-bold text-slate-900">
                   Edit Data Produk & Stok
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Perbarui data produk atau tambahkan jumlah stok barang tanpa perlu menghapus.
-                </p>
               </div>
               <button
                 type="button"
@@ -1148,11 +1186,48 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                   onFocus={(e) => e.target.select()}
                   onChange={(e) => {
                     const val = parseFloat(e.target.value);
-                    setAdjustQty(isNaN(val) ? 0 : Math.max(0, val));
+                    const safeVal = isNaN(val) ? 0 : Math.max(0, val);
+                    setAdjustQty(safeVal);
+                    if (adjustItem?.costPrice) {
+                      setRestockCost(Math.round(adjustItem.costPrice * safeVal));
+                    }
                   }}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-base font-extrabold text-slate-900"
                 />
               </div>
+
+              {adjustType === 'in' && (
+                <div className="p-3 bg-indigo-50/70 border border-indigo-200 rounded-xl space-y-2">
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={recordAsExpense}
+                      onChange={(e) => setRecordAsExpense(e.target.checked)}
+                      className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300"
+                    />
+                    <span className="font-bold text-indigo-950 text-xs">
+                      Catat sebagai Pengeluaran Kas Toko
+                    </span>
+                  </label>
+
+                  {recordAsExpense && (
+                    <div>
+                      <span className="block text-[11px] font-semibold text-indigo-800 mb-1">
+                        Total Biaya Kulakan / Belanja (Rp):
+                      </span>
+                      <CurrencyInput
+                        value={restockCost}
+                        onChange={(val) => setRestockCost(val)}
+                        placeholder="0"
+                        className="w-full px-3 py-1.5 rounded-lg border border-indigo-300 text-xs font-bold text-indigo-950 bg-white"
+                      />
+                      <span className="text-[10px] text-indigo-700 block mt-1">
+                        Est. Modal: {formatRupiah((adjustItem.costPrice || 0) * (adjustQty || 0))} ({formatRupiah(adjustItem.costPrice || 0)} / {adjustItem.unit})
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Keterangan / Alasan:</label>

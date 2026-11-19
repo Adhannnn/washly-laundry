@@ -196,7 +196,9 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
       }
     }
 
-    return list;
+    return list.filter(
+      (c) => c.id.toLowerCase() !== 'soap' && !c.name.toLowerCase().includes('soap')
+    );
   }, [productCategoriesProp, inventory]);
 
   const serviceOptions = React.useMemo(() => {
@@ -719,7 +721,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                 </div>
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">Data Pelanggan</h2>
-                  <p className="text-[11px] text-slate-500">Cari atau daftarkan pelanggan untuk pengiriman nota digital</p>
                 </div>
               </div>
               {isCustomerSelected && !isManualCustomerMode && (
@@ -742,9 +743,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                       <span className="text-xs font-black uppercase tracking-wider text-emerald-800 block">
                         Pelanggan Terpilih
                       </span>
-                      <p className="text-[11px] text-emerald-700">
-                        Nota digital otomatis dikirim ke nomor WhatsApp ini
-                      </p>
                     </div>
                   </div>
 
@@ -1412,9 +1410,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                       1 Nota
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Pilih sabun sachet/botol, minuman, atau snack untuk digabung langsung dalam 1 nota transaksi
-                  </p>
                 </div>
               </div>
 
@@ -1432,17 +1427,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                   </button>
                 </div>
               )}
-            </div>
-
-            {/* Soap Reminder Notice Banner */}
-            <div className="p-3 bg-amber-50/90 rounded-xl border border-amber-200/80 flex items-start gap-2.5 text-xs text-amber-900">
-              <Sparkles size={16} className="text-amber-600 shrink-0 mt-0.5" />
-              <div className="space-y-0.5">
-                <span className="font-bold block">Pilihan Sabun Laundry di Katalog Retail:</span>
-                <span className="text-amber-800 leading-relaxed block">
-                  Tarif cuci mesin default <strong>belum termasuk sabun toko</strong> (bawa sendiri). Jika pelanggan ingin sabun toko, silakan pilih produk sabun sachet atau botol di tab <strong>Sabun & Deterjen</strong> di bawah agar otomatis masuk ke nota transaksi ini.
-                </span>
-              </div>
             </div>
 
             {/* Controls: Category Filter Tabs & Search Bar */}

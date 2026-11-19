@@ -336,6 +336,8 @@ export function App() {
 
       case 'retail_pos':
         refreshInventory();
+        refreshOrders();
+        refreshExpenses();
         break;
 
       case 'orders':
@@ -495,6 +497,7 @@ export function App() {
       });
 
       await Promise.all([
+        refreshOrders(true),
         refreshInventory(true),
         refreshSummary(true),
         refreshMovements(true),
@@ -920,9 +923,20 @@ export function App() {
     }
   };
 
-  const handleOpenAddExpense = () => {
+  const [expenseDefaultCategory, setExpenseDefaultCategory] = useState<string>('');
+  const [expenseDefaultNotes, setExpenseDefaultNotes] = useState<string>('');
+  const [expenseDefaultAmount, setExpenseDefaultAmount] = useState<number>(0);
+
+  const handleOpenAddExpense = (defaultCat?: string, defaultNotes?: string, defaultAmt?: number) => {
     setEditingExpense(null);
+    setExpenseDefaultCategory(defaultCat || '');
+    setExpenseDefaultNotes(defaultNotes || '');
+    setExpenseDefaultAmount(defaultAmt || 0);
     setIsExpenseModalOpen(true);
+  };
+
+  const handleOpenRetailStockExpense = () => {
+    handleOpenAddExpense('Belanja / Restock Stok Retail', 'Belanja kulakan stok retail');
   };
 
   const handleOpenEditExpense = (exp: DailyExpense) => {
@@ -1174,6 +1188,15 @@ export function App() {
                 onSwitchTab={setActiveTab}
                 inventory={inventory}
                 productCategories={productCategories}
+                orders={orders}
+                expenses={expenses}
+                onOpenExpenseModal={(category, notes, amount) => {
+                  handleOpenAddExpense(
+                    category || 'Belanja / Restock Stok Retail',
+                    notes || 'Belanja stok barang retail',
+                    amount || 0
+                  );
+                }}
                 onNavigateToSettings={(subTab) => {
                   setActiveTab('settings');
                   setSettingsSubTab(subTab || 'pricing');
@@ -1181,6 +1204,7 @@ export function App() {
                 onCompleteRetailSale={handleCompleteRetailSale}
                 onAddItem={handleAddInventoryItem}
                 onUpdateItem={handleUpdateInventoryItem}
+                onSelectOrder={handleOpenReceipt}
               />
             )}
 
@@ -1223,6 +1247,8 @@ export function App() {
                 onUpdateItem={handleUpdateInventoryItem}
                 onAdjustStock={handleAdjustStock}
                 onDeleteItem={handleDeleteInventoryItem}
+                onOpenExpenseModal={handleOpenAddExpense}
+                onAddExpense={handleSaveExpense}
               />
             )}
 
@@ -1308,10 +1334,16 @@ export function App() {
         onClose={() => {
           setIsExpenseModalOpen(false);
           setEditingExpense(null);
+          setExpenseDefaultCategory('');
+          setExpenseDefaultNotes('');
+          setExpenseDefaultAmount(0);
         }}
         onSave={handleSaveExpense}
         initialData={editingExpense}
         currentUser={currentUser}
+        defaultCategory={expenseDefaultCategory}
+        defaultNotes={expenseDefaultNotes}
+        defaultAmount={expenseDefaultAmount}
       />
 
       {/* Customer Order Tracking Modal (Real-time timeline progress) */}

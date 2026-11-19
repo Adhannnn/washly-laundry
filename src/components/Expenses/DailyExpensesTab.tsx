@@ -243,23 +243,20 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
     <div className="space-y-6">
       {/* Top Banner & Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs">
-        <div className="flex items-center gap-3">
-          <div className="p-3 bg-rose-50 text-rose-600 rounded-2xl border border-rose-100 font-bold">
+        <div className="flex items-center gap-3.5">
+          <div className="p-3 bg-rose-50 text-rose-600 rounded-2xl border border-rose-100 font-bold shrink-0">
             <Wallet size={24} />
           </div>
           <div>
             <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
               Catat Pengeluaran Kas (Kas Keluar)
             </h1>
-            <p className="text-xs text-slate-500">
-              Pencatatan biaya deterjen, gas, listrik, air, gaji, dan kebutuhan operasional laundry
-            </p>
           </div>
         </div>
 
         <button
           onClick={onOpenAddModal}
-          className="flex items-center justify-center gap-2 bg-cyan-600 hover:bg-cyan-700 text-white font-bold h-11 px-5 rounded-xl shadow-md transition-all active:scale-95 text-xs sm:text-sm cursor-pointer"
+          className="flex items-center justify-center gap-2 bg-cyan-600 hover:bg-cyan-700 text-white font-bold h-11 px-5 rounded-xl shadow-md transition-all active:scale-95 text-xs sm:text-sm cursor-pointer shrink-0 self-start sm:self-auto"
         >
           <Plus size={18} />
           <span>Catat Pengeluaran Baru</span>
@@ -445,9 +442,6 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
         <div className="p-5 border-b border-slate-100 flex items-center justify-between">
           <div>
             <h3 className="font-bold text-base text-slate-900">Daftar Riwayat Pengeluaran</h3>
-            <p className="text-xs text-slate-500">
-              Riwayat kas keluar yang telah dicatat untuk operasional toko
-            </p>
           </div>
           <span className="text-xs font-bold text-slate-500">
             Total: <span className="text-rose-700 font-extrabold">{formatRupiah(metrics.filteredTotal)}</span>

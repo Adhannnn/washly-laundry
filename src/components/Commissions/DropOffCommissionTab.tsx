@@ -147,7 +147,9 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
 
   // Handle open withdrawal modal
   const handleOpenWithdrawModal = () => {
-    setWithdrawAmount(0);
+    // Default otomatis: total omset drop-off dibagi 2 (fleksibel dan dapat diubah secara manual)
+    const defaultHalfRevenue = Math.round(totalDropOffRevenue / 2);
+    setWithdrawAmount(defaultHalfRevenue);
     setRecipientName(currentUser?.name || 'Karyawan');
     setWithdrawNotes(`Pengambilan uang drop-off (${formatDate(new Date())})`);
     setWithdrawError('');
@@ -210,9 +212,6 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
             <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
               Drop-Off Karyawan
             </h1>
-            <p className="text-sm text-slate-500 mt-1">
-              Catatan pendapatan uang jasa Drop-Off dan riwayat penarikan kas oleh karyawan.
-            </p>
           </div>
         </div>
 
@@ -244,9 +243,6 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
           <p className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight tabular-nums">
             {formatRupiah(totalDropOffRevenue)}
           </p>
-          <p className="text-xs text-slate-500 mt-1.5">
-            Akumulasi uang jasa drop-off dari transaksi pelanggan
-          </p>
         </div>
 
         {/* Card 2: Total Uang Diambil */}
@@ -262,9 +258,6 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
           </div>
           <p className="text-2xl sm:text-3xl font-extrabold text-rose-600 tracking-tight tabular-nums">
             {formatRupiah(totalWithdrawnAmount)}
-          </p>
-          <p className="text-xs text-slate-500 mt-1.5">
-            Tercatat otomatis di pengeluaran kas toko
           </p>
         </div>
 
@@ -282,9 +275,6 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
           <p className="text-2xl sm:text-3xl font-extrabold text-emerald-700 tracking-tight tabular-nums">
             {formatRupiah(remainingDropOffBalance)}
           </p>
-          <p className="text-xs text-slate-500 mt-1.5">
-            Selisih omset drop-off dengan penarikan kas
-          </p>
         </div>
       </div>
 
@@ -296,9 +286,6 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
             <h2 className="text-base font-bold text-slate-900">
               Riwayat Pengambilan Uang Drop-Off
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Daftar penarikan uang jasa drop-off oleh karyawan yang tercatat di pengeluaran kas toko.
-            </p>
           </div>
 
           {/* Search box */}
@@ -438,9 +425,6 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
                   <h3 className="font-bold text-slate-900 text-base">
                     Ambil Uang Drop-Off
                   </h3>
-                  <p className="text-xs text-slate-500">
-                    Catat penarikan kas uang drop-off oleh karyawan
-                  </p>
                 </div>
               </div>
               <button
