@@ -721,7 +721,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                 </div>
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">Data Pelanggan</h2>
-                  <p className="text-[11px] text-slate-500">Cari atau daftarkan pelanggan untuk pengiriman nota digital</p>
                 </div>
               </div>
               {isCustomerSelected && !isManualCustomerMode && (
@@ -744,9 +743,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                       <span className="text-xs font-black uppercase tracking-wider text-emerald-800 block">
                         Pelanggan Terpilih
                       </span>
-                      <p className="text-[11px] text-emerald-700">
-                        Nota digital otomatis dikirim ke nomor WhatsApp ini
-                      </p>
                     </div>
                   </div>
 
@@ -1414,9 +1410,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                       1 Nota
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Pilih sabun sachet/botol, minuman, atau snack untuk digabung langsung dalam 1 nota transaksi
-                  </p>
                 </div>
               </div>
 

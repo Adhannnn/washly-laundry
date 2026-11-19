@@ -366,16 +366,13 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
             <Boxes className="text-cyan-600" />
             <span>Manajemen Stok & Inventaris</span>
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Pencatatan persediaan sabun cuci, pewangi, minuman dingin, snack, dan plastik packing
-          </p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
           {onOpenExpenseModal && (
             <button
               onClick={() => onOpenExpenseModal('Belanja / Restock Stok Retail', 'Belanja kulakan stok retail')}
-              className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-4 py-2.5 rounded-xl shadow-xs text-xs sm:text-sm active:scale-95 transition-all cursor-pointer"
+              className="flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-white font-bold px-4 py-2.5 rounded-xl border border-slate-700 shadow-xs text-xs sm:text-sm active:scale-95 transition-all cursor-pointer"
             >
               <ShoppingBag size={17} />
               <span>Belanja Stok Retail</span>
@@ -653,9 +650,6 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
           <div className="p-4 border-b border-slate-200 flex items-center justify-between">
             <div>
               <h3 className="font-bold text-slate-900 text-sm">Riwayat Mutasi Persediaan</h3>
-              <p className="text-xs text-slate-500">
-                Log audit setiap penambahan stok, pemakaian laundry, dan penjualan retail kasir
-              </p>
             </div>
           </div>
 
@@ -913,9 +907,6 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                 <h3 id="edit-item-modal-title" className="text-lg font-bold text-slate-900">
                   Edit Data Produk & Stok
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Perbarui data produk atau tambahkan jumlah stok barang tanpa perlu menghapus.
-                </p>
               </div>
               <button
                 type="button"

@@ -978,9 +978,6 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
                 <h2 className="text-lg font-bold text-slate-900 tracking-tight">
                   Laporan Keuangan & Rekap Transaksi
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Arsip pembukuan kas, omzet, piutang pelanggan, dan export data resmi
-                </p>
               </div>
             </div>
           </div>
@@ -1287,7 +1284,6 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div>
               <h3 className="font-bold text-sm text-slate-900">Saluran Kas Uang Masuk</h3>
-              <p className="text-xs text-slate-400">Distribusi real uang yang terkumpul</p>
             </div>
             <Banknote className="w-5 h-5 text-teal-600" />
           </div>
@@ -1366,7 +1362,6 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div>
               <h3 className="font-bold text-sm text-slate-900">Estimasi Laba Operasional</h3>
-              <p className="text-xs text-slate-400">Omzet dikurangi estimasi HPP barang</p>
             </div>
             <Sparkles className="w-5 h-5 text-amber-500" />
           </div>
@@ -1406,7 +1401,6 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div>
               <h3 className="font-bold text-sm text-slate-900">Performa Jenis Layanan</h3>
-              <p className="text-xs text-slate-400">Kontribusi omzet per kategori cuci</p>
             </div>
             <Layers className="w-5 h-5 text-teal-600" />
           </div>
@@ -1440,9 +1434,6 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
             </div>
             <div>
               <h3 className="font-bold text-base text-slate-900">Rekapitulasi Pendapatan Retail (Minuman, Sabun & Produk)</h3>
-              <p className="text-xs text-slate-500">
-                Rincian omset produk retail, kontribusi per kategori, estimasi modal HPP, dan margin keuntungan
-              </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -1596,9 +1587,6 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
         <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h3 className="font-bold text-base text-slate-900">Rincian Transaksi Periode Terpilih</h3>
-            <p className="text-xs text-slate-500">
-              Total {filteredOrders.length} transaksi yang tercatat dalam sistem
-            </p>
           </div>
         </div>
 

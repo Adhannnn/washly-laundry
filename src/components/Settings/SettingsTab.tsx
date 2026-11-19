@@ -1071,9 +1071,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       {services.length} Layanan Terdaftar
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500 mt-1 max-w-xl">
-                    Tambah, ubah, nonaktifkan, atau hapus layanan secara mandiri. Semua perubahan akan langsung terhubung ke kasir POS dan nota pelanggan tanpa ada yang di-hardcode.
-                  </p>
                 </div>
 
                 <button
@@ -1441,9 +1438,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       {serviceCategories.length} Kategori
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500 mt-1 max-w-xl">
-                    Kelola kategori cucian seperti Kiloan, Satuan, Sepatu, Bedcover, Helm, Gorden, Stroller, dll. Semua kategori ini otomatis muncul sebagai filter di kasir POS Laundry dan opsi saat menambah layanan baru.
-                  </p>
                 </div>
 
                 <button
@@ -1541,9 +1535,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                       {productCategories.length} Kategori
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500 mt-1 max-w-xl">
-                    Kelola kategori produk retail dan stok barang (Sabun & Deterjen, Minuman Dingin, Snack, Perlengkapan, dll). Kategori ini otomatis muncul sebagai filter di kasir Retail POS, Kasir Laundry POS (Step 4), dan Manajemen Stok Inventaris.
-                  </p>
                 </div>
 
                 <button
@@ -1780,9 +1771,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 <h3 className="font-extrabold text-slate-900 text-base">
                   Identitas & Outlet Washly Laundry
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Data ini tercetak otomatis pada struk kasir dan nota WhatsApp pelanggan
-                </p>
               </div>
               {profileSavedToast && (
                 <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold flex items-center gap-1 animate-in fade-in">
@@ -2651,9 +2639,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             <h3 className="font-extrabold text-slate-900 text-base">
               Cadangkan & Pulihkan Database Laundry
             </h3>
-            <p className="text-xs text-slate-500 leading-relaxed">
-              Data transaksi, tarif, dan persediaan tersimpan aman. Anda dapat mengunduh file cadangan JSON secara berkala agar data tidak hilang saat membersihkan cache atau ganti perangkat.
-            </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
               {/* Backup Card */}
@@ -2842,9 +2827,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   <h3 className="font-extrabold text-slate-900 text-base">
                     Kelola Akun Kasir & Staf Laundry
                   </h3>
-                  <p className="text-xs text-slate-500">
-                    Tambah akun baru untuk karyawan kasir dengan hak akses khusus kasir
-                  </p>
                 </div>
               </div>
 

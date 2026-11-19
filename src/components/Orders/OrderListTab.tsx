@@ -340,9 +340,6 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
             Daftar Pesanan Cucian
           </h1>
-          <p className="text-xs text-slate-500">
-            Kelola tahapan cucian, status pembayaran, dan nota pelanggan
-          </p>
         </div>
         <div>
           <button
