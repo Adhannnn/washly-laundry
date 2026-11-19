@@ -124,22 +124,17 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() =>
                 setActiveTab(currentUser?.role === 'cashier' ? 'laundry_pos' : 'dashboard')
               }
-              className="flex items-center gap-2.5 text-left focus:outline-none focus:ring-2 focus:ring-teal-600 rounded-lg p-1 -m-1"
+              className="flex items-center gap-2.5 text-left focus:outline-none focus:ring-2 focus:ring-teal-600 rounded-lg p-1 -m-1 cursor-pointer"
             >
               <img
                 src="/logo/logowashly.jpg"
                 alt="Washly Laundry"
-                className="h-8 w-auto object-contain rounded-md"
+                className="h-8 w-auto object-contain rounded-md shrink-0"
               />
               <div className="hidden sm:block">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-sm text-slate-900 leading-tight block">
-                    {storeProfile.storeName || 'Washly Laundry'}
-                  </span>
-                  <span className="px-2 py-0.5 text-[10px] font-bold tracking-wide rounded-md bg-amber-500 text-white shadow-xs">
-                    DEV PREVIEW
-                  </span>
-                </div>
+                <span className="font-bold text-sm text-slate-900 leading-tight block">
+                  {storeProfile.storeName || 'Washly Laundry'}
+                </span>
                 <p className="text-[11px] text-slate-400 mt-0.5 truncate max-w-xs leading-none">
                   {storeProfile.tagline || 'Sistem Kasir & Operasional Laundry'}
                 </p>

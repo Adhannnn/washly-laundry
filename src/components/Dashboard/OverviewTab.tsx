@@ -200,7 +200,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-              {storeProfile.storeName || 'Washly Laundry'}
+              {(storeProfile.storeName || 'Washly Laundry').replace(/DEV PREVIEW/gi, '').trim()}
             </h1>
           </div>
 
@@ -249,12 +249,16 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {/* Omset Hari Ini */}
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-shadow">
+          <div
+            onClick={() => onNavigateTab('reports')}
+            className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md hover:border-slate-300 transition-all cursor-pointer group"
+            title="Klik untuk membuka menu Laporan Keuangan"
+          >
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-cyan-700 transition-colors">
                 Pemasukan Kotor (Omset)
               </span>
-              <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center font-bold">
+              <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center font-bold group-hover:bg-cyan-100 transition-colors">
                 <DollarSign size={20} />
               </div>
             </div>
@@ -279,12 +283,16 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           </div>
 
           {/* Pengeluaran Kas Hari Ini */}
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-shadow">
+          <div
+            onClick={() => onNavigateTab('expenses')}
+            className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md hover:border-rose-200 transition-all cursor-pointer group"
+            title="Klik untuk melihat catatan Pengeluaran Kas"
+          >
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-rose-600">
+              <span className="text-xs font-semibold uppercase tracking-wider text-rose-600 group-hover:text-rose-700 transition-colors">
                 Pengeluaran Kas Hari Ini
               </span>
-              <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center font-bold group-hover:bg-rose-100 transition-colors">
                 <Wallet size={20} />
               </div>
             </div>
@@ -295,7 +303,8 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               <div className="flex items-center justify-end mt-2 text-xs text-slate-500">
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.stopPropagation();
                     if (onOpenExpenseModal) onOpenExpenseModal();
                     else onNavigateTab('expenses');
                   }}
@@ -309,16 +318,20 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           </div>
 
           {/* Pendapatan Bersih (Net Profit) */}
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-shadow sm:col-span-2 lg:col-span-1">
+          <div
+            onClick={() => onNavigateTab('reports')}
+            className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md hover:border-slate-300 transition-all sm:col-span-2 lg:col-span-1 cursor-pointer group"
+            title="Klik untuk membuka menu Laporan Keuangan"
+          >
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-emerald-700 transition-colors">
                 Pendapatan Bersih (Net Profit)
               </span>
               <div
-                className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold ${
+                className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold transition-colors ${
                   netProfitToday >= 0
-                    ? 'bg-emerald-50 text-emerald-600'
-                    : 'bg-rose-50 text-rose-600'
+                    ? 'bg-emerald-50 text-emerald-600 group-hover:bg-emerald-100'
+                    : 'bg-rose-50 text-rose-600 group-hover:bg-rose-100'
                 }`}
               >
                 {netProfitToday >= 0 ? <TrendingUp size={20} /> : <TrendingDown size={20} />}
@@ -340,12 +353,16 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       {/* 2. Status Operasional & Pesanan Layanan */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
         {/* Total Kg Dicuci */}
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-shadow">
+        <div
+          onClick={() => onNavigateTab('orders')}
+          className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md hover:border-cyan-200 transition-all cursor-pointer group"
+          title="Klik untuk melihat Daftar Pesanan Cucian"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-cyan-700 transition-colors">
               Total Cucian Hari Ini
             </span>
-            <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center font-bold">
+            <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center font-bold group-hover:bg-cyan-100 transition-colors">
               <Scale size={20} />
             </div>
           </div>
@@ -362,9 +379,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
         {/* Total Drop Off (Layanan Titip / Antar-Jemput) */}
         <div
-          onClick={() => onNavigateTab('orders')}
-          className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-all cursor-pointer group"
-          title="Klik untuk melihat transaksi pesanan"
+          onClick={() => onNavigateTab('drop_off_commission')}
+          className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md hover:border-indigo-200 transition-all cursor-pointer group"
+          title="Klik untuk membuka menu Drop-Off Karyawan"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-indigo-600 transition-colors">
@@ -389,9 +406,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
         {/* Penjualan Retail & Minuman */}
         <div
-          onClick={() => onNavigateTab('reports')}
-          className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-all cursor-pointer group"
-          title="Klik untuk melihat rekapitulasi retail di laporan keuangan"
+          onClick={() => onNavigateTab('retail_pos')}
+          className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md hover:border-teal-200 transition-all cursor-pointer group"
+          title="Klik untuk membuka Kasir Retail"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-teal-600 transition-colors">
@@ -415,12 +432,16 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         </div>
 
         {/* Pesanan Aktif / Dalam Proses */}
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-shadow">
+        <div
+          onClick={() => onNavigateTab('orders')}
+          className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md hover:border-blue-200 transition-all cursor-pointer group"
+          title="Klik untuk melihat Daftar Pesanan (Sedang Dikerjakan)"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-blue-600 transition-colors">
               Sedang Dikerjakan
             </span>
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold group-hover:bg-blue-100 transition-colors">
               <Clock size={20} />
             </div>
           </div>
@@ -432,12 +453,16 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         </div>
 
         {/* Siap Diambil / Selesai */}
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md transition-shadow">
+        <div
+          onClick={() => onNavigateTab('orders')}
+          className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md hover:border-purple-200 transition-all cursor-pointer group"
+          title="Klik untuk melihat Daftar Pesanan (Siap Diambil)"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-purple-600 transition-colors">
               Siap Diambil
             </span>
-            <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold">
+            <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold group-hover:bg-purple-100 transition-colors">
               <CheckCircle2 size={20} />
             </div>
           </div>
