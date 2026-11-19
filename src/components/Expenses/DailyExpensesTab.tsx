@@ -16,7 +16,6 @@ import {
   Clock,
   User,
   CheckCircle2,
-  ShoppingBag,
 } from 'lucide-react';
 import { DailyExpense, ExpenseCategory, StoreProfile, UserSession } from '../../types';
 import { formatRupiah, formatDate, formatDateTime, toLocalDateString, toLocalMonthString } from '../../utils/formatters';
@@ -29,7 +28,6 @@ interface DailyExpensesTabProps {
   storeProfile: StoreProfile;
   currentUser?: UserSession | null;
   onOpenAddModal: () => void;
-  onOpenRetailStockExpense?: () => void;
   onOpenEditModal: (expense: DailyExpense) => void;
   onDeleteExpense: (id: string) => Promise<void> | void;
 }
@@ -41,7 +39,6 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
   storeProfile,
   currentUser,
   onOpenAddModal,
-  onOpenRetailStockExpense,
   onOpenEditModal,
   onDeleteExpense,
 }) => {
@@ -246,37 +243,27 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
     <div className="space-y-6">
       {/* Top Banner & Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs">
-        <div className="flex items-center gap-3">
-          <div className="p-3 bg-rose-50 text-rose-600 rounded-2xl border border-rose-100 font-bold">
+        <div className="flex items-center gap-3.5">
+          <div className="p-3 bg-rose-50 text-rose-600 rounded-2xl border border-rose-100 font-bold shrink-0">
             <Wallet size={24} />
           </div>
           <div>
             <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">
               Catat Pengeluaran Kas (Kas Keluar)
             </h1>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 mt-0.5">
               Pencatatan biaya deterjen, gas, listrik, air, gaji, dan kebutuhan operasional laundry
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <button
-            onClick={() => onOpenRetailStockExpense ? onOpenRetailStockExpense() : onOpenAddModal()}
-            className="flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-11 px-4 rounded-xl shadow-md transition-all active:scale-95 text-xs sm:text-sm cursor-pointer"
-          >
-            <ShoppingBag size={18} />
-            <span>Belanja Stok Retail</span>
-          </button>
-
-          <button
-            onClick={onOpenAddModal}
-            className="flex items-center justify-center gap-2 bg-cyan-600 hover:bg-cyan-700 text-white font-bold h-11 px-5 rounded-xl shadow-md transition-all active:scale-95 text-xs sm:text-sm cursor-pointer"
-          >
-            <Plus size={18} />
-            <span>Catat Pengeluaran Baru</span>
-          </button>
-        </div>
+        <button
+          onClick={onOpenAddModal}
+          className="flex items-center justify-center gap-2 bg-cyan-600 hover:bg-cyan-700 text-white font-bold h-11 px-5 rounded-xl shadow-md transition-all active:scale-95 text-xs sm:text-sm cursor-pointer shrink-0 self-start sm:self-auto"
+        >
+          <Plus size={18} />
+          <span>Catat Pengeluaran Baru</span>
+        </button>
       </div>
 
       {/* KPI Cards: Executive Expense Summary */}

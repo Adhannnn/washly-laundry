@@ -1259,7 +1259,6 @@ export function App() {
                 storeProfile={storeProfile}
                 currentUser={currentUser}
                 onOpenAddModal={handleOpenAddExpense}
-                onOpenRetailStockExpense={handleOpenRetailStockExpense}
                 onOpenEditModal={handleOpenEditExpense}
                 onDeleteExpense={handleDeleteExpense}
               />
