@@ -264,9 +264,6 @@ type DashboardSummary struct {
 	TransferRevSnake        float64 `json:"transfer_revenue"`
 	TodayUnpaidRevenue      float64 `json:"todayUnpaidRevenue"`
 	TodayUnpaidRevSnake     float64 `json:"today_unpaid_revenue"`
-	MonthDropOffCountSnake  int     `json:"month_drop_off_orders_count"`
-	MonthDropOffRevenue     float64 `json:"monthDropOffRevenue"`
-	MonthDropOffRevSnake    float64 `json:"month_drop_off_revenue"`
 }
 
 // DailyExpense representation for operational outlet expenses

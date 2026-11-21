@@ -973,43 +973,49 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 	)
 
 	query := `
+		WITH bounds AS (
+			SELECT 
+				CURRENT_DATE::timestamptz AS today_start,
+				(CURRENT_DATE + INTERVAL '1 day')::timestamptz AS today_end,
+				DATE_TRUNC('month', CURRENT_TIMESTAMP)::timestamptz AS month_start
+		)
 		SELECT 
-			-- 1. Today's gross revenue (omset): total_amount of all non-canceled orders today (WIB timezone)
+			-- 1. Today's gross revenue (omset): total_amount of all non-canceled orders today (WIB timezone, index-friendly range)
 			COALESCE(
-				(SELECT SUM(total_amount) FROM orders WHERE (created_at AT TIME ZONE 'Asia/Jakarta')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date AND production_status != 'canceled'),
+				(SELECT SUM(o.total_amount) FROM orders o, bounds b WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled'),
 				0
 			),
 			-- 2. Monthly gross revenue (omset)
 			COALESCE(
-				(SELECT SUM(total_amount) FROM orders WHERE DATE_TRUNC('month', created_at AT TIME ZONE 'Asia/Jakarta') = DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta') AND production_status != 'canceled'),
+				(SELECT SUM(o.total_amount) FROM orders o, bounds b WHERE o.created_at >= b.month_start AND o.production_status != 'canceled'),
 				0
 			),
 			-- 3. Cash collected today (real cash in)
 			COALESCE(
-				NULLIF((SELECT SUM(op.amount) FROM order_payments op JOIN orders o ON op.order_id = o.id WHERE (op.paid_at AT TIME ZONE 'Asia/Jakarta')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date AND o.production_status != 'canceled' AND (LOWER(op.payment_method) LIKE '%cash%' OR LOWER(op.payment_method) LIKE '%tunai%')), 0),
-				(SELECT SUM(amount_paid) FROM orders WHERE (created_at AT TIME ZONE 'Asia/Jakarta')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date AND production_status != 'canceled' AND (LOWER(payment_method) LIKE '%cash%' OR LOWER(payment_method) LIKE '%tunai%')),
+				NULLIF((SELECT SUM(op.amount) FROM order_payments op JOIN orders o ON op.order_id = o.id, bounds b WHERE op.paid_at >= b.today_start AND op.paid_at < b.today_end AND o.production_status != 'canceled' AND (LOWER(op.payment_method) LIKE '%cash%' OR LOWER(op.payment_method) LIKE '%tunai%')), 0),
+				(SELECT SUM(o.amount_paid) FROM orders o, bounds b WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' AND (LOWER(o.payment_method) LIKE '%cash%' OR LOWER(o.payment_method) LIKE '%tunai%')),
 				0
 			),
 			-- 4. QRIS collected today (real QRIS in)
 			COALESCE(
-				NULLIF((SELECT SUM(op.amount) FROM order_payments op JOIN orders o ON op.order_id = o.id WHERE (op.paid_at AT TIME ZONE 'Asia/Jakarta')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date AND o.production_status != 'canceled' AND LOWER(op.payment_method) LIKE '%qris%'), 0),
-				(SELECT SUM(amount_paid) FROM orders WHERE (created_at AT TIME ZONE 'Asia/Jakarta')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date AND production_status != 'canceled' AND LOWER(payment_method) LIKE '%qris%'),
+				NULLIF((SELECT SUM(op.amount) FROM order_payments op JOIN orders o ON op.order_id = o.id, bounds b WHERE op.paid_at >= b.today_start AND op.paid_at < b.today_end AND o.production_status != 'canceled' AND LOWER(op.payment_method) LIKE '%qris%'), 0),
+				(SELECT SUM(o.amount_paid) FROM orders o, bounds b WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' AND LOWER(o.payment_method) LIKE '%qris%'),
 				0
 			),
 			-- 5. Transfer collected today
 			COALESCE(
-				NULLIF((SELECT SUM(op.amount) FROM order_payments op JOIN orders o ON op.order_id = o.id WHERE (op.paid_at AT TIME ZONE 'Asia/Jakarta')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date AND o.production_status != 'canceled' AND (LOWER(op.payment_method) LIKE '%transfer%' OR LOWER(op.payment_method) LIKE '%bank%')), 0),
-				(SELECT SUM(amount_paid) FROM orders WHERE (created_at AT TIME ZONE 'Asia/Jakarta')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date AND production_status != 'canceled' AND (LOWER(payment_method) LIKE '%transfer%' OR LOWER(payment_method) LIKE '%bank%')),
+				NULLIF((SELECT SUM(op.amount) FROM order_payments op JOIN orders o ON op.order_id = o.id, bounds b WHERE op.paid_at >= b.today_start AND op.paid_at < b.today_end AND o.production_status != 'canceled' AND (LOWER(op.payment_method) LIKE '%transfer%' OR LOWER(op.payment_method) LIKE '%bank%')), 0),
+				(SELECT SUM(o.amount_paid) FROM orders o, bounds b WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' AND (LOWER(o.payment_method) LIKE '%transfer%' OR LOWER(o.payment_method) LIKE '%bank%')),
 				0
 			),
 			-- 6. Today kg washed (excluding canceled)
 			COALESCE(
-				(SELECT SUM(oi.qty) FROM order_items oi JOIN orders o ON oi.order_id = o.id WHERE (oi.item_type = 'service' OR oi.unit = 'kg') AND (oi.created_at AT TIME ZONE 'Asia/Jakarta')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date AND o.production_status != 'canceled'),
+				(SELECT SUM(oi.qty) FROM order_items oi JOIN orders o ON oi.order_id = o.id, bounds b WHERE (oi.item_type = 'service' OR oi.unit = 'kg') AND oi.created_at >= b.today_start AND oi.created_at < b.today_end AND o.production_status != 'canceled'),
 				0
 			),
 			-- 7. Monthly kg washed (excluding canceled)
 			COALESCE(
-				(SELECT SUM(oi.qty) FROM order_items oi JOIN orders o ON oi.order_id = o.id WHERE (oi.item_type = 'service' OR oi.unit = 'kg') AND DATE_TRUNC('month', oi.created_at AT TIME ZONE 'Asia/Jakarta') = DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta') AND o.production_status != 'canceled'),
+				(SELECT SUM(oi.qty) FROM order_items oi JOIN orders o ON oi.order_id = o.id, bounds b WHERE (oi.item_type = 'service' OR oi.unit = 'kg') AND oi.created_at >= b.month_start AND o.production_status != 'canceled'),
 				0
 			),
 			-- 8. Active orders count
@@ -1026,11 +1032,11 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 			-- 12. Low stock items count
 			(SELECT COUNT(*) FROM products WHERE is_active = TRUE AND current_stock <= min_stock_alert),
 			-- 13. Today's expenses (WIB timezone)
-			COALESCE((SELECT SUM(amount) FROM expenses WHERE date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date), 0),
+			COALESCE((SELECT SUM(amount) FROM expenses WHERE date = CURRENT_DATE), 0),
 			-- 14. Monthly expenses
-			COALESCE((SELECT SUM(amount) FROM expenses WHERE DATE_TRUNC('month', date::timestamp) = DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')), 0),
+			COALESCE((SELECT SUM(amount) FROM expenses, bounds b WHERE date >= b.month_start::date), 0),
 			-- 15. Today drop off count (excluding canceled)
-			COALESCE((SELECT COUNT(*) FROM orders o WHERE (o.created_at AT TIME ZONE 'Asia/Jakarta')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date AND o.production_status != 'canceled' AND (
+			COALESCE((SELECT COUNT(*) FROM orders o, bounds b WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' AND (
 				LOWER(o.order_type) LIKE '%drop%' OR
 				(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) != 'customer_drop') OR
 				EXISTS (
@@ -1040,7 +1046,7 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 				)
 			)), 0),
 			-- 16. Today drop off revenue (excluding canceled)
-			COALESCE((SELECT SUM(o.total_amount) FROM orders o WHERE (o.created_at AT TIME ZONE 'Asia/Jakarta')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date AND o.production_status != 'canceled' AND (
+			COALESCE((SELECT SUM(o.total_amount) FROM orders o, bounds b WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' AND (
 				LOWER(o.order_type) LIKE '%drop%' OR
 				(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) != 'customer_drop') OR
 				EXISTS (
@@ -1050,7 +1056,7 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 				)
 			)), 0),
 			-- 17. Monthly drop off count (excluding canceled)
-			COALESCE((SELECT COUNT(*) FROM orders o WHERE DATE_TRUNC('month', o.created_at AT TIME ZONE 'Asia/Jakarta') = DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta') AND o.production_status != 'canceled' AND (
+			COALESCE((SELECT COUNT(*) FROM orders o, bounds b WHERE o.created_at >= b.month_start AND o.production_status != 'canceled' AND (
 				LOWER(o.order_type) LIKE '%drop%' OR
 				(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) != 'customer_drop') OR
 				EXISTS (
@@ -1060,7 +1066,7 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 				)
 			)), 0),
 			-- 18. Monthly drop off revenue (excluding canceled)
-			COALESCE((SELECT SUM(o.total_amount) FROM orders o WHERE DATE_TRUNC('month', o.created_at AT TIME ZONE 'Asia/Jakarta') = DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta') AND o.production_status != 'canceled' AND (
+			COALESCE((SELECT SUM(o.total_amount) FROM orders o, bounds b WHERE o.created_at >= b.month_start AND o.production_status != 'canceled' AND (
 				LOWER(o.order_type) LIKE '%drop%' OR
 				(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) != 'customer_drop') OR
 				EXISTS (
@@ -1073,50 +1079,50 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 			COALESCE((
 				SELECT SUM(oi.subtotal) 
 				FROM order_items oi 
-				JOIN orders o ON oi.order_id = o.id 
+				JOIN orders o ON oi.order_id = o.id, bounds b
 				WHERE oi.item_type = 'product' 
-				  AND (o.created_at AT TIME ZONE 'Asia/Jakarta')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date 
+				  AND o.created_at >= b.today_start AND o.created_at < b.today_end
 				  AND o.production_status != 'canceled'
 			), 0),
 			-- 20. Today retail qty sold
 			COALESCE((
 				SELECT SUM(oi.qty) 
 				FROM order_items oi 
-				JOIN orders o ON oi.order_id = o.id 
+				JOIN orders o ON oi.order_id = o.id, bounds b
 				WHERE oi.item_type = 'product' 
-				  AND (o.created_at AT TIME ZONE 'Asia/Jakarta')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date 
+				  AND o.created_at >= b.today_start AND o.created_at < b.today_end
 				  AND o.production_status != 'canceled'
 			), 0),
 			-- 21. Monthly retail sales revenue (excluding canceled)
 			COALESCE((
 				SELECT SUM(oi.subtotal) 
 				FROM order_items oi 
-				JOIN orders o ON oi.order_id = o.id 
+				JOIN orders o ON oi.order_id = o.id, bounds b
 				WHERE oi.item_type = 'product' 
-				  AND DATE_TRUNC('month', o.created_at AT TIME ZONE 'Asia/Jakarta') = DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta') 
+				  AND o.created_at >= b.month_start
 				  AND o.production_status != 'canceled'
 			), 0),
 			-- 22. Monthly retail qty sold
 			COALESCE((
 				SELECT SUM(oi.qty) 
 				FROM order_items oi 
-				JOIN orders o ON oi.order_id = o.id 
+				JOIN orders o ON oi.order_id = o.id, bounds b
 				WHERE oi.item_type = 'product' 
-				  AND DATE_TRUNC('month', o.created_at AT TIME ZONE 'Asia/Jakarta') = DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta') 
+				  AND o.created_at >= b.month_start
 				  AND o.production_status != 'canceled'
 			), 0),
 			-- 23. Today's unpaid portion from today's orders (receivables created today)
 			COALESCE((
-				SELECT SUM(total_amount - amount_paid) 
-				FROM orders 
-				WHERE (created_at AT TIME ZONE 'Asia/Jakarta')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date 
-				  AND production_status != 'canceled' 
-				  AND payment_status IN ('unpaid', 'partial') 
-				  AND total_amount > amount_paid
+				SELECT SUM(o.total_amount - o.amount_paid) 
+				FROM orders o, bounds b
+				WHERE o.created_at >= b.today_start AND o.created_at < b.today_end
+				  AND o.production_status != 'canceled' 
+				  AND o.payment_status IN ('unpaid', 'partial') 
+				  AND o.total_amount > o.amount_paid
 			), 0)
 	`
 
-	_ = h.DB.Pool.QueryRow(r.Context(), query).Scan(
+	if err := h.DB.Pool.QueryRow(r.Context(), query).Scan(
 		&todayRev,
 		&monthRev,
 		&cashRev,
@@ -1140,7 +1146,11 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 		&monthRetailRev,
 		&monthRetailQty,
 		&todayUnpaidRev,
-	)
+	); err != nil {
+		log.Printf("❌ ERROR querying dashboard summary: %v", err)
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal memuat ringkasan dashboard: "+err.Error())
+		return
+	}
 
 	s := models.DashboardSummary{
 		TodayRevenue:            todayRev,
