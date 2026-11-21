@@ -18,6 +18,8 @@ import {
   TrendingDown,
   Truck,
   ShoppingBag,
+  RotateCw,
+  Calendar,
 } from 'lucide-react';
 import {
   LaundryOrder,
@@ -45,6 +47,7 @@ interface OverviewTabProps {
   onSelectOrder: (order: LaundryOrder) => void;
   expenses?: DailyExpense[];
   onOpenExpenseModal?: () => void;
+  onRefresh?: () => Promise<void> | void;
 }
 
 export const OverviewTab: React.FC<OverviewTabProps> = ({
@@ -56,8 +59,14 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   onSelectOrder,
   expenses = [],
   onOpenExpenseModal,
+  onRefresh,
 }) => {
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<string>(() => {
+    const now = new Date();
+    return now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
+  });
 
   // Real Server-Side Pagination for Recent Transactions in Overview
   const [recentOrdersPage, setRecentOrdersPage] = useState<number>(1);
@@ -153,6 +162,31 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       isDropOffOrder(o)
   );
 
+  const handleManualRefresh = async () => {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    try {
+      if (onRefresh) {
+        await onRefresh();
+      }
+      await fetchRecentOrders(recentOrdersPage);
+      const now = new Date();
+      setLastRefreshedAt(now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB');
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
+  const formatTodayHeader = () => {
+    const d = new Date();
+    return d.toLocaleDateString('id-ID', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+  };
+
   const todayDropOffCount =
     summary?.todayDropOffOrdersCount !== undefined
       ? summary.todayDropOffOrdersCount
@@ -176,24 +210,53 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     (o) => o.status !== 'canceled' && toLocalDateString(o.createdAt).slice(0, 7) === currentMonthStr
   );
 
-  const todayRetailRevenue = todayOrders.reduce((sum, o) => sum + (o.retailTotal || 0), 0);
-  const todayRetailQty = todayOrders.reduce((sum, o) => {
-    if (!o.retailItems || o.retailItems.length === 0) {
-      return sum + ((o.retailTotal || 0) > 0 ? 1 : 0);
-    }
-    return sum + o.retailItems.reduce((iSum, item) => iSum + (item.quantity || 1), 0);
-  }, 0);
+  const todayRetailRevenue =
+    summary?.todayRetailRevenue !== undefined
+      ? summary.todayRetailRevenue
+      : todayOrders.reduce((sum, o) => sum + (o.retailTotal || 0), 0);
 
-  const monthRetailRevenue = monthOrders.reduce((sum, o) => sum + (o.retailTotal || 0), 0);
-  const monthRetailQty = monthOrders.reduce((sum, o) => {
-    if (!o.retailItems || o.retailItems.length === 0) {
-      return sum + ((o.retailTotal || 0) > 0 ? 1 : 0);
-    }
-    return sum + o.retailItems.reduce((iSum, item) => iSum + (item.quantity || 1), 0);
-  }, 0);
+  const todayRetailQty =
+    summary?.todayRetailQty !== undefined
+      ? summary.todayRetailQty
+      : todayOrders.reduce((sum, o) => {
+          if (!o.retailItems || o.retailItems.length === 0) {
+            return sum + ((o.retailTotal || 0) > 0 ? 1 : 0);
+          }
+          return sum + o.retailItems.reduce((iSum, item) => iSum + (item.quantity || 1), 0);
+        }, 0);
+
+  const monthRetailRevenue =
+    summary?.monthRetailRevenue !== undefined
+      ? summary.monthRetailRevenue
+      : monthOrders.reduce((sum, o) => sum + (o.retailTotal || 0), 0);
 
   return (
     <div className="space-y-6">
+      {/* Real-time Status & Sync Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white px-4 py-3 rounded-2xl border border-slate-200/80 shadow-2xs">
+        <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-700 font-medium">
+          <Calendar size={16} className="text-teal-600" />
+          <span>Hari Ini: <strong className="text-slate-900">{formatTodayHeader()}</strong></span>
+          <span className="text-slate-300">|</span>
+          <span className="text-xs text-slate-500">Waktu Lokal Toko (WIB)</span>
+        </div>
+        <div className="flex items-center gap-2.5">
+          <span className="text-xs text-slate-400">
+            Terakhir sinkron: <span className="font-semibold text-slate-600">{lastRefreshedAt}</span>
+          </span>
+          <button
+            type="button"
+            onClick={handleManualRefresh}
+            disabled={isRefreshing}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all cursor-pointer active:scale-95 disabled:opacity-50"
+            title="Klik untuk memperbarui metrik Ringkasan hari ini secara langsung"
+          >
+            <RotateCw size={13} className={isRefreshing ? 'animate-spin text-teal-600' : 'text-slate-600'} />
+            <span>{isRefreshing ? 'Menyinkronkan...' : 'Segarkan Data'}</span>
+          </button>
+        </div>
+      </div>
+
       {/* Welcome & Quick Action Banner */}
       <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-teal-950 rounded-2xl p-6 text-white border border-slate-800/80 shadow-sm relative overflow-hidden">
         <div className="absolute -right-8 -bottom-8 w-60 h-60 bg-teal-500/10 rounded-full blur-2xl pointer-events-none" />
@@ -240,7 +303,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             Kinerja Finansial Hari Ini
           </h2>
           <button
-            onClick={() => onNavigateTab('expenses')}
+            onClick={() => onNavigateTab('reports')}
             className="text-xs font-bold text-cyan-700 hover:text-cyan-800 flex items-center gap-1 cursor-pointer"
           >
             Buku Kas Pengeluaran <ChevronRight size={14} />
@@ -266,16 +329,21 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
                 {formatRupiah(summary?.todayRevenue || 0)}
               </div>
-              <div className="flex flex-wrap items-center gap-2 mt-2 text-xs text-slate-500">
-                <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md font-semibold">
-                  <Banknote size={12} /> Cash: {formatRupiah(summary?.cashRevenue || 0)}
+              <div className="flex flex-wrap items-center gap-1.5 mt-2.5 text-xs text-slate-600">
+                <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md font-semibold border border-emerald-200/60" title="Kas tunai yang diterima hari ini">
+                  <Banknote size={12} /> Tunai: {formatRupiah(summary?.cashRevenue || 0)}
                 </span>
-                <span className="inline-flex items-center gap-1 text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-md font-semibold">
+                <span className="inline-flex items-center gap-1 text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-md font-semibold border border-cyan-200/60" title="Pembayaran QRIS yang diterima hari ini">
                   <CreditCard size={12} /> QRIS: {formatRupiah(summary?.qrisRevenue || 0)}
                 </span>
-                {todayRetailRevenue > 0 && (
-                  <span className="inline-flex items-center gap-1 text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md font-semibold border border-teal-100">
-                    <ShoppingBag size={12} /> Retail: {formatRupiah(todayRetailRevenue)}
+                {(summary?.transferRevenue || 0) > 0 && (
+                  <span className="inline-flex items-center gap-1 text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md font-semibold border border-indigo-200/60" title="Transfer bank masuk hari ini">
+                    <Wallet size={12} /> Transfer: {formatRupiah(summary?.transferRevenue || 0)}
+                  </span>
+                )}
+                {(summary?.todayUnpaidRevenue || 0) > 0 && (
+                  <span className="inline-flex items-center gap-1 text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md font-semibold border border-amber-200/60" title="Tagihan pesanan hari ini yang belum lunas (piutang berjalan)">
+                    <Clock size={12} /> Belum Lunas: {formatRupiah(summary?.todayUnpaidRevenue || 0)}
                   </span>
                 )}
               </div>
@@ -345,6 +413,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               >
                 {formatRupiah(netProfitToday)}
               </div>
+              <p className="text-[11px] text-slate-400 mt-2">
+                Omset dikurangi pengeluaran operasional outlet hari ini.
+              </p>
             </div>
           </div>
         </div>
@@ -374,6 +445,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               <TrendingUp size={13} className="text-cyan-600" />
               <span>Bulan ini: <strong>{(summary?.monthKg || 0).toFixed(1)} kg</strong></span>
             </p>
+            <p className="text-[11px] text-slate-400 mt-1.5">
+              Berat cucian kiloan masuk hari ini.
+            </p>
           </div>
         </div>
 
@@ -384,9 +458,14 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           title="Klik untuk membuka menu Drop-Off Karyawan"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-indigo-600 transition-colors">
-              TOTAL DROP OFF
-            </span>
+            <div>
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-indigo-600 transition-colors">
+                PESANAN DROP-OFF
+              </span>
+              <span className="ml-1.5 inline-block text-[10px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100/80">
+                Bagian Omset
+              </span>
+            </div>
             <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold group-hover:bg-indigo-100 transition-colors">
               <Truck size={20} />
             </div>
@@ -397,10 +476,13 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             </div>
             <div className="flex flex-wrap items-center justify-between gap-1 mt-2 text-xs text-slate-500">
               <span className="inline-flex items-center font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-100/80">
-                {formatRupiah(todayDropOffRevenue)}
+                Nilai: {formatRupiah(todayDropOffRevenue)}
               </span>
               <span>Bulan ini: <strong>{monthDropOffCount} pesanan</strong></span>
             </div>
+            <p className="text-[11px] text-slate-400 mt-1.5">
+              Layanan titip/antar-jemput hari ini (termasuk di dalam omset).
+            </p>
           </div>
         </div>
 
@@ -411,9 +493,14 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           title="Klik untuk membuka Kasir Retail"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-teal-600 transition-colors">
-              PENJUALAN RETAIL
-            </span>
+            <div>
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-teal-600 transition-colors">
+                PENJUALAN RETAIL
+              </span>
+              <span className="ml-1.5 inline-block text-[10px] font-bold text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded border border-teal-100/80">
+                Bagian Omset
+              </span>
+            </div>
             <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center font-bold group-hover:bg-teal-100 transition-colors">
               <ShoppingBag size={20} />
             </div>
@@ -428,6 +515,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               </span>
               <span>Bulan ini: <strong>{formatRupiah(monthRetailRevenue)}</strong></span>
             </div>
+            <p className="text-[11px] text-slate-400 mt-1.5">
+              Sabun, parfum & minuman hari ini (termasuk di dalam omset).
+            </p>
           </div>
         </div>
 

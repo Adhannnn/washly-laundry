@@ -984,10 +984,16 @@ class ApiService {
         lowStockItemsCount: Number(data.lowStockItemsCount ?? data.low_stock_items_count ?? 0),
         cashRevenue: Number(data.cashRevenue ?? data.cash_revenue ?? 0),
         qrisRevenue: Number(data.qrisRevenue ?? data.qris_revenue ?? 0),
+        transferRevenue: Number(data.transferRevenue ?? data.transfer_revenue ?? 0),
+        todayUnpaidRevenue: Number(data.todayUnpaidRevenue ?? data.today_unpaid_revenue ?? 0),
         todayDropOffOrdersCount: Number(data.todayDropOffOrdersCount ?? data.today_drop_off_orders_count ?? 0),
         todayDropOffRevenue: Number(data.todayDropOffRevenue ?? data.today_drop_off_revenue ?? 0),
         monthDropOffOrdersCount: Number(data.monthDropOffOrdersCount ?? data.month_drop_off_orders_count ?? 0),
         monthDropOffRevenue: Number(data.monthDropOffRevenue ?? data.month_drop_off_revenue ?? 0),
+        todayRetailRevenue: Number(data.todayRetailRevenue ?? data.today_retail_revenue ?? 0),
+        todayRetailQty: Number(data.todayRetailQty ?? data.today_retail_qty ?? 0),
+        monthRetailRevenue: Number(data.monthRetailRevenue ?? data.month_retail_revenue ?? 0),
+        monthRetailQty: Number(data.monthRetailQty ?? data.month_retail_qty ?? 0),
       };
     }
     return storage.getDashboardSummary();

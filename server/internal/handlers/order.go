@@ -959,114 +959,175 @@ func (h *OrderHandler) DeleteOrder(w http.ResponseWriter, r *http.Request) {
 // GetDashboardSummary aggregates real-time financials for the dashboard overview
 func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Request) {
 	var (
-		todayRev, monthRev, cashRev, qrisRev float64
-		todayKg, monthKg                     float64
-		todayExp, monthExp                   float64
-		activeCount, readyCount, unpaidCount int
-		unpaidTotal                          float64
-		lowStockCount                        int
-		todayDropCount, monthDropCount       int
-		todayDropRev, monthDropRev           float64
+		todayRev, monthRev, cashRev, qrisRev, transferRev float64
+		todayKg, monthKg                                 float64
+		todayExp, monthExp                               float64
+		activeCount, readyCount, unpaidCount             int
+		unpaidTotal                                      float64
+		lowStockCount                                    int
+		todayDropCount, monthDropCount                   int
+		todayDropRev, monthDropRev                       float64
+		todayRetailRev, monthRetailRev                   float64
+		todayRetailQty, monthRetailQty                   float64
+		todayUnpaidRev                                   float64
 	)
 
 	query := `
+		WITH bounds AS (
+			SELECT 
+				CURRENT_DATE::timestamptz AS today_start,
+				(CURRENT_DATE + INTERVAL '1 day')::timestamptz AS today_end,
+				DATE_TRUNC('month', CURRENT_TIMESTAMP)::timestamptz AS month_start
+		)
 		SELECT 
-			-- Today's gross revenue (omset): total_amount of all non-canceled orders today (including Drop-Off)
+			-- 1. Today's gross revenue (omset): total_amount of all non-canceled orders today (WIB timezone, index-friendly range)
 			COALESCE(
-				(SELECT SUM(total_amount) FROM orders WHERE created_at >= CURRENT_DATE AND production_status != 'canceled'),
+				(SELECT SUM(o.total_amount) FROM orders o, bounds b WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled'),
 				0
 			),
-			-- Monthly gross revenue (omset)
+			-- 2. Monthly gross revenue (omset)
 			COALESCE(
-				(SELECT SUM(total_amount) FROM orders WHERE created_at >= DATE_TRUNC('month', CURRENT_DATE) AND production_status != 'canceled'),
+				(SELECT SUM(o.total_amount) FROM orders o, bounds b WHERE o.created_at >= b.month_start AND o.production_status != 'canceled'),
 				0
 			),
-			-- Cash collected today (real cash in)
+			-- 3. Cash collected today (real cash in)
 			COALESCE(
-				NULLIF((SELECT SUM(op.amount) FROM order_payments op JOIN orders o ON op.order_id = o.id WHERE op.paid_at >= CURRENT_DATE AND o.production_status != 'canceled' AND (LOWER(op.payment_method) LIKE '%cash%' OR LOWER(op.payment_method) LIKE '%tunai%')), 0),
-				(SELECT SUM(amount_paid) FROM orders WHERE created_at >= CURRENT_DATE AND production_status != 'canceled' AND (LOWER(payment_method) LIKE '%cash%' OR LOWER(payment_method) LIKE '%tunai%')),
+				NULLIF((SELECT SUM(op.amount) FROM order_payments op JOIN orders o ON op.order_id = o.id, bounds b WHERE op.paid_at >= b.today_start AND op.paid_at < b.today_end AND o.production_status != 'canceled' AND (LOWER(op.payment_method) LIKE '%cash%' OR LOWER(op.payment_method) LIKE '%tunai%')), 0),
+				(SELECT SUM(o.amount_paid) FROM orders o, bounds b WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' AND (LOWER(o.payment_method) LIKE '%cash%' OR LOWER(o.payment_method) LIKE '%tunai%')),
 				0
 			),
-			-- QRIS collected today (real QRIS in)
+			-- 4. QRIS collected today (real QRIS in)
 			COALESCE(
-				NULLIF((SELECT SUM(op.amount) FROM order_payments op JOIN orders o ON op.order_id = o.id WHERE op.paid_at >= CURRENT_DATE AND o.production_status != 'canceled' AND LOWER(op.payment_method) LIKE '%qris%'), 0),
-				(SELECT SUM(amount_paid) FROM orders WHERE created_at >= CURRENT_DATE AND production_status != 'canceled' AND LOWER(payment_method) LIKE '%qris%'),
+				NULLIF((SELECT SUM(op.amount) FROM order_payments op JOIN orders o ON op.order_id = o.id, bounds b WHERE op.paid_at >= b.today_start AND op.paid_at < b.today_end AND o.production_status != 'canceled' AND LOWER(op.payment_method) LIKE '%qris%'), 0),
+				(SELECT SUM(o.amount_paid) FROM orders o, bounds b WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' AND LOWER(o.payment_method) LIKE '%qris%'),
 				0
 			),
-			-- Today kg washed (excluding canceled)
+			-- 5. Transfer collected today
 			COALESCE(
-				(SELECT SUM(oi.qty) FROM order_items oi JOIN orders o ON oi.order_id = o.id WHERE (oi.item_type = 'service' OR oi.unit = 'kg') AND oi.created_at >= CURRENT_DATE AND o.production_status != 'canceled'),
+				NULLIF((SELECT SUM(op.amount) FROM order_payments op JOIN orders o ON op.order_id = o.id, bounds b WHERE op.paid_at >= b.today_start AND op.paid_at < b.today_end AND o.production_status != 'canceled' AND (LOWER(op.payment_method) LIKE '%transfer%' OR LOWER(op.payment_method) LIKE '%bank%')), 0),
+				(SELECT SUM(o.amount_paid) FROM orders o, bounds b WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' AND (LOWER(o.payment_method) LIKE '%transfer%' OR LOWER(o.payment_method) LIKE '%bank%')),
 				0
 			),
-			-- Monthly kg washed (excluding canceled)
+			-- 6. Today kg washed (excluding canceled)
 			COALESCE(
-				(SELECT SUM(oi.qty) FROM order_items oi JOIN orders o ON oi.order_id = o.id WHERE (oi.item_type = 'service' OR oi.unit = 'kg') AND oi.created_at >= DATE_TRUNC('month', CURRENT_DATE) AND o.production_status != 'canceled'),
+				(SELECT SUM(oi.qty) FROM order_items oi JOIN orders o ON oi.order_id = o.id, bounds b WHERE (oi.item_type = 'service' OR oi.unit = 'kg') AND oi.created_at >= b.today_start AND oi.created_at < b.today_end AND o.production_status != 'canceled'),
 				0
 			),
-			-- Active orders count
+			-- 7. Monthly kg washed (excluding canceled)
+			COALESCE(
+				(SELECT SUM(oi.qty) FROM order_items oi JOIN orders o ON oi.order_id = o.id, bounds b WHERE (oi.item_type = 'service' OR oi.unit = 'kg') AND oi.created_at >= b.month_start AND o.production_status != 'canceled'),
+				0
+			),
+			-- 8. Active orders count
 			(SELECT COUNT(*) FROM orders WHERE production_status IN ('received', 'washing', 'drying', 'ironing')),
-			-- Ready orders count
+			-- 9. Ready orders count
 			(SELECT COUNT(*) FROM orders WHERE production_status = 'ready'),
-			-- Unpaid orders count (excluding canceled)
+			-- 10. Unpaid orders count (all active receivables, excluding canceled)
 			(SELECT COUNT(*) FROM orders WHERE production_status != 'canceled' AND payment_status IN ('unpaid', 'partial') AND total_amount > amount_paid),
-			-- Unpaid total amount (excluding canceled)
+			-- 11. Unpaid total amount (all active receivables)
 			COALESCE(
 				(SELECT SUM(total_amount - amount_paid) FROM orders WHERE production_status != 'canceled' AND payment_status IN ('unpaid', 'partial') AND total_amount > amount_paid),
 				0
 			),
-			-- Low stock items count
+			-- 12. Low stock items count
 			(SELECT COUNT(*) FROM products WHERE is_active = TRUE AND current_stock <= min_stock_alert),
-			-- Today's expenses
+			-- 13. Today's expenses (WIB timezone)
 			COALESCE((SELECT SUM(amount) FROM expenses WHERE date = CURRENT_DATE), 0),
-			-- Monthly expenses
-			COALESCE((SELECT SUM(amount) FROM expenses WHERE date >= DATE_TRUNC('month', CURRENT_DATE)), 0),
-			-- Today drop off count (excluding canceled)
-			COALESCE((SELECT COUNT(*) FROM orders o WHERE o.created_at >= CURRENT_DATE AND o.production_status != 'canceled' AND (
+			-- 14. Monthly expenses
+			COALESCE((SELECT SUM(amount) FROM expenses, bounds b WHERE date >= b.month_start::date), 0),
+			-- 15. Today drop off count (excluding canceled)
+			COALESCE((SELECT COUNT(*) FROM orders o, bounds b WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' AND (
 				LOWER(o.order_type) LIKE '%drop%' OR
-				LOWER(o.drop_off_type) NOT IN ('', 'customer_drop') OR
+				(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) != 'customer_drop') OR
 				EXISTS (
 					SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND (
 						LOWER(oi.item_name) LIKE '%drop%'
 					)
 				)
 			)), 0),
-			-- Today drop off revenue (excluding canceled)
-			COALESCE((SELECT SUM(o.total_amount) FROM orders o WHERE o.created_at >= CURRENT_DATE AND o.production_status != 'canceled' AND (
+			-- 16. Today drop off revenue (excluding canceled)
+			COALESCE((SELECT SUM(o.total_amount) FROM orders o, bounds b WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' AND (
 				LOWER(o.order_type) LIKE '%drop%' OR
-				LOWER(o.drop_off_type) NOT IN ('', 'customer_drop') OR
+				(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) != 'customer_drop') OR
 				EXISTS (
 					SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND (
 						LOWER(oi.item_name) LIKE '%drop%'
 					)
 				)
 			)), 0),
-			-- Monthly drop off count (excluding canceled)
-			COALESCE((SELECT COUNT(*) FROM orders o WHERE o.created_at >= DATE_TRUNC('month', CURRENT_DATE) AND o.production_status != 'canceled' AND (
+			-- 17. Monthly drop off count (excluding canceled)
+			COALESCE((SELECT COUNT(*) FROM orders o, bounds b WHERE o.created_at >= b.month_start AND o.production_status != 'canceled' AND (
 				LOWER(o.order_type) LIKE '%drop%' OR
-				LOWER(o.drop_off_type) NOT IN ('', 'customer_drop') OR
+				(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) != 'customer_drop') OR
 				EXISTS (
 					SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND (
 						LOWER(oi.item_name) LIKE '%drop%'
 					)
 				)
 			)), 0),
-			-- Monthly drop off revenue (excluding canceled)
-			COALESCE((SELECT SUM(o.total_amount) FROM orders o WHERE o.created_at >= DATE_TRUNC('month', CURRENT_DATE) AND o.production_status != 'canceled' AND (
+			-- 18. Monthly drop off revenue (excluding canceled)
+			COALESCE((SELECT SUM(o.total_amount) FROM orders o, bounds b WHERE o.created_at >= b.month_start AND o.production_status != 'canceled' AND (
 				LOWER(o.order_type) LIKE '%drop%' OR
-				LOWER(o.drop_off_type) NOT IN ('', 'customer_drop') OR
+				(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) != 'customer_drop') OR
 				EXISTS (
 					SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND (
 						LOWER(oi.item_name) LIKE '%drop%'
 					)
 				)
-			)), 0)
+			)), 0),
+			-- 19. Today retail sales revenue (excluding canceled)
+			COALESCE((
+				SELECT SUM(oi.subtotal) 
+				FROM order_items oi 
+				JOIN orders o ON oi.order_id = o.id, bounds b
+				WHERE oi.item_type = 'product' 
+				  AND o.created_at >= b.today_start AND o.created_at < b.today_end
+				  AND o.production_status != 'canceled'
+			), 0),
+			-- 20. Today retail qty sold
+			COALESCE((
+				SELECT SUM(oi.qty) 
+				FROM order_items oi 
+				JOIN orders o ON oi.order_id = o.id, bounds b
+				WHERE oi.item_type = 'product' 
+				  AND o.created_at >= b.today_start AND o.created_at < b.today_end
+				  AND o.production_status != 'canceled'
+			), 0),
+			-- 21. Monthly retail sales revenue (excluding canceled)
+			COALESCE((
+				SELECT SUM(oi.subtotal) 
+				FROM order_items oi 
+				JOIN orders o ON oi.order_id = o.id, bounds b
+				WHERE oi.item_type = 'product' 
+				  AND o.created_at >= b.month_start
+				  AND o.production_status != 'canceled'
+			), 0),
+			-- 22. Monthly retail qty sold
+			COALESCE((
+				SELECT SUM(oi.qty) 
+				FROM order_items oi 
+				JOIN orders o ON oi.order_id = o.id, bounds b
+				WHERE oi.item_type = 'product' 
+				  AND o.created_at >= b.month_start
+				  AND o.production_status != 'canceled'
+			), 0),
+			-- 23. Today's unpaid portion from today's orders (receivables created today)
+			COALESCE((
+				SELECT SUM(o.total_amount - o.amount_paid) 
+				FROM orders o, bounds b
+				WHERE o.created_at >= b.today_start AND o.created_at < b.today_end
+				  AND o.production_status != 'canceled' 
+				  AND o.payment_status IN ('unpaid', 'partial') 
+				  AND o.total_amount > o.amount_paid
+			), 0)
 	`
 
-	_ = h.DB.Pool.QueryRow(r.Context(), query).Scan(
+	if err := h.DB.Pool.QueryRow(r.Context(), query).Scan(
 		&todayRev,
 		&monthRev,
 		&cashRev,
 		&qrisRev,
+		&transferRev,
 		&todayKg,
 		&monthKg,
 		&activeCount,
@@ -1080,11 +1141,15 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 		&todayDropRev,
 		&monthDropCount,
 		&monthDropRev,
-	)
-
-	// Fallback: If cash and qris are 0 but today's revenue exists, assign to cash
-	if cashRev == 0 && qrisRev == 0 && todayRev > 0 {
-		cashRev = todayRev
+		&todayRetailRev,
+		&todayRetailQty,
+		&monthRetailRev,
+		&monthRetailQty,
+		&todayUnpaidRev,
+	); err != nil {
+		log.Printf("❌ ERROR querying dashboard summary: %v", err)
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal memuat ringkasan dashboard: "+err.Error())
+		return
 	}
 
 	s := models.DashboardSummary{
@@ -1112,12 +1177,18 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 		CashRevenueSnake:        cashRev,
 		QrisRevenue:             qrisRev,
 		QrisRevenueSnake:        qrisRev,
+		TransferRevenue:         transferRev,
+		TransferRevSnake:        transferRev,
+		TodayUnpaidRevenue:      todayUnpaidRev,
+		TodayUnpaidRevSnake:     todayUnpaidRev,
 		TodayExpense:            todayExp,
 		TodayExpenseSnake:       todayExp,
 		MonthExpense:            monthExp,
 		MonthExpenseSnake:       monthExp,
 		TodayNetProfit:          todayRev - todayExp,
 		TodayNetProfitSnake:     todayRev - todayExp,
+		MonthNetProfit:          monthRev - monthExp,
+		MonthNetProfitSnake:     monthRev - monthExp,
 		TodayDropOffOrdersCount: todayDropCount,
 		TodayDropOffCountSnake:  todayDropCount,
 		TodayDropOffRevenue:     todayDropRev,
@@ -1126,6 +1197,14 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 		MonthDropOffCountSnake:  monthDropCount,
 		MonthDropOffRevenue:     monthDropRev,
 		MonthDropOffRevSnake:    monthDropRev,
+		TodayRetailRevenue:      todayRetailRev,
+		TodayRetailRevSnake:     todayRetailRev,
+		TodayRetailQty:          todayRetailQty,
+		TodayRetailQtySnake:     todayRetailQty,
+		MonthRetailRevenue:      monthRetailRev,
+		MonthRetailRevSnake:     monthRetailRev,
+		MonthRetailQty:          monthRetailQty,
+		MonthRetailQtySnake:     monthRetailQty,
 	}
 
 	utils.RespondJSON(w, http.StatusOK, s)

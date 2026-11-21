@@ -664,6 +664,8 @@ class StorageService {
     let monthKg = 0;
     let cashRevenue = 0;
     let qrisRevenue = 0;
+    let transferRevenue = 0;
+    let todayUnpaidRevenue = 0;
     let unpaidOrdersCount = 0;
     let unpaidTotalAmount = 0;
     let readyOrdersCount = 0;
@@ -672,6 +674,10 @@ class StorageService {
     let todayDropOffRevenue = 0;
     let monthDropOffOrdersCount = 0;
     let monthDropOffRevenue = 0;
+    let todayRetailRevenue = 0;
+    let todayRetailQty = 0;
+    let monthRetailRevenue = 0;
+    let monthRetailQty = 0;
 
     orders.forEach(order => {
       if (order.status === 'canceled') return;
@@ -688,6 +694,21 @@ class StorageService {
           todayDropOffOrdersCount++;
           todayDropOffRevenue += order.totalAmount;
         }
+
+        // Retail breakdown for today
+        if (order.retailTotal && order.retailTotal > 0) {
+          todayRetailRevenue += order.retailTotal;
+        }
+        if (order.retailItems && order.retailItems.length > 0) {
+          todayRetailQty += order.retailItems.reduce((sum, item) => sum + (item.quantity || 1), 0);
+        } else if ((order.retailTotal || 0) > 0) {
+          todayRetailQty += 1;
+        }
+
+        // Unpaid portion of today's orders
+        if (order.paymentStatus !== 'paid') {
+          todayUnpaidRevenue += Math.max(0, order.totalAmount - (order.amountPaid || 0));
+        }
       }
       if (orderMonth === monthStr) {
         monthRevenue += order.totalAmount;
@@ -696,15 +717,29 @@ class StorageService {
           monthDropOffOrdersCount++;
           monthDropOffRevenue += order.totalAmount;
         }
+
+        if (order.retailTotal && order.retailTotal > 0) {
+          monthRetailRevenue += order.retailTotal;
+        }
+        if (order.retailItems && order.retailItems.length > 0) {
+          monthRetailQty += order.retailItems.reduce((sum, item) => sum + (item.quantity || 1), 0);
+        } else if ((order.retailTotal || 0) > 0) {
+          monthRetailQty += 1;
+        }
       }
 
-      // Collected money breakdown (Physical Cash & QRIS)
+      // Collected money breakdown (Physical Cash, QRIS, Transfer)
       const collected = order.paymentStatus === 'paid' ? order.totalAmount : (order.amountPaid || 0);
       if (orderDate === todayStr && collected > 0) {
-        if (order.paymentMethod === 'cash') {
+        const pm = (order.paymentMethod || '').toLowerCase();
+        if (pm.includes('cash') || pm.includes('tunai')) {
           cashRevenue += collected;
-        } else if (order.paymentMethod === 'qris') {
+        } else if (pm.includes('qris')) {
           qrisRevenue += collected;
+        } else if (pm.includes('transfer') || pm.includes('bank')) {
+          transferRevenue += collected;
+        } else {
+          cashRevenue += collected;
         }
       }
 
@@ -759,10 +794,16 @@ class StorageService {
       lowStockItemsCount,
       cashRevenue,
       qrisRevenue,
+      transferRevenue,
+      todayUnpaidRevenue,
       todayDropOffOrdersCount,
       todayDropOffRevenue,
       monthDropOffOrdersCount,
       monthDropOffRevenue,
+      todayRetailRevenue,
+      todayRetailQty,
+      monthRetailRevenue,
+      monthRetailQty,
     };
   }
 

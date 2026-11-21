@@ -242,6 +242,8 @@ type DashboardSummary struct {
 	MonthExpenseSnake  float64 `json:"month_expense"`
 	TodayNetProfit     float64 `json:"todayNetProfit"`
 	TodayNetProfitSnake float64 `json:"today_net_profit"`
+	MonthNetProfit     float64 `json:"monthNetProfit"`
+	MonthNetProfitSnake float64 `json:"month_net_profit"`
 	TodayDropOffOrdersCount int     `json:"todayDropOffOrdersCount"`
 	TodayDropOffCountSnake  int     `json:"today_drop_off_orders_count"`
 	TodayDropOffRevenue     float64 `json:"todayDropOffRevenue"`
@@ -250,6 +252,18 @@ type DashboardSummary struct {
 	MonthDropOffCountSnake  int     `json:"month_drop_off_orders_count"`
 	MonthDropOffRevenue     float64 `json:"monthDropOffRevenue"`
 	MonthDropOffRevSnake    float64 `json:"month_drop_off_revenue"`
+	TodayRetailRevenue      float64 `json:"todayRetailRevenue"`
+	TodayRetailRevSnake     float64 `json:"today_retail_revenue"`
+	TodayRetailQty          float64 `json:"todayRetailQty"`
+	TodayRetailQtySnake     float64 `json:"today_retail_qty"`
+	MonthRetailRevenue      float64 `json:"monthRetailRevenue"`
+	MonthRetailRevSnake     float64 `json:"month_retail_revenue"`
+	MonthRetailQty          float64 `json:"monthRetailQty"`
+	MonthRetailQtySnake     float64 `json:"month_retail_qty"`
+	TransferRevenue         float64 `json:"transferRevenue"`
+	TransferRevSnake        float64 `json:"transfer_revenue"`
+	TodayUnpaidRevenue      float64 `json:"todayUnpaidRevenue"`
+	TodayUnpaidRevSnake     float64 `json:"today_unpaid_revenue"`
 }
 
 // DailyExpense representation for operational outlet expenses
