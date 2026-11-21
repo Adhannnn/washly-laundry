@@ -1,5 +1,5 @@
 import { LaundryOrder, StoreProfile } from '../types';
-import { formatRupiah, formatDateTime, getOrderTrackingUrl } from '../utils/formatters';
+import { formatRupiah, formatDateTime } from '../utils/formatters';
 
 export interface PrinterState {
   connected: boolean;
@@ -350,26 +350,16 @@ class PrinterService {
 
     b.divider();
 
-    // 7. QR Code Cek Resi / Tracking
-    const trackingUrl = getOrderTrackingUrl(order.invoiceNo);
-    b.alignCenter();
-    b.bold(true).text('SCAN UNTUK CEK STATUS:').feed().bold(false);
-    b.qrCode(trackingUrl);
-    b.feed();
-
-    b.divider();
-
-    // 8. Footer
+    // 7. Footer
     b.alignCenter();
     if (storeProfile.receiptFooterMessage) {
       b.text(storeProfile.receiptFooterMessage).feed();
     } else {
       b.text('Terima kasih atas kunjungan Anda!').feed();
-      b.text('Pakaian bersih & wangi bersama kami').feed();
     }
 
-    // Feed lines past the serrated tear bar of Eppos EP-5881
-    b.feed(4);
+    // Feed lines past the serrated tear bar of Eppos EP-5881 (struk pendek & hemat kertas)
+    b.feed(2);
 
     await this.write(b.build());
     return true;

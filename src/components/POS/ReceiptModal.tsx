@@ -9,12 +9,10 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { LaundryOrder, StoreProfile } from '../../types';
-import QRCode from 'qrcode';
 import {
   formatRupiah,
   formatDateTime,
   generateWhatsAppReceiptUrl,
-  getOrderTrackingUrl,
 } from '../../utils/formatters';
 import { printerService, PrinterState } from '../../services/printerService';
 import { notify } from '../../services/notification';
@@ -35,26 +33,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   const [isBluetoothPrinting, setIsBluetoothPrinting] = useState<boolean>(false);
   const [printError, setPrintError] = useState<string | null>(null);
   const [printSuccess, setPrintSuccess] = useState<boolean>(false);
-  const [trackingQrUrl, setTrackingQrUrl] = useState<string | null>(null);
   const autoPrintTriggered = useRef<boolean>(false);
-
-  const trackingUrl = order ? getOrderTrackingUrl(order.invoiceNo) : '';
-
-  useEffect(() => {
-    if (order?.invoiceNo) {
-      QRCode.toDataURL(trackingUrl, {
-        width: 160,
-        margin: 1,
-        color: {
-          dark: '#000000',
-          light: '#ffffff',
-        },
-        errorCorrectionLevel: 'M',
-      })
-        .then((url) => setTrackingQrUrl(url))
-        .catch((err) => console.error('[QR Generation Error]:', err));
-    }
-  }, [order?.invoiceNo, trackingUrl]);
 
   useEffect(() => {
     const unsubscribe = printerService.subscribe((state) => {
@@ -330,24 +309,6 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                   <span className="tabular-nums">{formatRupiah(order.change || 0)}</span>
                 </div>
               </>
-            )}
-          </div>
-
-          {/* Tracking QR Code Section for Struk Kasir */}
-          <div className="border-t border-dashed border-slate-300 pt-3 pb-1 flex flex-col items-center justify-center text-center">
-            <p className="text-[10px] font-bold text-slate-800 uppercase tracking-wider mb-1.5">
-              Scan untuk Lacak Cucian
-            </p>
-            {trackingQrUrl ? (
-              <img
-                src={trackingQrUrl}
-                alt={`QR Lacak Nota ${order.invoiceNo}`}
-                className="w-24 h-24 mx-auto object-contain bg-white p-1 rounded border border-slate-200"
-              />
-            ) : (
-              <div className="w-24 h-24 bg-slate-100 flex items-center justify-center text-[10px] text-slate-400 font-mono">
-                Membuat QR...
-              </div>
             )}
           </div>
 

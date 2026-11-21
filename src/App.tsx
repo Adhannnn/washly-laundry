@@ -324,9 +324,9 @@ export function App() {
     // 2. Fetch specific tab dependencies on-demand
     switch (activeTab) {
       case 'dashboard':
-        refreshSummary();
-        refreshOrders();
-        refreshExpenses();
+        refreshSummary(true);
+        refreshOrders(true);
+        refreshExpenses(true);
         break;
 
       case 'laundry_pos':
@@ -402,6 +402,36 @@ export function App() {
       setActiveTab('laundry_pos');
     }
   }, [currentUser, activeTab]);
+
+  // Auto-refresh interval and midnight turnover detector for Dashboard
+  useEffect(() => {
+    let lastDateStr = toLocalDateString();
+
+    const intervalId = setInterval(() => {
+      const currentDateStr = toLocalDateString();
+      const isDayTurnover = currentDateStr !== lastDateStr;
+
+      if (isDayTurnover) {
+        lastDateStr = currentDateStr;
+        // Day turnover at midnight (24h reset): force fresh data across all tabs
+        refreshAll(true);
+      } else if (activeTab === 'dashboard' && typeof document !== 'undefined' && !document.hidden) {
+        // Silently keep Dashboard up-to-date every 30s when active
+        refreshSummary(true);
+        refreshExpenses(true);
+      }
+    }, 30000);
+
+    return () => clearInterval(intervalId);
+  }, [activeTab, refreshAll, refreshSummary, refreshExpenses]);
+
+  const handleRefreshDashboard = useCallback(async () => {
+    await Promise.all([
+      refreshSummary(true),
+      refreshOrders(true),
+      refreshExpenses(true),
+    ]);
+  }, [refreshSummary, refreshOrders, refreshExpenses]);
 
   // Quick past customers for autocomplete in POS
   const recentCustomers = Array.from(
@@ -1155,12 +1185,10 @@ export function App() {
                 storeProfile={storeProfile}
                 onNavigateTab={setActiveTab}
                 onUpdateOrderStatus={handleUpdateOrderStatus}
-
                 onOpenExpenseModal={handleOpenAddExpense}
                 expenses={expenses}
                 onSelectOrder={handleOpenReceipt}
-
-
+                onRefresh={handleRefreshDashboard}
               />
             )}
 
