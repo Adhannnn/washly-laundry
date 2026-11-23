@@ -145,6 +145,7 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 	ALTER TABLE orders ADD COLUMN IF NOT EXISTS perfume_option VARCHAR(50) DEFAULT 'standard';
 	ALTER TABLE orders ADD COLUMN IF NOT EXISTS drop_off_type VARCHAR(50) DEFAULT 'customer_drop';
 	ALTER TABLE orders ADD COLUMN IF NOT EXISTS is_express BOOLEAN DEFAULT FALSE;
+	ALTER TABLE orders ADD COLUMN IF NOT EXISTS weight_kg NUMERIC(10, 2) DEFAULT 0;
 
 	-- 7. Order Items Table
 	CREATE TABLE IF NOT EXISTS order_items (

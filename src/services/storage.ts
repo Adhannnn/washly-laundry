@@ -448,6 +448,17 @@ class StorageService {
     localStorage.setItem(KEYS.ORDERS, JSON.stringify(orders));
   }
 
+  saveOrder(order: LaundryOrder): void {
+    const orders = this.getOrders();
+    const existingIndex = orders.findIndex(o => o.id === order.id);
+    if (existingIndex >= 0) {
+      orders[existingIndex] = order;
+    } else {
+      orders.unshift(order);
+    }
+    this.saveOrders(orders);
+  }
+
   generateInvoiceNumber(): string {
     const date = new Date();
     const y = date.getFullYear().toString().slice(-2);
@@ -687,9 +698,10 @@ class StorageService {
       const isDropOff = isDropOffOrder(order);
 
       // Omset (Gross Revenue) & Weight: Count all valid, non-canceled transactions (including Drop-Off)
+      const validWeight = (typeof order.weightKg === 'number' && !isNaN(order.weightKg) && order.weightKg > 0) ? order.weightKg : 0;
       if (orderDate === todayStr) {
         todayRevenue += order.totalAmount;
-        todayKg += order.weightKg || 0;
+        todayKg += validWeight;
         if (isDropOff) {
           todayDropOffOrdersCount++;
           todayDropOffRevenue += order.totalAmount;
@@ -705,14 +717,25 @@ class StorageService {
           todayRetailQty += 1;
         }
 
-        // Unpaid portion of today's orders
-        if (order.paymentStatus !== 'paid') {
-          todayUnpaidRevenue += Math.max(0, order.totalAmount - (order.amountPaid || 0));
+        // Real collected payment breakdown & unpaid portion for today's orders
+        const collected = Math.min(order.totalAmount, Math.max(0, order.paymentStatus === 'paid' ? order.totalAmount : (order.amountPaid || 0)));
+        const unpaidPart = Math.max(0, order.totalAmount - collected);
+        todayUnpaidRevenue += unpaidPart;
+
+        if (collected > 0) {
+          const pm = (order.paymentMethod || '').toLowerCase();
+          if (pm.includes('qris')) {
+            qrisRevenue += collected;
+          } else if (pm.includes('transfer') || pm.includes('bank')) {
+            transferRevenue += collected;
+          } else {
+            cashRevenue += collected;
+          }
         }
       }
       if (orderMonth === monthStr) {
         monthRevenue += order.totalAmount;
-        monthKg += order.weightKg || 0;
+        monthKg += validWeight;
         if (isDropOff) {
           monthDropOffOrdersCount++;
           monthDropOffRevenue += order.totalAmount;
@@ -728,22 +751,7 @@ class StorageService {
         }
       }
 
-      // Collected money breakdown (Physical Cash, QRIS, Transfer)
-      const collected = order.paymentStatus === 'paid' ? order.totalAmount : (order.amountPaid || 0);
-      if (orderDate === todayStr && collected > 0) {
-        const pm = (order.paymentMethod || '').toLowerCase();
-        if (pm.includes('cash') || pm.includes('tunai')) {
-          cashRevenue += collected;
-        } else if (pm.includes('qris')) {
-          qrisRevenue += collected;
-        } else if (pm.includes('transfer') || pm.includes('bank')) {
-          transferRevenue += collected;
-        } else {
-          cashRevenue += collected;
-        }
-      }
-
-      // Receivables tracking (Unpaid / Partial)
+      // Receivables tracking (All active unpaid / partial orders across outlet history)
       if (order.paymentStatus !== 'paid') {
         unpaidOrdersCount++;
         unpaidTotalAmount += Math.max(0, order.totalAmount - (order.amountPaid || 0));
