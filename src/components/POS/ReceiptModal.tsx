@@ -171,7 +171,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
         {/* Printable Struk Kasir / Customer Receipt (58mm Optimized) */}
         <div
           id="thermal-receipt"
-          className="p-5 font-mono text-xs text-slate-800 space-y-3.5 max-h-[55vh] overflow-y-auto bg-slate-50/50"
+          className="p-5 font-mono text-xs text-slate-800 space-y-2.5 max-h-[55vh] overflow-y-auto bg-slate-50/50"
         >
           <div className="text-center space-y-0.5 pb-1">
             <h4 className="font-black text-sm tracking-tight text-slate-900">
@@ -188,7 +188,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             )}
           </div>
 
-          <div className="border-t border-b border-dashed border-slate-300 py-2.5 space-y-1">
+          <div className="border-t border-b border-dashed border-slate-300 py-2 space-y-1">
             <div className="flex justify-between">
               <span className="text-slate-500">No. Nota:</span>
               <span className="font-bold text-slate-900">{order.invoiceNo}</span>
@@ -260,29 +260,31 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
           </div>
 
           {/* Options summary */}
-          <div className="border-t border-dashed border-slate-300 py-2 space-y-1 text-[11px] text-slate-600">
-            {order.weightKg > 0 && (
-              <div className="flex justify-between items-center bg-cyan-50/70 px-2 py-1 rounded border border-cyan-100">
-                <span className="font-semibold text-cyan-950">Berat Timbangan:</span>
-                <span className="font-black text-cyan-800 text-xs tabular-nums">{order.weightKg} kg</span>
-              </div>
-            )}
-            {order.isExpress && (
-              <div className="flex justify-between text-amber-700 font-bold">
-                <span>Layanan:</span>
-                <span>Prioritas Kilat (Express)</span>
-              </div>
-            )}
-            {order.ironOption && (
-              <div className="flex justify-between">
-                <span>Setrika:</span>
-                <span className="font-medium">Ya (Rapi)</span>
-              </div>
-            )}
-          </div>
+          {(order.weightKg > 0 || order.isExpress || order.ironOption) && (
+            <div className="border-t border-dashed border-slate-300 py-1.5 space-y-1 text-[11px] text-slate-600">
+              {order.weightKg > 0 && (
+                <div className="flex justify-between items-center bg-cyan-50/70 px-2 py-1 rounded border border-cyan-100">
+                  <span className="font-semibold text-cyan-950">Berat Timbangan:</span>
+                  <span className="font-black text-cyan-800 text-xs tabular-nums">{order.weightKg} kg</span>
+                </div>
+              )}
+              {order.isExpress && (
+                <div className="flex justify-between text-amber-700 font-bold">
+                  <span>Layanan:</span>
+                  <span>Prioritas Kilat (Express)</span>
+                </div>
+              )}
+              {order.ironOption && (
+                <div className="flex justify-between">
+                  <span>Setrika:</span>
+                  <span className="font-medium">Ya (Rapi)</span>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Payment summary */}
-          <div className="border-t border-b border-dashed border-slate-300 py-2.5 space-y-1">
+          <div className="border-t border-dashed border-slate-300 py-2 space-y-1">
             <div className="flex justify-between text-sm font-extrabold text-slate-900">
               <span>Total Tagihan:</span>
               <span className="tabular-nums text-cyan-800">{formatRupiah(order.totalAmount)}</span>
@@ -304,15 +306,18 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                   <span>Dibayar:</span>
                   <span className="tabular-nums">{formatRupiah(order.amountPaid)}</span>
                 </div>
-                <div className="flex justify-between text-[11px] text-slate-500">
-                  <span>Kembalian:</span>
-                  <span className="tabular-nums">{formatRupiah(order.change || 0)}</span>
-                </div>
+                {order.change && order.change > 0 && (
+                  <div className="flex justify-between text-[11px] text-slate-500">
+                    <span>Kembalian:</span>
+                    <span className="tabular-nums">{formatRupiah(order.change || 0)}</span>
+                  </div>
+                )}
               </>
             )}
           </div>
 
-          <div className="border-t border-dashed border-slate-300 pt-2 text-center text-[11px] text-slate-500 leading-relaxed">
+          {/* Estimasi Selesai & Footer */}
+          <div className="border-t border-dashed border-slate-300 pt-2 text-center text-[11px] text-slate-500 leading-relaxed space-y-0.5">
             <p className="font-bold text-slate-700">
               Estimasi Selesai: {formatDateTime(order.estimatedCompletionAt)}
             </p>
