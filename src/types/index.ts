@@ -27,7 +27,7 @@ export type SoapOption = 'shop_soap' | 'bring_own';
 
 export type PerfumeOption = 'standard' | 'extra' | 'none';
 
-export type PaymentMethod = 'cash' | 'qris' | 'transfer';
+export type PaymentMethod = 'cash' | 'qris';
 
 export type PaymentStatus = 'paid' | 'unpaid';
 
@@ -179,6 +179,7 @@ export interface SelectedServiceItem {
   quantity?: number;
   qtyText: string;
   pricingModel?: 'per_mesin' | 'per_kg' | 'per_pcs';
+  unit?: string;
 }
 
 export interface LaundryOrder {
@@ -193,6 +194,7 @@ export interface LaundryOrder {
   serviceName: string;
   selectedServices?: SelectedServiceItem[];
   weightKg: number;
+  weight_kg?: number;
   unitPrice: number;         // Harga per kg saat transaksi
   baseAmount: number;        // weightKg * unitPrice
 
@@ -263,7 +265,6 @@ export interface DashboardSummary {
   lowStockItemsCount: number;
   cashRevenue: number;
   qrisRevenue: number;
-  transferRevenue?: number;
   todayUnpaidRevenue?: number;
   todayDropOffOrdersCount?: number;
   todayDropOffRevenue?: number;

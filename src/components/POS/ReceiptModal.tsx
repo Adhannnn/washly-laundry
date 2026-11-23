@@ -212,76 +212,102 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
           {/* Service items */}
           <div className="space-y-1.5">
             {order.selectedServices && order.selectedServices.length > 0 ? (
-              order.selectedServices.map((svc, idx) => (
-                <div key={idx} className="pb-1 border-b border-slate-200/60 last:border-0 last:pb-0">
-                  <div className="flex justify-between font-bold text-slate-900">
-                    <span>{svc.name}</span>
-                    <span className="tabular-nums">
-                      {formatRupiah(svc.amount || svc.price * (svc.quantity || 1))}
-                    </span>
+              order.selectedServices.map((svc, idx) => {
+                const orderWeight = Number(order.weightKg ?? (order as any).weight_kg ?? 0);
+                const displayQty = svc.qtyText || (
+                  svc.pricingModel === 'per_kg' || (svc.unit && svc.unit.toLowerCase() === 'kg')
+                    ? `${orderWeight > 0 ? orderWeight : (svc.quantity || 1)} kg`
+                    : `${svc.quantity || 1}`
+                );
+                return (
+                  <div key={idx} className="pb-1 border-b border-slate-200/60 last:border-0 last:pb-0">
+                    <div className="flex justify-between font-bold text-slate-900">
+                      <span>{svc.name}</span>
+                      <span className="tabular-nums">
+                        {formatRupiah(svc.amount || svc.price * (svc.quantity || 1))}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-[11px] text-slate-500">
+                      <span>
+                        {displayQty} &times; {formatRupiah(svc.price)}
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex justify-between text-[11px] text-slate-500">
-                    <span>
-                      {svc.qtyText || `${svc.quantity || 1}`} &times; {formatRupiah(svc.price)}
-                    </span>
-                  </div>
-                </div>
-              ))
+                );
+              })
             ) : (
               <div className="flex justify-between font-bold text-slate-900">
                 <span>{order.serviceName}</span>
                 <span className="tabular-nums">
                   {formatRupiah(
                     order.totalAmount -
-                      (order.retailItems?.reduce((acc, item) => acc + item.totalPrice, 0) || 0)
+                      (order.retailItems?.reduce((acc, item) => acc + (item.totalPrice || (item as any).subtotal || 0), 0) || 0)
                   )}
                 </span>
               </div>
             )}
 
             {/* Retail items */}
-            {order.retailItems && order.retailItems.length > 0 && (
-              <div className="pt-1 border-t border-slate-200/60 space-y-1">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                  Produk Retail / Tambahan:
-                </span>
-                {order.retailItems.map((item, idx) => (
-                  <div key={idx} className="flex justify-between text-[11px]">
-                    <span className="text-slate-700">
-                      {item.quantity}x {item.name}
-                    </span>
-                    <span className="font-semibold text-slate-900 tabular-nums">
-                      {formatRupiah(item.totalPrice)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
+            {(() => {
+              const validRetailItems = (order.retailItems || []).map((it: any) => {
+                const name = it.name || it.item_name || '';
+                const qty = Number(it.quantity ?? it.qty ?? 0);
+                const unitPrice = Number(it.unitPrice ?? it.unit_price ?? 0);
+                const totalPrice = Number(it.totalPrice ?? it.subtotal ?? (qty * unitPrice));
+                return { name, quantity: qty, unitPrice, totalPrice };
+              }).filter((it) => it.name.trim() !== '' && it.quantity > 0 && !isNaN(it.totalPrice));
+
+              if (validRetailItems.length === 0) return null;
+
+              return (
+                <div className="pt-1 border-t border-slate-200/60 space-y-1">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                    Produk Retail / Tambahan:
+                  </span>
+                  {validRetailItems.map((item, idx) => (
+                    <div key={idx} className="flex justify-between text-[11px]">
+                      <span className="text-slate-700">
+                        {item.quantity}x {item.name}
+                      </span>
+                      <span className="font-semibold text-slate-900 tabular-nums">
+                        {formatRupiah(item.totalPrice)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
 
           {/* Options summary */}
-          {(order.weightKg > 0 || order.isExpress || order.ironOption) && (
-            <div className="border-t border-dashed border-slate-300 py-1.5 space-y-1 text-[11px] text-slate-600">
-              {order.weightKg > 0 && (
-                <div className="flex justify-between items-center bg-cyan-50/70 px-2 py-1 rounded border border-cyan-100">
-                  <span className="font-semibold text-cyan-950">Berat Timbangan:</span>
-                  <span className="font-black text-cyan-800 text-xs tabular-nums">{order.weightKg} kg</span>
-                </div>
-              )}
-              {order.isExpress && (
-                <div className="flex justify-between text-amber-700 font-bold">
-                  <span>Layanan:</span>
-                  <span>Prioritas Kilat (Express)</span>
-                </div>
-              )}
-              {order.ironOption && (
-                <div className="flex justify-between">
-                  <span>Setrika:</span>
-                  <span className="font-medium">Ya (Rapi)</span>
-                </div>
-              )}
-            </div>
-          )}
+          {(() => {
+            const displayWeight = Number(order.weightKg ?? (order as any).weight_kg ?? 0);
+            const hasOptions = displayWeight > 0 || order.isExpress || order.ironOption;
+            if (!hasOptions) return null;
+
+            return (
+              <div className="border-t border-dashed border-slate-300 py-1.5 space-y-1 text-[11px] text-slate-600">
+                {displayWeight > 0 && (
+                  <div className="flex justify-between items-center bg-cyan-50/70 px-2 py-1 rounded border border-cyan-100">
+                    <span className="font-semibold text-cyan-950">Berat Timbangan:</span>
+                    <span className="font-black text-cyan-800 text-xs tabular-nums">{displayWeight} kg</span>
+                  </div>
+                )}
+                {order.isExpress && (
+                  <div className="flex justify-between text-amber-700 font-bold">
+                    <span>Layanan:</span>
+                    <span>Prioritas Kilat (Express)</span>
+                  </div>
+                )}
+                {order.ironOption && (
+                  <div className="flex justify-between">
+                    <span>Setrika:</span>
+                    <span className="font-medium">Ya (Rapi)</span>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Payment summary */}
           <div className="border-t border-dashed border-slate-300 py-2 space-y-1">

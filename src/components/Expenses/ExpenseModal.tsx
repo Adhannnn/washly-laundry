@@ -197,9 +197,6 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
               <h3 id="expense-modal-title" className="font-bold text-base tracking-tight">
                 {initialData ? 'Ubah Data Pengeluaran' : 'Catat Pengeluaran Kas (Kas Keluar)'}
               </h3>
-              <p className="text-xs text-slate-300">
-                Catat pengeluaran operasional laundry harian secara rapi
-              </p>
             </div>
           </div>
           <button

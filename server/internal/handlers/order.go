@@ -472,8 +472,12 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 				sAmount = sQty * sPrice
 			}
 			pricingModel, _ := sMap["pricingModel"].(string)
+			if pricingModel == "" {
+				pricingModel, _ = sMap["pricing_model"].(string)
+			}
 			unit := "paket"
-			if pricingModel == "per_kg" {
+			sLower := strings.ToLower(sName)
+			if pricingModel == "per_kg" || strings.Contains(sLower, "/kg") || strings.Contains(sLower, "kilo") || strings.Contains(sLower, " kg") {
 				unit = "kg"
 				if weightKg > 0 {
 					sQty = weightKg
@@ -1010,11 +1014,7 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 				(SELECT SUM(LEAST(o.total_amount, CASE WHEN o.payment_status = 'paid' AND (o.amount_paid IS NULL OR o.amount_paid = 0) THEN o.total_amount ELSE COALESCE(o.amount_paid, 0) END)) 
 				 FROM orders o, bounds b 
 				 WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' 
-				   AND NOT (
-				     LOWER(COALESCE(o.payment_method, '')) LIKE '%qris%' OR 
-				     LOWER(COALESCE(o.payment_method, '')) LIKE '%transfer%' OR 
-				     LOWER(COALESCE(o.payment_method, '')) LIKE '%bank%'
-				   )),
+				   AND NOT (LOWER(COALESCE(o.payment_method, '')) LIKE '%qris%')),
 				0
 			),
 			-- 4. QRIS collected today (from today's orders)
@@ -1025,14 +1025,8 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 				   AND LOWER(COALESCE(o.payment_method, '')) LIKE '%qris%'),
 				0
 			),
-			-- 5. Transfer collected today (from today's orders)
-			COALESCE(
-				(SELECT SUM(LEAST(o.total_amount, CASE WHEN o.payment_status = 'paid' AND (o.amount_paid IS NULL OR o.amount_paid = 0) THEN o.total_amount ELSE COALESCE(o.amount_paid, 0) END)) 
-				 FROM orders o, bounds b 
-				 WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' 
-				   AND (LOWER(COALESCE(o.payment_method, '')) LIKE '%transfer%' OR LOWER(COALESCE(o.payment_method, '')) LIKE '%bank%')),
-				0
-			),
+			-- 5. Transfer collected today (deprecated/removed, always 0)
+			0::numeric,
 			-- 6. Today kg washed (excluding canceled): ONLY items with unit = 'kg' or order.weight_kg
 			COALESCE(
 				(SELECT SUM(CASE 

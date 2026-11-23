@@ -268,7 +268,6 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
       let unpaidOrdersCount = 0;
       let cashAmount = 0;
       let qrisAmount = 0;
-      let transferAmount = 0;
 
       targetOrders.forEach((o) => {
         if (o.status === 'canceled') return;
@@ -276,18 +275,16 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
         if (o.paymentStatus === 'paid') {
           paidOrdersCount += 1;
           totalRealCashIn += o.totalAmount;
-          if (o.paymentMethod === 'cash') cashAmount += o.totalAmount;
-          else if (o.paymentMethod === 'qris') qrisAmount += o.totalAmount;
-          else if (o.paymentMethod === 'transfer') transferAmount += o.totalAmount;
+          if (o.paymentMethod === 'qris') qrisAmount += o.totalAmount;
+          else cashAmount += o.totalAmount;
         } else {
           unpaidOrdersCount += 1;
           const received = o.amountPaid || 0;
           totalRealCashIn += received;
           totalUnpaidReceivables += Math.max(0, o.totalAmount - received);
           if (received > 0) {
-            if (o.paymentMethod === 'cash') cashAmount += received;
-            else if (o.paymentMethod === 'qris') qrisAmount += received;
-            else if (o.paymentMethod === 'transfer') transferAmount += received;
+            if (o.paymentMethod === 'qris') qrisAmount += received;
+            else cashAmount += received;
           }
         }
         totalLaundryKg += o.weightKg || 0;
@@ -314,7 +311,6 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
           unpaidOrdersCount,
           cashAmount,
           qrisAmount,
-          transferAmount,
           totalPeriodExpenses,
           netProfit,
           netCashIn,

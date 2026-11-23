@@ -145,9 +145,6 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
             </div>
             <div>
               <h3 className="text-lg font-bold tracking-tight">Lacak Status Cucian</h3>
-              <p className="text-xs text-teal-100/80">
-                Pantau progres pengerjaan cucian di {storeProfile.storeName}
-              </p>
             </div>
           </div>
 

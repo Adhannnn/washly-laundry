@@ -985,9 +985,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             </div>
             <span>{subTabMeta.title}</span>
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            {subTabMeta.description}
-          </p>
         </div>
       </div>
 
@@ -1833,18 +1830,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 />
               </div>
 
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Info Rekening Bank (Transfer)</label>
-                <input
-                  type="text"
-                  placeholder="BCA: 8820-1928-33 a.n Washly Laundry"
-                  value={profile.bankAccountInfo || ''}
-                  onChange={(e) => setProfile({ ...profile, bankAccountInfo: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900"
-                />
-              </div>
-
-              <div>
+              <div className="sm:col-span-2">
                 <label className="block font-bold text-slate-700 mb-1">URL Gambar QRIS (Opsional)</label>
                 <input
                   type="text"
@@ -1924,9 +1910,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   <Printer className="text-cyan-700" size={20} />
                   <span>Koneksi Printer Bluetooth Eppos EP-5881</span>
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Hubungkan tablet atau laptop kasir ke printer thermal mini via Bluetooth
-                </p>
               </div>
 
               {/* Status Badge */}
@@ -2075,9 +2058,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   <MessageSquare className="text-emerald-600" size={20} />
                   <span>Koneksi WhatsApp Toko</span>
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Hubungkan nomor WhatsApp untuk mengirim nota dan update cucian otomatis ke pelanggan.
-                </p>
               </div>
 
               <div className="flex items-center gap-2">
@@ -2478,9 +2458,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               <Send className="text-cyan-600" size={18} />
               <span>Uji Coba Pengiriman Pesan WhatsApp</span>
             </h3>
-            <p className="text-xs text-slate-500">
-              Kirim pesan uji coba ke nomor Anda sendiri untuk memverifikasi bahwa bot WhatsApp dapat mengirim pesan dengan lancar.
-            </p>
 
             {testToast && (
               <div
@@ -2724,9 +2701,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 <h3 className="font-extrabold text-slate-900 text-base">
                   Ganti Password Akun Saya
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Perbarui kata sandi untuk akun <strong className="text-slate-800">@{currentUser?.username || 'admin'}</strong> ({currentUser?.name})
-                </p>
               </div>
             </div>
 

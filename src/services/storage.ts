@@ -675,7 +675,6 @@ class StorageService {
     let monthKg = 0;
     let cashRevenue = 0;
     let qrisRevenue = 0;
-    let transferRevenue = 0;
     let todayUnpaidRevenue = 0;
     let unpaidOrdersCount = 0;
     let unpaidTotalAmount = 0;
@@ -729,8 +728,6 @@ class StorageService {
           const pm = (order.paymentMethod || '').toLowerCase();
           if (pm.includes('qris')) {
             qrisRevenue += collected;
-          } else if (pm.includes('transfer') || pm.includes('bank')) {
-            transferRevenue += collected;
           } else {
             cashRevenue += collected;
           }
@@ -805,7 +802,6 @@ class StorageService {
       lowStockItemsCount,
       cashRevenue,
       qrisRevenue,
-      transferRevenue,
       todayUnpaidRevenue,
       todayDropOffOrdersCount,
       todayDropOffRevenue,
