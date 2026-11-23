@@ -449,6 +449,7 @@ export function App() {
   ) => {
     try {
       const created = await api.createOrder(orderData);
+      storage.saveOrder(created);
       await Promise.all([
         refreshOrders(true),
         refreshSummary(true),
@@ -525,6 +526,7 @@ export function App() {
         estimatedCompletionAt: new Date().toISOString(),
         completedAt: new Date().toISOString(),
       });
+      storage.saveOrder(order);
 
       await Promise.all([
         refreshOrders(true),
@@ -561,6 +563,7 @@ export function App() {
   const handleUpdateOrderStatus = async (orderId: string, newStatus: OrderStatus) => {
     try {
       await api.updateOrderStatus(orderId, newStatus);
+      storage.updateOrderStatus(orderId, newStatus);
       setOrders((prev) =>
         prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o))
       );
@@ -603,6 +606,7 @@ export function App() {
   ) => {
     try {
       await api.updateOrderPayment(orderId, status, amount, method);
+      storage.updateOrderPayment(orderId, status, amount, method);
       setOrders((prev) =>
         prev.map((o) =>
           o.id === orderId

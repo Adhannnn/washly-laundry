@@ -192,11 +192,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       ? summary.todayDropOffOrdersCount
       : todayDropOffOrders.length;
 
-  const todayDropOffRevenue =
-    summary?.todayDropOffRevenue !== undefined
-      ? summary.todayDropOffRevenue
-      : todayDropOffOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
-
   const monthDropOffCount =
     summary?.monthDropOffOrdersCount !== undefined
       ? summary.monthDropOffOrdersCount
@@ -214,16 +209,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     summary?.todayRetailRevenue !== undefined
       ? summary.todayRetailRevenue
       : todayOrders.reduce((sum, o) => sum + (o.retailTotal || 0), 0);
-
-  const todayRetailQty =
-    summary?.todayRetailQty !== undefined
-      ? summary.todayRetailQty
-      : todayOrders.reduce((sum, o) => {
-          if (!o.retailItems || o.retailItems.length === 0) {
-            return sum + ((o.retailTotal || 0) > 0 ? 1 : 0);
-          }
-          return sum + o.retailItems.reduce((iSum, item) => iSum + (item.quantity || 1), 0);
-        }, 0);
 
   const monthRetailRevenue =
     summary?.monthRetailRevenue !== undefined
@@ -347,6 +332,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                   </span>
                 )}
               </div>
+              <p className="text-[11px] text-slate-400 mt-2">
+                Total seluruh pesanan masuk hari ini (Tunai + QRIS + Belum Lunas).
+              </p>
             </div>
           </div>
 
@@ -454,18 +442,13 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         {/* Total Drop Off (Layanan Titip / Antar-Jemput) */}
         <div
           onClick={() => onNavigateTab('drop_off_commission')}
-          className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md hover:border-indigo-200 transition-all cursor-pointer group"
+          className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md hover:border-indigo-200 transition-all cursor-pointer group flex flex-col justify-between"
           title="Klik untuk membuka menu Drop-Off Karyawan"
         >
           <div className="flex items-center justify-between">
-            <div>
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-indigo-600 transition-colors">
-                PESANAN DROP-OFF
-              </span>
-              <span className="ml-1.5 inline-block text-[10px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100/80">
-                Bagian Omset
-              </span>
-            </div>
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-indigo-600 transition-colors">
+              TOTAL DROP OFF
+            </span>
             <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold group-hover:bg-indigo-100 transition-colors">
               <Truck size={20} />
             </div>
@@ -474,14 +457,12 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
               {todayDropOffCount} <span className="text-base font-medium text-slate-500">pesanan</span>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-1 mt-2 text-xs text-slate-500">
-              <span className="inline-flex items-center font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-100/80">
-                Nilai: {formatRupiah(todayDropOffRevenue)}
-              </span>
+            <p className="text-xs text-slate-500 mt-2 flex items-center gap-1">
+              <TrendingUp size={13} className="text-indigo-600" />
               <span>Bulan ini: <strong>{monthDropOffCount} pesanan</strong></span>
-            </div>
+            </p>
             <p className="text-[11px] text-slate-400 mt-1.5">
-              Layanan titip/antar-jemput hari ini (termasuk di dalam omset).
+              Rekap pesanan titip & antar-jemput hari ini.
             </p>
           </div>
         </div>
@@ -489,18 +470,13 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         {/* Penjualan Retail & Minuman */}
         <div
           onClick={() => onNavigateTab('retail_pos')}
-          className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md hover:border-teal-200 transition-all cursor-pointer group"
+          className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md hover:border-teal-200 transition-all cursor-pointer group flex flex-col justify-between"
           title="Klik untuk membuka Kasir Retail"
         >
           <div className="flex items-center justify-between">
-            <div>
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-teal-600 transition-colors">
-                PENJUALAN RETAIL
-              </span>
-              <span className="ml-1.5 inline-block text-[10px] font-bold text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded border border-teal-100/80">
-                Bagian Omset
-              </span>
-            </div>
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-teal-600 transition-colors">
+              PENJUALAN RETAIL
+            </span>
             <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center font-bold group-hover:bg-teal-100 transition-colors">
               <ShoppingBag size={20} />
             </div>
@@ -509,14 +485,12 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
               {formatRupiah(todayRetailRevenue)}
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-1 mt-2 text-xs text-slate-500">
-              <span className="inline-flex items-center font-semibold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md border border-teal-100/80">
-                {todayRetailQty} barang terjual
-              </span>
+            <p className="text-xs text-slate-500 mt-2 flex items-center gap-1">
+              <TrendingUp size={13} className="text-teal-600" />
               <span>Bulan ini: <strong>{formatRupiah(monthRetailRevenue)}</strong></span>
-            </div>
+            </p>
             <p className="text-[11px] text-slate-400 mt-1.5">
-              Sabun, parfum & minuman hari ini (termasuk di dalam omset).
+              Total omset penjualan produk retail hari ini.
             </p>
           </div>
         </div>

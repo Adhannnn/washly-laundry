@@ -104,7 +104,8 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 			o.created_at, o.estimated_completion_at, o.completed_at,
 			COALESCE(o.payment_method, 'cash'), COALESCE(o.iron_option, false),
 			COALESCE(o.soap_option, 'shop_soap'), COALESCE(o.perfume_option, 'standard'),
-			COALESCE(o.drop_off_type, 'customer_drop'), COALESCE(o.is_express, false)
+			COALESCE(o.drop_off_type, 'customer_drop'), COALESCE(o.is_express, false),
+			COALESCE(o.weight_kg, 0)
 		FROM orders o
 		%s
 		ORDER BY o.created_at DESC
@@ -136,6 +137,7 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 			&o.PaymentMethod, &o.IronOption,
 			&o.SoapOption, &o.PerfumeOption,
 			&o.DropOffType, &o.IsExpress,
+			&o.WeightKg,
 		); err == nil {
 			o.CustomerID = custID
 			o.CashierID = cashierID
@@ -174,9 +176,11 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 							if orders[idx].ServiceName == "" {
 								orders[idx].ServiceName = it.ItemName
 								orders[idx].ServiceType = it.ItemName
-								orders[idx].WeightKg = it.Qty
 								orders[idx].UnitPrice = it.UnitPrice
 								orders[idx].BaseAmount = it.Subtotal
+							}
+							if orders[idx].WeightKg == 0 && strings.ToLower(it.Unit) == "kg" {
+								orders[idx].WeightKg = it.Qty
 							}
 
 							if orders[idx].TotalAmount > 0 && it.Subtotal > orders[idx].TotalAmount {
@@ -402,32 +406,7 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Insert order header
-	_, err = tx.Exec(r.Context(), `
-		INSERT INTO orders (
-			id, invoice_no, tracking_token, customer_id, customer_name, customer_phone, customer_address,
-			cashier_id, cashier_name, order_type, production_status, payment_status,
-			subtotal, discount_amount, total_amount, amount_paid, change_amount,
-			notes, created_at, estimated_completion_at,
-			payment_method, iron_option, soap_option, perfume_option, drop_off_type, is_express
-		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'received', $11,
-			$12, $13, $14, $15, $16, $17, NOW(), $18,
-			$19, $20, $21, $22, $23, $24
-		)
-	`, orderID, invoiceNo, trackingToken, customerIDPtr, customerName, customerPhone, customerAddress,
-		cashierID, cashierName, orderType, paymentStatus,
-		subtotal, discount, totalAmount, amountPaid, change,
-		notes, estCompletion,
-		paymentMethod, ironOption, soapOption, perfumeOption, dropOffType, isExpress,
-	)
-	if err != nil {
-		log.Printf("❌ ERROR inserting order header %s: %v", orderID, err)
-		utils.RespondError(w, http.StatusInternalServerError, "Gagal membuat nota pesanan: "+err.Error())
-		return
-	}
-
-	// 4. Save Laundry Services (Breakdown if selected_services exists, otherwise single primary service)
+	// Extract laundry weight & unit price
 	weightKg, _ := getFloat(body["weight_kg"])
 	if weightKg == 0 {
 		weightKg, _ = getFloat(body["weightKg"])
@@ -436,6 +415,33 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	if unitPrice == 0 {
 		unitPrice, _ = getFloat(body["unitPrice"])
 	}
+
+	// Insert order header
+	_, err = tx.Exec(r.Context(), `
+		INSERT INTO orders (
+			id, invoice_no, tracking_token, customer_id, customer_name, customer_phone, customer_address,
+			cashier_id, cashier_name, order_type, production_status, payment_status,
+			subtotal, discount_amount, total_amount, amount_paid, change_amount,
+			notes, created_at, estimated_completion_at,
+			payment_method, iron_option, soap_option, perfume_option, drop_off_type, is_express, weight_kg
+		) VALUES (
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'received', $11,
+			$12, $13, $14, $15, $16, $17, NOW(), $18,
+			$19, $20, $21, $22, $23, $24, $25
+		)
+	`, orderID, invoiceNo, trackingToken, customerIDPtr, customerName, customerPhone, customerAddress,
+		cashierID, cashierName, orderType, paymentStatus,
+		subtotal, discount, totalAmount, amountPaid, change,
+		notes, estCompletion,
+		paymentMethod, ironOption, soapOption, perfumeOption, dropOffType, isExpress, weightKg,
+	)
+	if err != nil {
+		log.Printf("❌ ERROR inserting order header %s: %v", orderID, err)
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal membuat nota pesanan: "+err.Error())
+		return
+	}
+
+	// 4. Save Laundry Services (Breakdown if selected_services exists, otherwise single primary service)
 
 	selectedServicesRaw, ok := body["selected_services"].([]interface{})
 	if !ok {
@@ -958,6 +964,9 @@ func (h *OrderHandler) DeleteOrder(w http.ResponseWriter, r *http.Request) {
 
 // GetDashboardSummary aggregates real-time financials for the dashboard overview
 func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+	w.Header().Set("Pragma", "no-cache")
+
 	var (
 		todayRev, monthRev, cashRev, qrisRev, transferRev float64
 		todayKg, monthKg                                 float64
@@ -975,9 +984,9 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 	query := `
 		WITH bounds AS (
 			SELECT 
-				CURRENT_DATE::timestamptz AS today_start,
-				(CURRENT_DATE + INTERVAL '1 day')::timestamptz AS today_end,
-				DATE_TRUNC('month', CURRENT_TIMESTAMP)::timestamptz AS month_start
+				((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date)::timestamp AT TIME ZONE 'Asia/Jakarta' AS today_start,
+				(((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date + INTERVAL '1 day'))::timestamp AT TIME ZONE 'Asia/Jakarta' AS today_end,
+				(DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta'))::timestamp AT TIME ZONE 'Asia/Jakarta' AS month_start
 		)
 		SELECT 
 			-- 1. Today's gross revenue (omset): total_amount of all non-canceled orders today (WIB timezone, index-friendly range)
@@ -990,32 +999,47 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 				(SELECT SUM(o.total_amount) FROM orders o, bounds b WHERE o.created_at >= b.month_start AND o.production_status != 'canceled'),
 				0
 			),
-			-- 3. Cash collected today (real cash in)
+			-- 3. Cash collected today (from today's orders)
 			COALESCE(
-				NULLIF((SELECT SUM(op.amount) FROM order_payments op JOIN orders o ON op.order_id = o.id, bounds b WHERE op.paid_at >= b.today_start AND op.paid_at < b.today_end AND o.production_status != 'canceled' AND (LOWER(op.payment_method) LIKE '%cash%' OR LOWER(op.payment_method) LIKE '%tunai%')), 0),
-				(SELECT SUM(o.amount_paid) FROM orders o, bounds b WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' AND (LOWER(o.payment_method) LIKE '%cash%' OR LOWER(o.payment_method) LIKE '%tunai%')),
+				(SELECT SUM(LEAST(o.total_amount, o.amount_paid)) FROM orders o, bounds b 
+				 WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' 
+				   AND (LOWER(o.payment_method) LIKE '%cash%' OR LOWER(o.payment_method) LIKE '%tunai%' OR o.payment_method IS NULL OR o.payment_method = '' OR (LOWER(o.payment_method) NOT LIKE '%qris%' AND LOWER(o.payment_method) NOT LIKE '%transfer%' AND LOWER(o.payment_method) NOT LIKE '%bank%'))),
 				0
 			),
-			-- 4. QRIS collected today (real QRIS in)
+			-- 4. QRIS collected today (from today's orders)
 			COALESCE(
-				NULLIF((SELECT SUM(op.amount) FROM order_payments op JOIN orders o ON op.order_id = o.id, bounds b WHERE op.paid_at >= b.today_start AND op.paid_at < b.today_end AND o.production_status != 'canceled' AND LOWER(op.payment_method) LIKE '%qris%'), 0),
-				(SELECT SUM(o.amount_paid) FROM orders o, bounds b WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' AND LOWER(o.payment_method) LIKE '%qris%'),
+				(SELECT SUM(LEAST(o.total_amount, o.amount_paid)) FROM orders o, bounds b 
+				 WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' 
+				   AND LOWER(o.payment_method) LIKE '%qris%'),
 				0
 			),
-			-- 5. Transfer collected today
+			-- 5. Transfer collected today (from today's orders)
 			COALESCE(
-				NULLIF((SELECT SUM(op.amount) FROM order_payments op JOIN orders o ON op.order_id = o.id, bounds b WHERE op.paid_at >= b.today_start AND op.paid_at < b.today_end AND o.production_status != 'canceled' AND (LOWER(op.payment_method) LIKE '%transfer%' OR LOWER(op.payment_method) LIKE '%bank%')), 0),
-				(SELECT SUM(o.amount_paid) FROM orders o, bounds b WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' AND (LOWER(o.payment_method) LIKE '%transfer%' OR LOWER(o.payment_method) LIKE '%bank%')),
+				(SELECT SUM(LEAST(o.total_amount, o.amount_paid)) FROM orders o, bounds b 
+				 WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' 
+				   AND (LOWER(o.payment_method) LIKE '%transfer%' OR LOWER(o.payment_method) LIKE '%bank%')),
 				0
 			),
-			-- 6. Today kg washed (excluding canceled)
+			-- 6. Today kg washed (excluding canceled): ONLY items with unit = 'kg' or order.weight_kg
 			COALESCE(
-				(SELECT SUM(oi.qty) FROM order_items oi JOIN orders o ON oi.order_id = o.id, bounds b WHERE (oi.item_type = 'service' OR oi.unit = 'kg') AND oi.created_at >= b.today_start AND oi.created_at < b.today_end AND o.production_status != 'canceled'),
+				(SELECT SUM(CASE 
+					WHEN o.weight_kg > 0 THEN o.weight_kg 
+					ELSE COALESCE((SELECT SUM(oi.qty) FROM order_items oi WHERE oi.order_id = o.id AND LOWER(oi.unit) = 'kg'), 0) 
+				 END) 
+				 FROM orders o, bounds b 
+				 WHERE o.created_at >= b.today_start AND o.created_at < b.today_end 
+				   AND o.production_status != 'canceled'),
 				0
 			),
-			-- 7. Monthly kg washed (excluding canceled)
+			-- 7. Monthly kg washed (excluding canceled): ONLY items with unit = 'kg' or order.weight_kg
 			COALESCE(
-				(SELECT SUM(oi.qty) FROM order_items oi JOIN orders o ON oi.order_id = o.id, bounds b WHERE (oi.item_type = 'service' OR oi.unit = 'kg') AND oi.created_at >= b.month_start AND o.production_status != 'canceled'),
+				(SELECT SUM(CASE 
+					WHEN o.weight_kg > 0 THEN o.weight_kg 
+					ELSE COALESCE((SELECT SUM(oi.qty) FROM order_items oi WHERE oi.order_id = o.id AND LOWER(oi.unit) = 'kg'), 0) 
+				 END) 
+				 FROM orders o, bounds b 
+				 WHERE o.created_at >= b.month_start 
+				   AND o.production_status != 'canceled'),
 				0
 			),
 			-- 8. Active orders count
@@ -1031,10 +1055,10 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 			),
 			-- 12. Low stock items count
 			(SELECT COUNT(*) FROM products WHERE is_active = TRUE AND current_stock <= min_stock_alert),
-			-- 13. Today's expenses (WIB timezone)
-			COALESCE((SELECT SUM(amount) FROM expenses WHERE date = CURRENT_DATE), 0),
+			-- 13. Today's expenses (WIB timezone, index-friendly range)
+			COALESCE((SELECT SUM(amount) FROM expenses, bounds b WHERE (date >= b.today_start::date AND date < b.today_end::date) OR (created_at >= b.today_start AND created_at < b.today_end)), 0),
 			-- 14. Monthly expenses
-			COALESCE((SELECT SUM(amount) FROM expenses, bounds b WHERE date >= b.month_start::date), 0),
+			COALESCE((SELECT SUM(amount) FROM expenses, bounds b WHERE (date >= b.month_start::date) OR (created_at >= b.month_start)), 0),
 			-- 15. Today drop off count (excluding canceled)
 			COALESCE((SELECT COUNT(*) FROM orders o, bounds b WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' AND (
 				LOWER(o.order_type) LIKE '%drop%' OR
@@ -1113,7 +1137,7 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 			), 0),
 			-- 23. Today's unpaid portion from today's orders (receivables created today)
 			COALESCE((
-				SELECT SUM(o.total_amount - o.amount_paid) 
+				SELECT SUM(GREATEST(0, o.total_amount - o.amount_paid)) 
 				FROM orders o, bounds b
 				WHERE o.created_at >= b.today_start AND o.created_at < b.today_end
 				  AND o.production_status != 'canceled' 
@@ -1296,7 +1320,8 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 			o.created_at, o.estimated_completion_at, o.completed_at,
 			COALESCE(o.payment_method, 'cash'), COALESCE(o.iron_option, false),
 			COALESCE(o.soap_option, 'shop_soap'), COALESCE(o.perfume_option, 'standard'),
-			COALESCE(o.drop_off_type, 'customer_drop'), COALESCE(o.is_express, false)
+			COALESCE(o.drop_off_type, 'customer_drop'), COALESCE(o.is_express, false),
+			COALESCE(o.weight_kg, 0)
 		FROM orders o
 		WHERE LOWER(o.tracking_token) = LOWER($1) OR LOWER(o.invoice_no) = LOWER($1)
 		LIMIT 1
@@ -1314,6 +1339,7 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 		&o.PaymentMethod, &o.IronOption,
 		&o.SoapOption, &o.PerfumeOption,
 		&o.DropOffType, &o.IsExpress,
+		&o.WeightKg,
 	)
 
 	if err != nil {
@@ -1374,9 +1400,11 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 					if o.ServiceName == "" {
 						o.ServiceName = it.ItemName
 						o.ServiceType = it.ItemName
-						o.WeightKg = it.Qty
 						o.UnitPrice = it.UnitPrice
 						o.BaseAmount = it.Subtotal
+					}
+					if o.WeightKg == 0 && strings.ToLower(it.Unit) == "kg" {
+						o.WeightKg = it.Qty
 					}
 
 					// Auto-correct corrupt legacy item subtotal if single item subtotal exceeds total_amount
