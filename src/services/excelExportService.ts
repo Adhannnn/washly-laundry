@@ -14,7 +14,6 @@ export interface FinancialMetricsForExport {
   unpaidOrdersCount: number;
   cashAmount: number;
   qrisAmount: number;
-  transferAmount: number;
   totalPeriodExpenses: number;
   netProfit: number;
   netCashIn: number;
@@ -130,11 +129,9 @@ export function buildFinancialReportSheets({
           : Math.max(0, order.totalAmount - (order.amountPaid || 0));
 
       const paymentMethodLabel =
-        order.paymentMethod === 'cash'
-          ? 'Tunai (Cash)'
-          : order.paymentMethod === 'qris'
+        order.paymentMethod === 'qris'
           ? 'QRIS'
-          : 'Transfer Bank';
+          : 'Tunai (Cash)';
 
       const paymentStatusLabel = order.paymentStatus === 'paid' ? 'LUNAS' : 'BELUM LUNAS';
 
@@ -698,22 +695,6 @@ export function buildFinancialReportSheets({
     },
     {
       value: calcPercentage(metrics.qrisAmount, metrics.totalRealCashIn),
-      align: 'center',
-    },
-  ]);
-
-  sheet3Rows.push([
-    {
-      value: 'Transfer Bank Langsung',
-    },
-    {
-      type: Number,
-      value: metrics.transferAmount,
-      format: '#,##0',
-      align: 'right',
-    },
-    {
-      value: calcPercentage(metrics.transferAmount, metrics.totalRealCashIn),
       align: 'center',
     },
   ]);

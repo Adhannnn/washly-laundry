@@ -209,7 +209,22 @@ class ApiService {
         customerAddress: o.customer_address,
         serviceType: o.service_type,
         serviceName: o.service_name,
-        weightKg: parseFloat(o.weight_kg) || 0,
+        selectedServices: Array.isArray(o.selectedServices) && o.selectedServices.length > 0
+          ? o.selectedServices
+          : (Array.isArray(o.items)
+              ? o.items
+                  .filter((it: any) => it.item_type === 'service')
+                  .map((it: any) => ({
+                    id: it.service_id || it.id || 'svc',
+                    name: it.item_name,
+                    price: Number(it.unit_price) || 0,
+                    amount: Number(it.subtotal) || 0,
+                    quantity: Number(it.qty) || 1,
+                    qtyText: `${it.qty} ${it.unit || 'kg'}`,
+                    pricingModel: it.unit === 'kg' ? 'per_kg' : 'per_mesin',
+                  }))
+              : []),
+        weightKg: parseFloat(o.weight_kg ?? o.weightKg) || 0,
         unitPrice: parseFloat(o.unit_price) || 0,
         baseAmount: parseFloat(o.base_amount) || 0,
         isExpress: Boolean(o.is_express),
@@ -221,7 +236,13 @@ class ApiService {
         perfumeOption: o.perfume_option,
         perfumeFee: parseFloat(o.perfume_fee) || 0,
         ironOption: Boolean(o.iron_option),
-        retailItems: o.retail_items || [],
+        retailItems: (o.retail_items || o.retailItems || []).map((it: any) => ({
+          itemId: it.itemId || it.product_id || it.service_id || it.id || '',
+          name: it.name || it.item_name || '',
+          quantity: Number(it.quantity ?? it.qty ?? 1),
+          unitPrice: Number(it.unitPrice ?? it.unit_price ?? 0),
+          totalPrice: Number(it.totalPrice ?? it.subtotal ?? (Number(it.quantity ?? it.qty ?? 1) * Number(it.unitPrice ?? it.unit_price ?? 0))),
+        })).filter((it: any) => it.name.trim() !== '' && it.quantity > 0),
         retailTotal: parseFloat(o.retail_total) || 0,
         subtotal: parseFloat(o.subtotal) || 0,
         discount: parseFloat(o.discount) || 0,
@@ -295,7 +316,22 @@ class ApiService {
         customerAddress: o.customer_address,
         serviceType: o.service_type,
         serviceName: o.service_name,
-        weightKg: parseFloat(o.weight_kg) || 0,
+        selectedServices: Array.isArray(o.selectedServices) && o.selectedServices.length > 0
+          ? o.selectedServices
+          : (Array.isArray(o.items)
+              ? o.items
+                  .filter((it: any) => it.item_type === 'service')
+                  .map((it: any) => ({
+                    id: it.service_id || it.id || 'svc',
+                    name: it.item_name,
+                    price: Number(it.unit_price) || 0,
+                    amount: Number(it.subtotal) || 0,
+                    quantity: Number(it.qty) || 1,
+                    qtyText: `${it.qty} ${it.unit || 'kg'}`,
+                    pricingModel: it.unit === 'kg' ? 'per_kg' : 'per_mesin',
+                  }))
+              : []),
+        weightKg: parseFloat(o.weight_kg ?? o.weightKg) || 0,
         unitPrice: parseFloat(o.unit_price) || 0,
         baseAmount: parseFloat(o.base_amount) || 0,
         isExpress: Boolean(o.is_express),
@@ -307,7 +343,13 @@ class ApiService {
         perfumeOption: o.perfume_option,
         perfumeFee: parseFloat(o.perfume_fee) || 0,
         ironOption: Boolean(o.iron_option),
-        retailItems: o.retail_items || [],
+        retailItems: (o.retail_items || o.retailItems || []).map((it: any) => ({
+          itemId: it.itemId || it.product_id || it.service_id || it.id || '',
+          name: it.name || it.item_name || '',
+          quantity: Number(it.quantity ?? it.qty ?? 1),
+          unitPrice: Number(it.unitPrice ?? it.unit_price ?? 0),
+          totalPrice: Number(it.totalPrice ?? it.subtotal ?? (Number(it.quantity ?? it.qty ?? 1) * Number(it.unitPrice ?? it.unit_price ?? 0))),
+        })).filter((it: any) => it.name.trim() !== '' && it.quantity > 0),
         retailTotal: parseFloat(o.retail_total) || 0,
         subtotal: parseFloat(o.subtotal) || 0,
         discount: parseFloat(o.discount) || 0,
@@ -984,7 +1026,6 @@ class ApiService {
         lowStockItemsCount: Number(data.lowStockItemsCount ?? data.low_stock_items_count ?? 0),
         cashRevenue: Number(data.cashRevenue ?? data.cash_revenue ?? 0),
         qrisRevenue: Number(data.qrisRevenue ?? data.qris_revenue ?? 0),
-        transferRevenue: Number(data.transferRevenue ?? data.transfer_revenue ?? 0),
         todayUnpaidRevenue: Number(data.todayUnpaidRevenue ?? data.today_unpaid_revenue ?? 0),
         todayDropOffOrdersCount: Number(data.todayDropOffOrdersCount ?? data.today_drop_off_orders_count ?? 0),
         todayDropOffRevenue: Number(data.todayDropOffRevenue ?? data.today_drop_off_revenue ?? 0),

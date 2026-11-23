@@ -321,20 +321,12 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 <span className="inline-flex items-center gap-1 text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-md font-semibold border border-cyan-200/60" title="Pembayaran QRIS yang diterima hari ini">
                   <CreditCard size={12} /> QRIS: {formatRupiah(summary?.qrisRevenue || 0)}
                 </span>
-                {(summary?.transferRevenue || 0) > 0 && (
-                  <span className="inline-flex items-center gap-1 text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md font-semibold border border-indigo-200/60" title="Transfer bank masuk hari ini">
-                    <Wallet size={12} /> Transfer: {formatRupiah(summary?.transferRevenue || 0)}
-                  </span>
-                )}
                 {(summary?.todayUnpaidRevenue || 0) > 0 && (
                   <span className="inline-flex items-center gap-1 text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md font-semibold border border-amber-200/60" title="Tagihan pesanan hari ini yang belum lunas (piutang berjalan)">
                     <Clock size={12} /> Belum Lunas: {formatRupiah(summary?.todayUnpaidRevenue || 0)}
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-slate-400 mt-2">
-                Total seluruh pesanan masuk hari ini (Tunai + QRIS + Belum Lunas).
-              </p>
             </div>
           </div>
 
@@ -401,9 +393,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               >
                 {formatRupiah(netProfitToday)}
               </div>
-              <p className="text-[11px] text-slate-400 mt-2">
-                Omset dikurangi pengeluaran operasional outlet hari ini.
-              </p>
             </div>
           </div>
         </div>
@@ -433,9 +422,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               <TrendingUp size={13} className="text-cyan-600" />
               <span>Bulan ini: <strong>{(summary?.monthKg || 0).toFixed(1)} kg</strong></span>
             </p>
-            <p className="text-[11px] text-slate-400 mt-1.5">
-              Berat cucian kiloan masuk hari ini.
-            </p>
           </div>
         </div>
 
@@ -461,9 +447,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               <TrendingUp size={13} className="text-indigo-600" />
               <span>Bulan ini: <strong>{monthDropOffCount} pesanan</strong></span>
             </p>
-            <p className="text-[11px] text-slate-400 mt-1.5">
-              Rekap pesanan titip & antar-jemput hari ini.
-            </p>
           </div>
         </div>
 
@@ -488,9 +471,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             <p className="text-xs text-slate-500 mt-2 flex items-center gap-1">
               <TrendingUp size={13} className="text-teal-600" />
               <span>Bulan ini: <strong>{formatRupiah(monthRetailRevenue)}</strong></span>
-            </p>
-            <p className="text-[11px] text-slate-400 mt-1.5">
-              Total omset penjualan produk retail hari ini.
             </p>
           </div>
         </div>
