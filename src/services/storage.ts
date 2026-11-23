@@ -717,8 +717,11 @@ class StorageService {
           todayRetailQty += 1;
         }
 
-        // Real collected payment breakdown & unpaid portion for today's orders
-        const collected = Math.min(order.totalAmount, Math.max(0, order.paymentStatus === 'paid' ? order.totalAmount : (order.amountPaid || 0)));
+        // Real collected payment breakdown & unpaid portion for today's orders (1:1 identical to Go backend query)
+        const effectivePaid = order.paymentStatus === 'paid' && (!order.amountPaid || order.amountPaid === 0)
+          ? order.totalAmount
+          : (order.amountPaid || 0);
+        const collected = Math.min(order.totalAmount, Math.max(0, effectivePaid));
         const unpaidPart = Math.max(0, order.totalAmount - collected);
         todayUnpaidRevenue += unpaidPart;
 
