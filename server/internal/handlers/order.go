@@ -123,6 +123,7 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 	orders := make([]models.Order, 0)
 	orderMap := make(map[string]int)
 	orderIDs := make([]string, 0)
+	hasDbWeight := make(map[string]bool)
 
 	for rows.Next() {
 		var o models.Order
@@ -143,6 +144,10 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 			o.CashierID = cashierID
 			o.Items = make([]models.OrderItem, 0)
 			o.RetailItems = make([]models.OrderItem, 0)
+
+			if o.WeightKg > 0 {
+				hasDbWeight[o.ID] = true
+			}
 
 			orderMap[o.ID] = len(orders)
 			orderIDs = append(orderIDs, o.ID)
@@ -179,8 +184,9 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 								orders[idx].UnitPrice = it.UnitPrice
 								orders[idx].BaseAmount = it.Subtotal
 							}
-							if orders[idx].WeightKg == 0 && strings.ToLower(it.Unit) == "kg" {
-								orders[idx].WeightKg = it.Qty
+							// Fallback for legacy orders where weight_kg was not explicitly stored in orders table
+							if !hasDbWeight[it.OrderID] && strings.ToLower(it.Unit) == "kg" {
+								orders[idx].WeightKg += it.Qty
 							}
 
 							if orders[idx].TotalAmount > 0 && it.Subtotal > orders[idx].TotalAmount {
@@ -1001,23 +1007,30 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 			),
 			-- 3. Cash collected today (from today's orders)
 			COALESCE(
-				(SELECT SUM(LEAST(o.total_amount, o.amount_paid)) FROM orders o, bounds b 
+				(SELECT SUM(LEAST(o.total_amount, CASE WHEN o.payment_status = 'paid' AND (o.amount_paid IS NULL OR o.amount_paid = 0) THEN o.total_amount ELSE COALESCE(o.amount_paid, 0) END)) 
+				 FROM orders o, bounds b 
 				 WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' 
-				   AND (LOWER(o.payment_method) LIKE '%cash%' OR LOWER(o.payment_method) LIKE '%tunai%' OR o.payment_method IS NULL OR o.payment_method = '' OR (LOWER(o.payment_method) NOT LIKE '%qris%' AND LOWER(o.payment_method) NOT LIKE '%transfer%' AND LOWER(o.payment_method) NOT LIKE '%bank%'))),
+				   AND NOT (
+				     LOWER(COALESCE(o.payment_method, '')) LIKE '%qris%' OR 
+				     LOWER(COALESCE(o.payment_method, '')) LIKE '%transfer%' OR 
+				     LOWER(COALESCE(o.payment_method, '')) LIKE '%bank%'
+				   )),
 				0
 			),
 			-- 4. QRIS collected today (from today's orders)
 			COALESCE(
-				(SELECT SUM(LEAST(o.total_amount, o.amount_paid)) FROM orders o, bounds b 
+				(SELECT SUM(LEAST(o.total_amount, CASE WHEN o.payment_status = 'paid' AND (o.amount_paid IS NULL OR o.amount_paid = 0) THEN o.total_amount ELSE COALESCE(o.amount_paid, 0) END)) 
+				 FROM orders o, bounds b 
 				 WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' 
-				   AND LOWER(o.payment_method) LIKE '%qris%'),
+				   AND LOWER(COALESCE(o.payment_method, '')) LIKE '%qris%'),
 				0
 			),
 			-- 5. Transfer collected today (from today's orders)
 			COALESCE(
-				(SELECT SUM(LEAST(o.total_amount, o.amount_paid)) FROM orders o, bounds b 
+				(SELECT SUM(LEAST(o.total_amount, CASE WHEN o.payment_status = 'paid' AND (o.amount_paid IS NULL OR o.amount_paid = 0) THEN o.total_amount ELSE COALESCE(o.amount_paid, 0) END)) 
+				 FROM orders o, bounds b 
 				 WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' 
-				   AND (LOWER(o.payment_method) LIKE '%transfer%' OR LOWER(o.payment_method) LIKE '%bank%')),
+				   AND (LOWER(COALESCE(o.payment_method, '')) LIKE '%transfer%' OR LOWER(COALESCE(o.payment_method, '')) LIKE '%bank%')),
 				0
 			),
 			-- 6. Today kg washed (excluding canceled): ONLY items with unit = 'kg' or order.weight_kg
@@ -1380,6 +1393,7 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 8. Fetch items for this order
+	hasDbWeight := o.WeightKg > 0
 	itemRows, err := h.DB.Pool.Query(ctx, `
 		SELECT id, order_id, item_type, service_id, product_id, item_name, qty, unit, unit_cost_price, unit_price, subtotal, COALESCE(notes, '')
 		FROM order_items WHERE order_id = $1
@@ -1403,8 +1417,9 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 						o.UnitPrice = it.UnitPrice
 						o.BaseAmount = it.Subtotal
 					}
-					if o.WeightKg == 0 && strings.ToLower(it.Unit) == "kg" {
-						o.WeightKg = it.Qty
+					// Fallback for legacy orders where weight_kg was not explicitly stored in orders table
+					if !hasDbWeight && strings.ToLower(it.Unit) == "kg" {
+						o.WeightKg += it.Qty
 					}
 
 					// Auto-correct corrupt legacy item subtotal if single item subtotal exceeds total_amount
