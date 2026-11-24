@@ -1,5 +1,5 @@
 import { LaundryOrder, StoreProfile } from '../types';
-import { formatRupiah, formatDateTime, getOrderTrackingUrl } from '../utils/formatters';
+import { formatRupiah, formatDateTime } from '../utils/formatters';
 
 export interface PrinterState {
   connected: boolean;
@@ -281,26 +281,32 @@ class PrinterService {
     b.divider();
 
     // 3. Rincian Cucian / Layanan Utama
+    const orderWeight = Number(order.weightKg ?? (order as any).weight_kg ?? 0);
     b.bold(true).text('RINCIAN CUCIAN:').feed().bold(false);
     if (order.selectedServices && order.selectedServices.length > 0) {
       for (const svc of order.selectedServices) {
         b.text(svc.name).feed();
+        const displayQty = svc.qtyText || (
+          svc.pricingModel === 'per_kg' || (svc.unit && svc.unit.toLowerCase() === 'kg')
+            ? `${orderWeight > 0 ? orderWeight : (svc.quantity || 1)} kg`
+            : `${svc.quantity || 1}x`
+        );
         b.twoColumns(
-          `  ${svc.qtyText || `${svc.quantity || 1}x`}`,
+          `  ${displayQty}`,
           formatRupiah(svc.amount || svc.price * (svc.quantity || 1))
         );
       }
     } else {
       b.text(order.serviceName).feed();
-      const qtyText = order.weightKg > 0 ? `${order.weightKg} kg` : 'Satuan';
+      const qtyText = orderWeight > 0 ? `${orderWeight} kg` : 'Satuan';
       const priceText = formatRupiah(
-        order.totalAmount - (order.retailItems?.reduce((s, i) => s + i.totalPrice, 0) || 0)
+        order.totalAmount - (order.retailItems?.reduce((s, i) => s + (i.totalPrice || (i as any).subtotal || 0), 0) || 0)
       );
       b.twoColumns(`  ${qtyText}`, priceText);
     }
 
-    if (order.weightKg && order.weightKg > 0) {
-      b.twoColumns('  Berat Timbangan', `${order.weightKg} kg`);
+    if (orderWeight > 0) {
+      b.twoColumns('  Berat Timbangan', `${orderWeight} kg`);
     }
 
     if (order.isExpress) {
@@ -311,10 +317,18 @@ class PrinterService {
     }
 
     // 4. Item Retail (Sabun / Minuman / Snack) jika ada
-    if (order.retailItems && order.retailItems.length > 0) {
+    const validRetailItems = (order.retailItems || []).map((it: any) => {
+      const name = it.name || it.item_name || '';
+      const qty = Number(it.quantity ?? it.qty ?? 0);
+      const unitPrice = Number(it.unitPrice ?? it.unit_price ?? 0);
+      const totalPrice = Number(it.totalPrice ?? it.subtotal ?? (qty * unitPrice));
+      return { name, quantity: qty, unitPrice, totalPrice };
+    }).filter((it) => it.name.trim() !== '' && it.quantity > 0 && !isNaN(it.totalPrice));
+
+    if (validRetailItems.length > 0) {
       b.feed();
       b.bold(true).text('TAMBAHAN / RETAIL:').feed().bold(false);
-      for (const item of order.retailItems) {
+      for (const item of validRetailItems) {
         b.text(item.name).feed();
         b.twoColumns(`  ${item.quantity}x @${formatRupiah(item.unitPrice)}`, formatRupiah(item.totalPrice));
       }
@@ -350,26 +364,16 @@ class PrinterService {
 
     b.divider();
 
-    // 7. QR Code Cek Resi / Tracking
-    const trackingUrl = getOrderTrackingUrl(order.invoiceNo);
-    b.alignCenter();
-    b.bold(true).text('SCAN UNTUK CEK STATUS:').feed().bold(false);
-    b.qrCode(trackingUrl);
-    b.feed();
-
-    b.divider();
-
-    // 8. Footer
+    // 7. Footer
     b.alignCenter();
     if (storeProfile.receiptFooterMessage) {
       b.text(storeProfile.receiptFooterMessage).feed();
     } else {
       b.text('Terima kasih atas kunjungan Anda!').feed();
-      b.text('Pakaian bersih & wangi bersama kami').feed();
     }
 
-    // Feed lines past the serrated tear bar of Eppos EP-5881
-    b.feed(4);
+    // Feed lines past the serrated tear bar of Eppos EP-5881 (struk pendek & hemat kertas)
+    b.feed(2);
 
     await this.write(b.build());
     return true;
@@ -391,7 +395,6 @@ class PrinterService {
     totalUnpaidReceivables: number;
     cashAmount: number;
     qrisAmount: number;
-    transferAmount: number;
     cashBalanceInDrawer: number;
     storeProfile: StoreProfile;
   }): Promise<boolean> {
@@ -450,11 +453,7 @@ class PrinterService {
 
     // 5. Pembayaran Digital / Non-Tunai
     b.bold(true).text('NON-TUNAI (DIGITAL):').feed().bold(false);
-    b.twoColumns('1. QRIS', formatRupiah(data.qrisAmount));
-    b.twoColumns('2. Transfer Bank', formatRupiah(data.transferAmount));
-    b.bold(true);
-    b.twoColumns('Total Digital', formatRupiah(data.qrisAmount + data.transferAmount));
-    b.bold(false);
+    b.twoColumns('QRIS', formatRupiah(data.qrisAmount));
 
     b.divider();
 

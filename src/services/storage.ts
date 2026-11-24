@@ -448,6 +448,17 @@ class StorageService {
     localStorage.setItem(KEYS.ORDERS, JSON.stringify(orders));
   }
 
+  saveOrder(order: LaundryOrder): void {
+    const orders = this.getOrders();
+    const existingIndex = orders.findIndex(o => o.id === order.id);
+    if (existingIndex >= 0) {
+      orders[existingIndex] = order;
+    } else {
+      orders.unshift(order);
+    }
+    this.saveOrders(orders);
+  }
+
   generateInvoiceNumber(): string {
     const date = new Date();
     const y = date.getFullYear().toString().slice(-2);
@@ -664,6 +675,7 @@ class StorageService {
     let monthKg = 0;
     let cashRevenue = 0;
     let qrisRevenue = 0;
+    let todayUnpaidRevenue = 0;
     let unpaidOrdersCount = 0;
     let unpaidTotalAmount = 0;
     let readyOrdersCount = 0;
@@ -672,6 +684,10 @@ class StorageService {
     let todayDropOffRevenue = 0;
     let monthDropOffOrdersCount = 0;
     let monthDropOffRevenue = 0;
+    let todayRetailRevenue = 0;
+    let todayRetailQty = 0;
+    let monthRetailRevenue = 0;
+    let monthRetailQty = 0;
 
     orders.forEach(order => {
       if (order.status === 'canceled') return;
@@ -681,34 +697,61 @@ class StorageService {
       const isDropOff = isDropOffOrder(order);
 
       // Omset (Gross Revenue) & Weight: Count all valid, non-canceled transactions (including Drop-Off)
+      const validWeight = (typeof order.weightKg === 'number' && !isNaN(order.weightKg) && order.weightKg > 0) ? order.weightKg : 0;
       if (orderDate === todayStr) {
         todayRevenue += order.totalAmount;
-        todayKg += order.weightKg || 0;
+        todayKg += validWeight;
         if (isDropOff) {
           todayDropOffOrdersCount++;
           todayDropOffRevenue += order.totalAmount;
         }
+
+        // Retail breakdown for today
+        if (order.retailTotal && order.retailTotal > 0) {
+          todayRetailRevenue += order.retailTotal;
+        }
+        if (order.retailItems && order.retailItems.length > 0) {
+          todayRetailQty += order.retailItems.reduce((sum, item) => sum + (item.quantity || 1), 0);
+        } else if ((order.retailTotal || 0) > 0) {
+          todayRetailQty += 1;
+        }
+
+        // Real collected payment breakdown & unpaid portion for today's orders (1:1 identical to Go backend query)
+        const effectivePaid = order.paymentStatus === 'paid' && (!order.amountPaid || order.amountPaid === 0)
+          ? order.totalAmount
+          : (order.amountPaid || 0);
+        const collected = Math.min(order.totalAmount, Math.max(0, effectivePaid));
+        const unpaidPart = Math.max(0, order.totalAmount - collected);
+        todayUnpaidRevenue += unpaidPart;
+
+        if (collected > 0) {
+          const pm = (order.paymentMethod || '').toLowerCase();
+          if (pm.includes('qris')) {
+            qrisRevenue += collected;
+          } else {
+            cashRevenue += collected;
+          }
+        }
       }
       if (orderMonth === monthStr) {
         monthRevenue += order.totalAmount;
-        monthKg += order.weightKg || 0;
+        monthKg += validWeight;
         if (isDropOff) {
           monthDropOffOrdersCount++;
           monthDropOffRevenue += order.totalAmount;
         }
-      }
 
-      // Collected money breakdown (Physical Cash & QRIS)
-      const collected = order.paymentStatus === 'paid' ? order.totalAmount : (order.amountPaid || 0);
-      if (orderDate === todayStr && collected > 0) {
-        if (order.paymentMethod === 'cash') {
-          cashRevenue += collected;
-        } else if (order.paymentMethod === 'qris') {
-          qrisRevenue += collected;
+        if (order.retailTotal && order.retailTotal > 0) {
+          monthRetailRevenue += order.retailTotal;
+        }
+        if (order.retailItems && order.retailItems.length > 0) {
+          monthRetailQty += order.retailItems.reduce((sum, item) => sum + (item.quantity || 1), 0);
+        } else if ((order.retailTotal || 0) > 0) {
+          monthRetailQty += 1;
         }
       }
 
-      // Receivables tracking (Unpaid / Partial)
+      // Receivables tracking (All active unpaid / partial orders across outlet history)
       if (order.paymentStatus !== 'paid') {
         unpaidOrdersCount++;
         unpaidTotalAmount += Math.max(0, order.totalAmount - (order.amountPaid || 0));
@@ -759,10 +802,15 @@ class StorageService {
       lowStockItemsCount,
       cashRevenue,
       qrisRevenue,
+      todayUnpaidRevenue,
       todayDropOffOrdersCount,
       todayDropOffRevenue,
       monthDropOffOrdersCount,
       monthDropOffRevenue,
+      todayRetailRevenue,
+      todayRetailQty,
+      monthRetailRevenue,
+      monthRetailQty,
     };
   }
 

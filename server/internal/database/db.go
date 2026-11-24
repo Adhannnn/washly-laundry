@@ -19,6 +19,11 @@ func Connect(ctx context.Context, databaseURL string) (*DB, error) {
 		return nil, fmt.Errorf("failed to parse database config: %w", err)
 	}
 
+	if config.ConnConfig.RuntimeParams == nil {
+		config.ConnConfig.RuntimeParams = make(map[string]string)
+	}
+	config.ConnConfig.RuntimeParams["timezone"] = "Asia/Jakarta"
+
 	// Optimize connection pool for 2-core low-RAM server
 	config.MaxConns = 15
 	config.MinConns = 2

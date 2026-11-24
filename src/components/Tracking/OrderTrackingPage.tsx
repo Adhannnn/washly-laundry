@@ -233,9 +233,6 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
             <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
               Lacak Status Cucian Real-Time
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500">
-              Pantau progres cucian Anda dengan memasukkan nomor nota/token dan 4 digit terakhir nomor WhatsApp terdaftar.
-            </p>
           </div>
 
           <form onSubmit={handleSearchSubmit} className="max-w-xl mx-auto space-y-3">

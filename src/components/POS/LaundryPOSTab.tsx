@@ -579,7 +579,8 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     );
     const estimatedCompletionAt = new Date(now.getTime() + maxEstMinutes * 60000).toISOString();
 
-    const orderWeight = weightKg;
+    const parsedInput = parseFloat(weightInput.replace(',', '.'));
+    const orderWeight = !isNaN(parsedInput) && parsedInput > 0 ? Math.round(parsedInput * 10) / 10 : weightKg;
     const combinedServiceName = selectedServices.map((s) => `${s.quantity}x ${s.name}`).join(' + ');
     const primaryServiceType = selectedServices[0]?.id || 'custom';
 
@@ -616,11 +617,12 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
           name: s.name,
           price: s.price,
           amount: s.amount,
-          quantity: s.quantity,
+          quantity: s.pricingModel === 'per_kg' ? orderWeight : s.quantity,
           qtyText: s.qtyText,
           pricingModel: s.pricingModel,
         })),
         weightKg: orderWeight,
+        weight_kg: orderWeight,
         unitPrice: primaryUnitPrice,
         baseAmount,
         isExpress: isExpressOrder,
@@ -2205,9 +2207,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                   <h3 className="font-bold text-sm sm:text-base text-white">
                     Konfirmasi Transaksi Laundry
                   </h3>
-                  <p className="text-[11px] text-slate-300">
-                    Periksa kembali rincian cucian & pembayaran sebelum disimpan
-                  </p>
                 </div>
               </div>
               <button

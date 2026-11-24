@@ -9,12 +9,10 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { LaundryOrder, StoreProfile } from '../../types';
-import QRCode from 'qrcode';
 import {
   formatRupiah,
   formatDateTime,
   generateWhatsAppReceiptUrl,
-  getOrderTrackingUrl,
 } from '../../utils/formatters';
 import { printerService, PrinterState } from '../../services/printerService';
 import { notify } from '../../services/notification';
@@ -35,26 +33,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   const [isBluetoothPrinting, setIsBluetoothPrinting] = useState<boolean>(false);
   const [printError, setPrintError] = useState<string | null>(null);
   const [printSuccess, setPrintSuccess] = useState<boolean>(false);
-  const [trackingQrUrl, setTrackingQrUrl] = useState<string | null>(null);
   const autoPrintTriggered = useRef<boolean>(false);
-
-  const trackingUrl = order ? getOrderTrackingUrl(order.invoiceNo) : '';
-
-  useEffect(() => {
-    if (order?.invoiceNo) {
-      QRCode.toDataURL(trackingUrl, {
-        width: 160,
-        margin: 1,
-        color: {
-          dark: '#000000',
-          light: '#ffffff',
-        },
-        errorCorrectionLevel: 'M',
-      })
-        .then((url) => setTrackingQrUrl(url))
-        .catch((err) => console.error('[QR Generation Error]:', err));
-    }
-  }, [order?.invoiceNo, trackingUrl]);
 
   useEffect(() => {
     const unsubscribe = printerService.subscribe((state) => {
@@ -192,7 +171,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
         {/* Printable Struk Kasir / Customer Receipt (58mm Optimized) */}
         <div
           id="thermal-receipt"
-          className="p-5 font-mono text-xs text-slate-800 space-y-3.5 max-h-[55vh] overflow-y-auto bg-slate-50/50"
+          className="p-5 font-mono text-xs text-slate-800 space-y-2.5 max-h-[55vh] overflow-y-auto bg-slate-50/50"
         >
           <div className="text-center space-y-0.5 pb-1">
             <h4 className="font-black text-sm tracking-tight text-slate-900">
@@ -209,7 +188,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             )}
           </div>
 
-          <div className="border-t border-b border-dashed border-slate-300 py-2.5 space-y-1">
+          <div className="border-t border-b border-dashed border-slate-300 py-2 space-y-1">
             <div className="flex justify-between">
               <span className="text-slate-500">No. Nota:</span>
               <span className="font-bold text-slate-900">{order.invoiceNo}</span>
@@ -233,77 +212,105 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
           {/* Service items */}
           <div className="space-y-1.5">
             {order.selectedServices && order.selectedServices.length > 0 ? (
-              order.selectedServices.map((svc, idx) => (
-                <div key={idx} className="pb-1 border-b border-slate-200/60 last:border-0 last:pb-0">
-                  <div className="flex justify-between font-bold text-slate-900">
-                    <span>{svc.name}</span>
-                    <span className="tabular-nums">
-                      {formatRupiah(svc.amount || svc.price * (svc.quantity || 1))}
-                    </span>
+              order.selectedServices.map((svc, idx) => {
+                const orderWeight = Number(order.weightKg ?? (order as any).weight_kg ?? 0);
+                const displayQty = svc.qtyText || (
+                  svc.pricingModel === 'per_kg' || (svc.unit && svc.unit.toLowerCase() === 'kg')
+                    ? `${orderWeight > 0 ? orderWeight : (svc.quantity || 1)} kg`
+                    : `${svc.quantity || 1}`
+                );
+                return (
+                  <div key={idx} className="pb-1 border-b border-slate-200/60 last:border-0 last:pb-0">
+                    <div className="flex justify-between font-bold text-slate-900">
+                      <span>{svc.name}</span>
+                      <span className="tabular-nums">
+                        {formatRupiah(svc.amount || svc.price * (svc.quantity || 1))}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-[11px] text-slate-500">
+                      <span>
+                        {displayQty} &times; {formatRupiah(svc.price)}
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex justify-between text-[11px] text-slate-500">
-                    <span>
-                      {svc.qtyText || `${svc.quantity || 1}`} &times; {formatRupiah(svc.price)}
-                    </span>
-                  </div>
-                </div>
-              ))
+                );
+              })
             ) : (
               <div className="flex justify-between font-bold text-slate-900">
                 <span>{order.serviceName}</span>
                 <span className="tabular-nums">
                   {formatRupiah(
                     order.totalAmount -
-                      (order.retailItems?.reduce((acc, item) => acc + item.totalPrice, 0) || 0)
+                      (order.retailItems?.reduce((acc, item) => acc + (item.totalPrice || (item as any).subtotal || 0), 0) || 0)
                   )}
                 </span>
               </div>
             )}
 
             {/* Retail items */}
-            {order.retailItems && order.retailItems.length > 0 && (
-              <div className="pt-1 border-t border-slate-200/60 space-y-1">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                  Produk Retail / Tambahan:
-                </span>
-                {order.retailItems.map((item, idx) => (
-                  <div key={idx} className="flex justify-between text-[11px]">
-                    <span className="text-slate-700">
-                      {item.quantity}x {item.name}
-                    </span>
-                    <span className="font-semibold text-slate-900 tabular-nums">
-                      {formatRupiah(item.totalPrice)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
+            {(() => {
+              const validRetailItems = (order.retailItems || []).map((it: any) => {
+                const name = it.name || it.item_name || '';
+                const qty = Number(it.quantity ?? it.qty ?? 0);
+                const unitPrice = Number(it.unitPrice ?? it.unit_price ?? 0);
+                const totalPrice = Number(it.totalPrice ?? it.subtotal ?? (qty * unitPrice));
+                return { name, quantity: qty, unitPrice, totalPrice };
+              }).filter((it) => it.name.trim() !== '' && it.quantity > 0 && !isNaN(it.totalPrice));
+
+              if (validRetailItems.length === 0) return null;
+
+              return (
+                <div className="pt-1 border-t border-slate-200/60 space-y-1">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                    Produk Retail / Tambahan:
+                  </span>
+                  {validRetailItems.map((item, idx) => (
+                    <div key={idx} className="flex justify-between text-[11px]">
+                      <span className="text-slate-700">
+                        {item.quantity}x {item.name}
+                      </span>
+                      <span className="font-semibold text-slate-900 tabular-nums">
+                        {formatRupiah(item.totalPrice)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
 
           {/* Options summary */}
-          <div className="border-t border-dashed border-slate-300 py-2 space-y-1 text-[11px] text-slate-600">
-            {order.weightKg > 0 && (
-              <div className="flex justify-between items-center bg-cyan-50/70 px-2 py-1 rounded border border-cyan-100">
-                <span className="font-semibold text-cyan-950">Berat Timbangan:</span>
-                <span className="font-black text-cyan-800 text-xs tabular-nums">{order.weightKg} kg</span>
+          {(() => {
+            const displayWeight = Number(order.weightKg ?? (order as any).weight_kg ?? 0);
+            const hasOptions = displayWeight > 0 || order.isExpress || order.ironOption;
+            if (!hasOptions) return null;
+
+            return (
+              <div className="border-t border-dashed border-slate-300 py-1.5 space-y-1 text-[11px] text-slate-600">
+                {displayWeight > 0 && (
+                  <div className="flex justify-between items-center bg-cyan-50/70 px-2 py-1 rounded border border-cyan-100">
+                    <span className="font-semibold text-cyan-950">Berat Timbangan:</span>
+                    <span className="font-black text-cyan-800 text-xs tabular-nums">{displayWeight} kg</span>
+                  </div>
+                )}
+                {order.isExpress && (
+                  <div className="flex justify-between text-amber-700 font-bold">
+                    <span>Layanan:</span>
+                    <span>Prioritas Kilat (Express)</span>
+                  </div>
+                )}
+                {order.ironOption && (
+                  <div className="flex justify-between">
+                    <span>Setrika:</span>
+                    <span className="font-medium">Ya (Rapi)</span>
+                  </div>
+                )}
               </div>
-            )}
-            {order.isExpress && (
-              <div className="flex justify-between text-amber-700 font-bold">
-                <span>Layanan:</span>
-                <span>Prioritas Kilat (Express)</span>
-              </div>
-            )}
-            {order.ironOption && (
-              <div className="flex justify-between">
-                <span>Setrika:</span>
-                <span className="font-medium">Ya (Rapi)</span>
-              </div>
-            )}
-          </div>
+            );
+          })()}
 
           {/* Payment summary */}
-          <div className="border-t border-b border-dashed border-slate-300 py-2.5 space-y-1">
+          <div className="border-t border-dashed border-slate-300 py-2 space-y-1">
             <div className="flex justify-between text-sm font-extrabold text-slate-900">
               <span>Total Tagihan:</span>
               <span className="tabular-nums text-cyan-800">{formatRupiah(order.totalAmount)}</span>
@@ -325,33 +332,18 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                   <span>Dibayar:</span>
                   <span className="tabular-nums">{formatRupiah(order.amountPaid)}</span>
                 </div>
-                <div className="flex justify-between text-[11px] text-slate-500">
-                  <span>Kembalian:</span>
-                  <span className="tabular-nums">{formatRupiah(order.change || 0)}</span>
-                </div>
+                {order.change && order.change > 0 && (
+                  <div className="flex justify-between text-[11px] text-slate-500">
+                    <span>Kembalian:</span>
+                    <span className="tabular-nums">{formatRupiah(order.change || 0)}</span>
+                  </div>
+                )}
               </>
             )}
           </div>
 
-          {/* Tracking QR Code Section for Struk Kasir */}
-          <div className="border-t border-dashed border-slate-300 pt-3 pb-1 flex flex-col items-center justify-center text-center">
-            <p className="text-[10px] font-bold text-slate-800 uppercase tracking-wider mb-1.5">
-              Scan untuk Lacak Cucian
-            </p>
-            {trackingQrUrl ? (
-              <img
-                src={trackingQrUrl}
-                alt={`QR Lacak Nota ${order.invoiceNo}`}
-                className="w-24 h-24 mx-auto object-contain bg-white p-1 rounded border border-slate-200"
-              />
-            ) : (
-              <div className="w-24 h-24 bg-slate-100 flex items-center justify-center text-[10px] text-slate-400 font-mono">
-                Membuat QR...
-              </div>
-            )}
-          </div>
-
-          <div className="border-t border-dashed border-slate-300 pt-2 text-center text-[11px] text-slate-500 leading-relaxed">
+          {/* Estimasi Selesai & Footer */}
+          <div className="border-t border-dashed border-slate-300 pt-2 text-center text-[11px] text-slate-500 leading-relaxed space-y-0.5">
             <p className="font-bold text-slate-700">
               Estimasi Selesai: {formatDateTime(order.estimatedCompletionAt)}
             </p>

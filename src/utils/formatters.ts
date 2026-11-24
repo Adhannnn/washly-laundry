@@ -123,27 +123,43 @@ export const generateWhatsAppReceiptUrl = (
   const phone = normalizeWhatsApp(order.customerPhone);
   const statusBayar = order.paymentStatus === 'paid' ? '✅ LUNAS' : '⚠️ BELUM LUNAS (Bayar saat ambil)';
   
+  const validRetailItems = (order.retailItems || []).map((it: any) => {
+    const name = it.name || it.item_name || '';
+    const qty = Number(it.quantity ?? it.qty ?? 0);
+    const unitPrice = Number(it.unitPrice ?? it.unit_price ?? 0);
+    const totalPrice = Number(it.totalPrice ?? it.subtotal ?? (qty * unitPrice));
+    return { name, quantity: qty, unitPrice, totalPrice };
+  }).filter((it) => it.name.trim() !== '' && it.quantity > 0 && !isNaN(it.totalPrice));
+
   let retailDetails = '';
-  if (order.retailItems && order.retailItems.length > 0) {
-    retailDetails = '\n*Item Tambahan:*' + order.retailItems.map(
+  if (validRetailItems.length > 0) {
+    retailDetails = '\n*Item Tambahan:*' + validRetailItems.map(
       item => `\n- ${item.name} (${item.quantity}x): ${formatRupiah(item.totalPrice)}`
     ).join('');
   }
 
+  const orderWeight = Number(order.weightKg ?? (order as any).weight_kg ?? 0);
   const isMachine = ['wash_wet', 'dry_only', 'wash_dry'].includes(order.serviceType) || (order.serviceName || '').toLowerCase().includes('mesin');
   const isPcs = ['bedcover_small', 'bedcover_large', 'blanket'].includes(order.serviceType);
-  const machineCount = Math.max(1, Math.ceil((order.weightKg || 0) / 10));
+  const machineCount = Math.max(1, Math.ceil((orderWeight || 0) / 10));
   const qtyLabel = isMachine
-    ? `${order.weightKg > 0 ? `${order.weightKg} kg • ` : ''}${machineCount} Mesin (Kapasitas maks. ${machineCount * 10} kg) @ ${formatRupiah(order.unitPrice)}/mesin`
+    ? `${orderWeight > 0 ? `${orderWeight} kg • ` : ''}${machineCount} Mesin (Kapasitas maks. ${machineCount * 10} kg) @ ${formatRupiah(order.unitPrice)}/mesin`
     : isPcs
-    ? `${order.weightKg} potong @ ${formatRupiah(order.unitPrice)}/potong`
-    : `${order.weightKg} kg @ ${formatRupiah(order.unitPrice)}/kg`;
+    ? `${orderWeight} potong @ ${formatRupiah(order.unitPrice)}/potong`
+    : `${orderWeight} kg @ ${formatRupiah(order.unitPrice)}/kg`;
 
   let serviceDetails = `• Layanan: ${order.serviceName}\n• Timbangan / Kuantitas: ${qtyLabel}`;
   if (order.selectedServices && order.selectedServices.length > 0) {
     serviceDetails = '*LAYANAN DIPILIH:*' + order.selectedServices.map(
-      s => `\n- ${s.name} (${s.qtyText}): ${formatRupiah(s.amount)}`
-    ).join('') + (order.weightKg > 0 ? `\n• Berat Timbangan: ${order.weightKg} kg` : '');
+      s => {
+        const displayQty = s.qtyText || (
+          s.pricingModel === 'per_kg' || (s.unit && s.unit.toLowerCase() === 'kg')
+            ? `${orderWeight > 0 ? orderWeight : (s.quantity || 1)} kg`
+            : `${s.quantity || 1}x`
+        );
+        return `\n- ${s.name} (${displayQty}): ${formatRupiah(s.amount || s.price * (s.quantity || 1))}`;
+      }
+    ).join('') + (orderWeight > 0 ? `\n• Berat Timbangan: ${orderWeight} kg` : '');
   }
 
   const message = `*NOTA TRANSAKSI - ${store.storeName.toUpperCase()}*
@@ -197,9 +213,11 @@ export const generateReadyWhatsAppUrl = (
     ? '✅ Sudah Lunas' 
     : `⚠️ Belum Lunas (Mohon siapkan uang pas: *${formatRupiah(order.totalAmount)}*)`;
 
+  const notifWeight = Number(order.weightKg ?? (order as any).weight_kg ?? 0);
+  const weightLabel = notifWeight > 0 ? `(*${notifWeight} kg* - ${order.serviceName})` : `(${order.serviceName})`;
   const message = `Halo Kak *${order.customerName}* 👋
 
-Kabar gembira! Cucian pakaian Anda di *${store.storeName}* dengan No. Nota *${order.invoiceNo}* (*${order.weightKg} kg* - ${order.serviceName}) sudah *SELESAI & WANGI* ✨
+Kabar gembira! Cucian pakaian Anda di *${store.storeName}* dengan No. Nota *${order.invoiceNo}* ${weightLabel} sudah *SELESAI & WANGI* ✨
 
 Status Pembayaran: ${statusBayar}
 
