@@ -56,11 +56,11 @@ Lakukan code review terhadap git diff dari Pull Request berikut secara teliti, k
 
 ATURAN SEVERITY GATE & EVALUASI KEPARAHAN:
 Evaluasi seluruh kode dan tentukan TINGKAT KEPARAHAN TERTINGGI (HIGHEST SEVERITY) dari temuan Anda:
-- CRITICAL: Celah keamanan parah (SQL Injection, kredensial/rahasia bocor, command injection), potensi data loss permanen, atau fatal crash sistem.
-- HIGH: Bug logika berat yang merusak alur aplikasi, komponen utama rusak/blank, unhandled exception fatal saat runtime, atau type error berbahaya.
-- MEDIUM: Masalah performa, memory leak kecil, infinite re-render potensial, atau edge case input kosong yang belum ditangani.
-- LOW: Saran clean code, styling minor, konsistensi penamaan variabel, typo komentar.
-- NONE: Kode bersih, rapi, aman, dan tidak ditemukan bug sama sekali.
+- CRITICAL: Celah keamanan parah (SQL Injection, kredensial/rahasia bocor, command injection), potensi data loss permanen, atau fatal crash sistem. (Status Review: GAGAL)
+- HIGH: Bug logika berat yang merusak alur aplikasi, komponen utama rusak/blank, unhandled exception fatal saat runtime, atau type error berbahaya. (Status Review: GAGAL)
+- MEDIUM: Masalah performa, memory leak kecil, infinite re-render potensial, atau edge case input kosong yang belum ditangani. (Status Review: LOLOS)
+- LOW: Saran clean code, styling minor, konsistensi penamaan variabel, typo komentar. (Status Review: LOLOS)
+- NONE: Kode bersih, rapi, aman, dan tidak ditemukan bug sama sekali. (Status Review: LOLOS)
 
 PENTING:
 - Jika bagian akhir diff terpotong dengan tanda runner note, itu adalah batas payload review runner dan BUKAN EOF truncation atau incomplete code pada repo. Jangan laporkan pemotongan diff runner sebagai bug!
@@ -76,7 +76,7 @@ Format output review WAJIB dalam Markdown rapi berbahasa Indonesia:
 
 ### 🚦 Ringkasan Gate & Status Keparahan
 - **Tingkat Keparahan Tertinggi:** [CRITICAL / HIGH / MEDIUM / LOW / NONE]
-- **Status Review:** [❌ GAGAL (Wajib Diperbaiki Sebelum Merge) / ✅ LOLOS (Aman di-merge)]
+- **Status Review:** [❌ GAGAL (Wajib Diperbaiki Sebelum Merge) / ✅ LOLOS (Aman di-merge)] *(Tulis "❌ GAGAL" jika CRITICAL/HIGH, atau "✅ LOLOS" jika MEDIUM/LOW/NONE)*
 
 ### 📋 Ringkasan Perubahan
 (1-2 kalimat menjelaskan apa yang diubah/ditambahkan)

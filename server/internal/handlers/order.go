@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -417,6 +418,10 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	if weightKg == 0 {
 		weightKg, _ = getFloat(body["weightKg"])
 	}
+	if weightKg < 0 || weightKg > 1000 || math.IsNaN(weightKg) || math.IsInf(weightKg, 0) {
+		utils.RespondError(w, http.StatusBadRequest, "Berat cucian (weight_kg) tidak valid. Harus antara 0 dan 1000 kg.")
+		return
+	}
 	unitPrice, _ := getFloat(body["unit_price"])
 	if unitPrice == 0 {
 		unitPrice, _ = getFloat(body["unitPrice"])
@@ -550,7 +555,16 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		prodID, _ := itMap["id"].(string)
+		if prodID == "" {
+			prodID, _ = itMap["itemId"].(string)
+			if prodID == "" {
+				prodID, _ = itMap["product_id"].(string)
+			}
+		}
 		prodName, _ := itMap["name"].(string)
+		if prodName == "" {
+			prodName, _ = itMap["item_name"].(string)
+		}
 		qty, _ := getFloat(itMap["quantity"])
 		if qty == 0 {
 			qty, _ = getFloat(itMap["qty"])
@@ -560,11 +574,23 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			price, _ = getFloat(itMap["sellingPrice"])
 			if price == 0 {
 				price, _ = getFloat(itMap["price"])
+				if price == 0 {
+					price, _ = getFloat(itMap["unit_price"])
+					if price == 0 {
+						price, _ = getFloat(itMap["unitPrice"])
+					}
+				}
 			}
 		}
 		itemSubtotal, _ := getFloat(itMap["subtotal"])
 		if itemSubtotal == 0 {
-			itemSubtotal = qty * price
+			itemSubtotal, _ = getFloat(itMap["total_price"])
+			if itemSubtotal == 0 {
+				itemSubtotal, _ = getFloat(itMap["totalPrice"])
+				if itemSubtotal == 0 {
+					itemSubtotal = qty * price
+				}
+			}
 		}
 
 		if qty > 0 {

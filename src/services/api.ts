@@ -3,6 +3,8 @@
 
 import {
   LaundryOrder,
+  OrderItemRetail,
+  SelectedServiceItem,
   InventoryItem,
   PricingConfig,
   StoreProfile,
@@ -72,6 +74,114 @@ export const getBackendApiUrl = (): string => {
 export const setBackendApiUrl = (url: string): void => {
   localStorage.setItem(API_URL_KEY, url.trim().replace(/\/$/, ''));
 };
+
+function parseSafeNumber(val: any, fallback = 0): number {
+  if (val === null || val === undefined || val === '') return fallback;
+  const num = typeof val === 'number' ? val : parseFloat(String(val).replace(/[^0-9.-]+/g, ''));
+  return Number.isFinite(num) ? num : fallback;
+}
+
+export function mapOrderFromApi(o: any): LaundryOrder {
+  const rawServices = Array.isArray(o.selectedServices) && o.selectedServices.length > 0
+    ? o.selectedServices
+    : (Array.isArray(o.items)
+        ? o.items.filter((it: any) => it.item_type === 'service')
+        : []);
+
+  const selectedServices: SelectedServiceItem[] = rawServices.map((it: any) => {
+    const qty = Math.max(1, parseSafeNumber(it.quantity ?? it.qty, 1));
+    const price = Math.max(0, parseSafeNumber(it.price ?? it.unit_price ?? it.unitPrice, 0));
+    let amount = parseSafeNumber(it.amount ?? it.subtotal, NaN);
+    if (!Number.isFinite(amount) || (amount <= 0 && price > 0)) {
+      amount = qty * price;
+    }
+    const unit = String(it.unit || (it.pricingModel === 'per_kg' ? 'kg' : 'mesin'));
+
+    return {
+      id: String(it.service_id || it.id || 'svc'),
+      name: String(it.name || it.item_name || 'Layanan'),
+      price,
+      amount: Number.isFinite(amount) ? amount : 0,
+      quantity: qty,
+      qtyText: it.qtyText || `${qty} ${unit}`,
+      pricingModel: it.pricingModel || (unit === 'kg' ? 'per_kg' : 'per_mesin'),
+    };
+  });
+
+  const rawRetail = Array.isArray(o.retail_items) && o.retail_items.length > 0
+    ? o.retail_items
+    : (Array.isArray(o.retailItems) && o.retailItems.length > 0
+        ? o.retailItems
+        : (Array.isArray(o.items)
+            ? o.items.filter((it: any) => it.item_type === 'product')
+            : []));
+
+  const retailItems: OrderItemRetail[] = rawRetail
+    .map((it: any) => {
+      const quantity = Math.max(1, parseSafeNumber(it.quantity ?? it.qty, 1));
+      const unitPrice = Math.max(0, parseSafeNumber(it.unitPrice ?? it.unit_price ?? it.price ?? it.selling_price ?? it.sellingPrice, 0));
+
+      let totalPrice = parseSafeNumber(it.totalPrice ?? it.total_price ?? it.subtotal, NaN);
+      if (!Number.isFinite(totalPrice) || (totalPrice <= 0 && unitPrice > 0)) {
+        totalPrice = quantity * unitPrice;
+      }
+
+      return {
+        itemId: String(it.itemId || it.product_id || it.service_id || it.id || ''),
+        name: String(it.name || it.item_name || '').trim(),
+        quantity,
+        unitPrice,
+        totalPrice: Number.isFinite(totalPrice) ? totalPrice : 0,
+      };
+    })
+    .filter((it: OrderItemRetail) => it.name !== '' && it.quantity > 0 && Number.isFinite(it.totalPrice));
+
+  const calculatedRetailTotal = retailItems.reduce((sum, item) => sum + item.totalPrice, 0);
+  const rawRetailTotal = parseSafeNumber(o.retail_total ?? o.retailTotal, NaN);
+  const retailTotal = Number.isFinite(rawRetailTotal) && rawRetailTotal > 0 ? rawRetailTotal : calculatedRetailTotal;
+
+  const paymentMethod: PaymentMethod = (o.payment_method === 'qris' || o.paymentMethod === 'qris') ? 'qris' : 'cash';
+
+  return {
+    id: String(o.id || ''),
+    invoiceNo: String(o.invoice_no || o.invoiceNo || ''),
+    customerName: String(o.customer_name || o.customerName || ''),
+    customerPhone: String(o.customer_phone || o.customerPhone || ''),
+    customerAddress: String(o.customer_address || o.customerAddress || ''),
+    serviceType: String(o.service_type || o.serviceType || ''),
+    serviceName: String(o.service_name || o.serviceName || ''),
+    selectedServices,
+    weightKg: parseSafeNumber(o.weight_kg ?? o.weightKg, 0),
+    unitPrice: parseSafeNumber(o.unit_price ?? o.unitPrice, 0),
+    baseAmount: parseSafeNumber(o.base_amount ?? o.baseAmount, 0),
+    isExpress: Boolean(o.is_express ?? o.isExpress),
+    expressFee: parseSafeNumber(o.express_fee ?? o.expressFee, 0),
+    dropOffType: o.drop_off_type ?? o.dropOffType ?? 'customer_drop',
+    dropOffFee: parseSafeNumber(o.drop_off_fee ?? o.dropOffFee, 0),
+    soapOption: o.soap_option ?? o.soapOption ?? 'standard',
+    soapFee: parseSafeNumber(o.soap_fee ?? o.soapFee, 0),
+    perfumeOption: o.perfume_option ?? o.perfumeOption ?? 'standard',
+    perfumeFee: parseSafeNumber(o.perfume_fee ?? o.perfumeFee, 0),
+    ironOption: Boolean(o.iron_option ?? o.ironOption),
+    retailItems,
+    retailTotal,
+    subtotal: parseSafeNumber(o.subtotal, 0),
+    discount: parseSafeNumber(o.discount ?? o.discount_amount, 0),
+    totalAmount: parseSafeNumber(o.total_amount ?? o.totalAmount, 0),
+    paymentMethod,
+    paymentStatus: (o.payment_status ?? o.paymentStatus ?? 'unpaid') as PaymentStatus,
+    amountPaid: parseSafeNumber(o.amount_paid ?? o.amountPaid, 0),
+    change: parseSafeNumber(o.change ?? o.change_amount, 0),
+    status: (o.status ?? 'received') as OrderStatus,
+    notes: String(o.notes || ''),
+    rackLocation: String(o.rack_location ?? o.rackLocation ?? ''),
+    waNotificationSent: Boolean(o.wa_notification_sent ?? o.waNotificationSent),
+    waNotificationSentAt: o.wa_notification_sent_at ?? o.waNotificationSentAt,
+    createdAt: o.created_at ?? o.createdAt,
+    estimatedCompletionAt: o.estimated_completion_at ?? o.estimatedCompletionAt,
+    completedAt: o.completed_at ?? o.completedAt,
+  };
+}
 
 class ApiService {
   private baseUrl = getBackendApiUrl();
@@ -201,65 +311,7 @@ class ApiService {
     try {
       const data = await this.request<any>(url);
       const rawOrders = Array.isArray(data) ? data : (data && Array.isArray(data.orders) ? data.orders : []);
-      const mapped = rawOrders.map((o: any) => ({
-        id: o.id,
-        invoiceNo: o.invoice_no,
-        customerName: o.customer_name,
-        customerPhone: o.customer_phone,
-        customerAddress: o.customer_address,
-        serviceType: o.service_type,
-        serviceName: o.service_name,
-        selectedServices: Array.isArray(o.selectedServices) && o.selectedServices.length > 0
-          ? o.selectedServices
-          : (Array.isArray(o.items)
-              ? o.items
-                  .filter((it: any) => it.item_type === 'service')
-                  .map((it: any) => ({
-                    id: it.service_id || it.id || 'svc',
-                    name: it.item_name,
-                    price: Number(it.unit_price) || 0,
-                    amount: Number(it.subtotal) || 0,
-                    quantity: Number(it.qty) || 1,
-                    qtyText: `${it.qty} ${it.unit || 'kg'}`,
-                    pricingModel: it.unit === 'kg' ? 'per_kg' : 'per_mesin',
-                  }))
-              : []),
-        weightKg: parseFloat(o.weight_kg ?? o.weightKg) || 0,
-        unitPrice: parseFloat(o.unit_price) || 0,
-        baseAmount: parseFloat(o.base_amount) || 0,
-        isExpress: Boolean(o.is_express),
-        expressFee: parseFloat(o.express_fee) || 0,
-        dropOffType: o.drop_off_type,
-        dropOffFee: parseFloat(o.drop_off_fee) || 0,
-        soapOption: o.soap_option,
-        soapFee: parseFloat(o.soap_fee) || 0,
-        perfumeOption: o.perfume_option,
-        perfumeFee: parseFloat(o.perfume_fee) || 0,
-        ironOption: Boolean(o.iron_option),
-        retailItems: (o.retail_items || o.retailItems || []).map((it: any) => ({
-          itemId: it.itemId || it.product_id || it.service_id || it.id || '',
-          name: it.name || it.item_name || '',
-          quantity: Number(it.quantity ?? it.qty ?? 1),
-          unitPrice: Number(it.unitPrice ?? it.unit_price ?? 0),
-          totalPrice: Number(it.totalPrice ?? it.subtotal ?? (Number(it.quantity ?? it.qty ?? 1) * Number(it.unitPrice ?? it.unit_price ?? 0))),
-        })).filter((it: any) => it.name.trim() !== '' && it.quantity > 0),
-        retailTotal: parseFloat(o.retail_total) || 0,
-        subtotal: parseFloat(o.subtotal) || 0,
-        discount: parseFloat(o.discount) || 0,
-        totalAmount: parseFloat(o.total_amount) || 0,
-        paymentMethod: o.payment_method,
-        paymentStatus: o.payment_status,
-        amountPaid: parseFloat(o.amount_paid) || 0,
-        change: parseFloat(o.change) || 0,
-        status: o.status,
-        notes: o.notes,
-        rackLocation: o.rack_location,
-        waNotificationSent: Boolean(o.wa_notification_sent),
-        waNotificationSentAt: o.wa_notification_sent_at,
-        createdAt: o.created_at,
-        estimatedCompletionAt: o.estimated_completion_at,
-        completedAt: o.completed_at,
-      }));
+      const mapped = rawOrders.map(mapOrderFromApi);
 
       const pagination = data?.pagination || {
         page,
@@ -308,65 +360,7 @@ class ApiService {
     const data = await this.request<any>(url);
     const rawOrders = Array.isArray(data) ? data : (data && Array.isArray(data.orders) ? data.orders : null);
     if (rawOrders) {
-      const mapped = rawOrders.map((o: any) => ({
-        id: o.id,
-        invoiceNo: o.invoice_no,
-        customerName: o.customer_name,
-        customerPhone: o.customer_phone,
-        customerAddress: o.customer_address,
-        serviceType: o.service_type,
-        serviceName: o.service_name,
-        selectedServices: Array.isArray(o.selectedServices) && o.selectedServices.length > 0
-          ? o.selectedServices
-          : (Array.isArray(o.items)
-              ? o.items
-                  .filter((it: any) => it.item_type === 'service')
-                  .map((it: any) => ({
-                    id: it.service_id || it.id || 'svc',
-                    name: it.item_name,
-                    price: Number(it.unit_price) || 0,
-                    amount: Number(it.subtotal) || 0,
-                    quantity: Number(it.qty) || 1,
-                    qtyText: `${it.qty} ${it.unit || 'kg'}`,
-                    pricingModel: it.unit === 'kg' ? 'per_kg' : 'per_mesin',
-                  }))
-              : []),
-        weightKg: parseFloat(o.weight_kg ?? o.weightKg) || 0,
-        unitPrice: parseFloat(o.unit_price) || 0,
-        baseAmount: parseFloat(o.base_amount) || 0,
-        isExpress: Boolean(o.is_express),
-        expressFee: parseFloat(o.express_fee) || 0,
-        dropOffType: o.drop_off_type,
-        dropOffFee: parseFloat(o.drop_off_fee) || 0,
-        soapOption: o.soap_option,
-        soapFee: parseFloat(o.soap_fee) || 0,
-        perfumeOption: o.perfume_option,
-        perfumeFee: parseFloat(o.perfume_fee) || 0,
-        ironOption: Boolean(o.iron_option),
-        retailItems: (o.retail_items || o.retailItems || []).map((it: any) => ({
-          itemId: it.itemId || it.product_id || it.service_id || it.id || '',
-          name: it.name || it.item_name || '',
-          quantity: Number(it.quantity ?? it.qty ?? 1),
-          unitPrice: Number(it.unitPrice ?? it.unit_price ?? 0),
-          totalPrice: Number(it.totalPrice ?? it.subtotal ?? (Number(it.quantity ?? it.qty ?? 1) * Number(it.unitPrice ?? it.unit_price ?? 0))),
-        })).filter((it: any) => it.name.trim() !== '' && it.quantity > 0),
-        retailTotal: parseFloat(o.retail_total) || 0,
-        subtotal: parseFloat(o.subtotal) || 0,
-        discount: parseFloat(o.discount) || 0,
-        totalAmount: parseFloat(o.total_amount) || 0,
-        paymentMethod: o.payment_method,
-        paymentStatus: o.payment_status,
-        amountPaid: parseFloat(o.amount_paid) || 0,
-        change: parseFloat(o.change) || 0,
-        status: o.status,
-        notes: o.notes,
-        rackLocation: o.rack_location,
-        waNotificationSent: Boolean(o.wa_notification_sent),
-        waNotificationSentAt: o.wa_notification_sent_at,
-        createdAt: o.created_at,
-        estimatedCompletionAt: o.estimated_completion_at,
-        completedAt: o.completed_at,
-      }));
+      const mapped = rawOrders.map(mapOrderFromApi);
       storage.saveOrders(mapped);
       return mapped;
     }
