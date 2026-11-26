@@ -85,6 +85,18 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     }
   }, [order]);
 
+  // Close modal with Escape key for keyboard accessibility
+  useEffect(() => {
+    if (!order) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [order, onClose]);
+
   if (!order) return null;
 
   const waUrl = generateWhatsAppReceiptUrl(order, storeProfile);
@@ -310,7 +322,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
           })()}
 
           {/* Payment summary */}
-          <div className="border-t border-dashed border-slate-300 py-2 space-y-1">
+          <div className="border-t border-dashed border-slate-300 pt-2 pb-1 space-y-1">
             <div className="flex justify-between text-sm font-extrabold text-slate-900">
               <span>Total Tagihan:</span>
               <span className="tabular-nums text-cyan-800">{formatRupiah(order.totalAmount)}</span>
@@ -340,17 +352,11 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 )}
               </>
             )}
-          </div>
-
-          {/* Estimasi Selesai & Footer */}
-          <div className="border-t border-dashed border-slate-300 pt-2 text-center text-[11px] text-slate-500 leading-relaxed space-y-0.5">
-            <p className="font-bold text-slate-700">
-              Estimasi Selesai: {formatDateTime(order.estimatedCompletionAt)}
-            </p>
             {order.notes && (
-              <p className="text-slate-600 italic mt-0.5">Catatan: "{order.notes}"</p>
+              <p className="text-[11px] text-slate-600 italic pt-1">
+                Catatan: &quot;{order.notes}&quot;
+              </p>
             )}
-            <p className="mt-1">{storeProfile.receiptFooterMessage || 'Terima kasih atas kunjungan Anda!'}</p>
           </div>
         </div>
 

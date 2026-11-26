@@ -252,6 +252,10 @@ type DashboardSummary struct {
 	MonthDropOffCountSnake  int     `json:"month_drop_off_orders_count"`
 	MonthDropOffRevenue     float64 `json:"monthDropOffRevenue"`
 	MonthDropOffRevSnake    float64 `json:"month_drop_off_revenue"`
+	ActiveDropOffOrdersCount int     `json:"activeDropOffOrdersCount"`
+	ActiveDropOffCountSnake  int     `json:"active_drop_off_orders_count"`
+	ActiveDropOffRevenue     float64 `json:"activeDropOffRevenue"`
+	ActiveDropOffRevSnake    float64 `json:"active_drop_off_revenue"`
 	TodayRetailRevenue      float64 `json:"todayRetailRevenue"`
 	TodayRetailRevSnake     float64 `json:"today_retail_revenue"`
 	TodayRetailQty          float64 `json:"todayRetailQty"`
@@ -313,4 +317,15 @@ type ServiceCategory struct {
 	IsActive    bool      `json:"is_active"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// DropOffWithdrawal representation for employee drop-off commission withdrawals
+type DropOffWithdrawal struct {
+	ID            string    `json:"id"`
+	Amount        float64   `json:"amount"`
+	RecipientName string    `json:"recipientName"`
+	Date          string    `json:"date"`
+	Notes         string    `json:"notes"`
+	ExpenseID     string    `json:"expenseId,omitempty"`
+	CreatedAt     time.Time `json:"createdAt"`
 }

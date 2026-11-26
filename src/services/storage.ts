@@ -19,7 +19,11 @@ import {
   DropOffWithdrawal,
 } from '../types';
 import { toLocalDateString, toLocalMonthString } from '../utils/formatters';
-import { isDropOffOrder } from '../utils/orderWorkflow';
+import {
+  isDropOffOrder,
+  getActiveDropOffOrders,
+  getActiveDropOffRevenue,
+} from '../utils/orderWorkflow';
 import {
   defaultStoreProfile,
   defaultPricingConfig,
@@ -786,6 +790,10 @@ class StorageService {
       item => item.stockQuantity <= item.minStockAlert
     ).length;
 
+    const withdrawals = this.getDropOffWithdrawals();
+    const activeDropOffOrdersCount = getActiveDropOffOrders(orders, withdrawals).length;
+    const activeDropOffRevenue = getActiveDropOffRevenue(orders, withdrawals);
+
     return {
       todayRevenue,
       todayExpense,
@@ -807,6 +815,8 @@ class StorageService {
       todayDropOffRevenue,
       monthDropOffOrdersCount,
       monthDropOffRevenue,
+      activeDropOffOrdersCount,
+      activeDropOffRevenue,
       todayRetailRevenue,
       todayRetailQty,
       monthRetailRevenue,

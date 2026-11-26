@@ -27,6 +27,7 @@ import {
   StoreProfile,
   OrderStatus,
   DailyExpense,
+  DropOffWithdrawal,
 } from '../../types';
 import {
   formatRupiah,
@@ -34,7 +35,13 @@ import {
   generateWhatsAppReceiptUrl,
   toLocalDateString,
 } from '../../utils/formatters';
-import { getNextOrderStatus, needsIroning, isDropOffOrder } from '../../utils/orderWorkflow';
+import {
+  getNextOrderStatus,
+  needsIroning,
+  isDropOffOrder,
+  getActiveDropOffOrders,
+  getActiveDropOffRevenue,
+} from '../../utils/orderWorkflow';
 import { api } from '../../services/api';
 import { PaginationBar } from '../common/PaginationBar';
 
@@ -46,6 +53,7 @@ interface OverviewTabProps {
   onUpdateOrderStatus: (orderId: string, newStatus: OrderStatus) => Promise<void> | void;
   onSelectOrder: (order: LaundryOrder) => void;
   expenses?: DailyExpense[];
+  withdrawals?: DropOffWithdrawal[];
   onOpenExpenseModal?: () => void;
   onRefresh?: () => Promise<void> | void;
 }
@@ -58,6 +66,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   onUpdateOrderStatus,
   onSelectOrder,
   expenses = [],
+  withdrawals = [],
   onOpenExpenseModal,
   onRefresh,
 }) => {
@@ -147,14 +156,8 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   const netProfitToday =
     summary?.todayNetProfit ?? ((summary?.todayRevenue || 0) - (summary?.todayExpense || 0));
 
-  // Filter today's & this month's drop-off orders
+  // Filter this month's drop-off orders
   const currentMonthStr = todayDateStr.slice(0, 7);
-  const todayDropOffOrders = orders.filter(
-    (o) =>
-      o.status !== 'canceled' &&
-      toLocalDateString(o.createdAt) === todayDateStr &&
-      isDropOffOrder(o)
-  );
   const monthDropOffOrders = orders.filter(
     (o) =>
       o.status !== 'canceled' &&
@@ -187,10 +190,18 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     });
   };
 
-  const todayDropOffCount =
-    summary?.todayDropOffOrdersCount !== undefined
-      ? summary.todayDropOffOrdersCount
-      : todayDropOffOrders.length;
+  const activeDropOffOrders = getActiveDropOffOrders(orders, withdrawals);
+  const activeDropOffRevClient = getActiveDropOffRevenue(orders, withdrawals);
+
+  const activeDropOffCount =
+    summary?.activeDropOffOrdersCount !== undefined
+      ? summary.activeDropOffOrdersCount
+      : activeDropOffOrders.length;
+
+  const activeDropOffRevenue =
+    summary?.activeDropOffRevenue !== undefined
+      ? summary.activeDropOffRevenue
+      : activeDropOffRevClient;
 
   const monthDropOffCount =
     summary?.monthDropOffOrdersCount !== undefined
@@ -425,15 +436,15 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           </div>
         </div>
 
-        {/* Total Drop Off (Layanan Titip / Antar-Jemput) */}
+        {/* Drop-Off Aktif Belum Diambil (Sinkron dengan Drop-Off Karyawan) */}
         <div
           onClick={() => onNavigateTab('drop_off_commission')}
           className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-2xs hover:shadow-md hover:border-indigo-200 transition-all cursor-pointer group flex flex-col justify-between"
           title="Klik untuk membuka menu Drop-Off Karyawan"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 group-hover:text-indigo-600 transition-colors">
-              TOTAL DROP OFF
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-600 group-hover:text-indigo-600 transition-colors">
+              DROP-OFF AKTIF
             </span>
             <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold group-hover:bg-indigo-100 transition-colors">
               <Truck size={20} />
@@ -441,11 +452,13 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           </div>
           <div className="mt-3">
             <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
-              {todayDropOffCount} <span className="text-base font-medium text-slate-500">pesanan</span>
+              {formatRupiah(activeDropOffRevenue)}
             </div>
-            <p className="text-xs text-slate-500 mt-2 flex items-center gap-1">
-              <TrendingUp size={13} className="text-indigo-600" />
-              <span>Bulan ini: <strong>{monthDropOffCount} pesanan</strong></span>
+            <p className="text-xs text-slate-600 mt-2 flex items-center gap-1">
+              <TrendingUp size={13} className="text-indigo-600 shrink-0" />
+              <span>
+                <strong>{activeDropOffCount} pesanan</strong> belum diambil (Bulan ini: {monthDropOffCount})
+              </span>
             </p>
           </div>
         </div>

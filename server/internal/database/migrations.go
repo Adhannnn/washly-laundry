@@ -278,8 +278,20 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		updated_at TIMESTAMPTZ DEFAULT NOW()
 	);
 
+	-- 17. Drop-Off Withdrawals Ledger (Akumulasi & Penarikan Uang Drop-Off Karyawan)
+	CREATE TABLE IF NOT EXISTS drop_off_withdrawals (
+		id VARCHAR(50) PRIMARY KEY,
+		amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+		recipient_name VARCHAR(150) NOT NULL,
+		date DATE NOT NULL DEFAULT CURRENT_DATE,
+		notes TEXT DEFAULT '',
+		expense_id VARCHAR(50) REFERENCES expenses(id) ON DELETE SET NULL,
+		created_at TIMESTAMPTZ DEFAULT NOW()
+	);
+
 	CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(date);
 	CREATE INDEX IF NOT EXISTS idx_expenses_category ON expenses(category);
+	CREATE INDEX IF NOT EXISTS idx_dropoff_withdrawals_created_at ON drop_off_withdrawals(created_at DESC);
 	CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
 	CREATE INDEX IF NOT EXISTS idx_order_payments_order_id ON order_payments(order_id);
 	CREATE INDEX IF NOT EXISTS idx_order_payments_paid_at ON order_payments(paid_at);

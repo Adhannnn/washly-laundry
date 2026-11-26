@@ -293,6 +293,23 @@ export function App() {
     }
   }, []);
 
+  const refreshDropOffWithdrawals = useCallback(async (force = false) => {
+    if (!force && Date.now() - (lastFetchedRef.current['dropOffWithdrawals'] || 0) < CACHE_TTL_MS) {
+      return;
+    }
+    if (isFetchingRef.current['dropOffWithdrawals']) return;
+    isFetchingRef.current['dropOffWithdrawals'] = true;
+    try {
+      const list = await api.getDropOffWithdrawals();
+      setDropOffWithdrawals(list);
+      lastFetchedRef.current['dropOffWithdrawals'] = Date.now();
+    } catch {
+      setDropOffWithdrawals(storage.getDropOffWithdrawals());
+    } finally {
+      isFetchingRef.current['dropOffWithdrawals'] = false;
+    }
+  }, []);
+
   // Full refresh helper (used for demo reset / full backup import)
   const refreshAll = useCallback(async (force = true) => {
     await Promise.all([
@@ -303,6 +320,7 @@ export function App() {
       refreshMovements(force),
       refreshSummary(force),
       refreshExpenses(force),
+      refreshDropOffWithdrawals(force),
     ]);
   }, [
     refreshStoreProfile,
@@ -312,6 +330,7 @@ export function App() {
     refreshMovements,
     refreshSummary,
     refreshExpenses,
+    refreshDropOffWithdrawals,
   ]);
 
   // Lazy fetch on-demand based on active tab and user role
@@ -327,6 +346,7 @@ export function App() {
         refreshSummary(true);
         refreshOrders(true);
         refreshExpenses(true);
+        refreshDropOffWithdrawals(true);
         break;
 
       case 'laundry_pos':
@@ -354,6 +374,12 @@ export function App() {
         refreshExpenses();
         break;
 
+      case 'drop_off_commission':
+        refreshOrders(true);
+        refreshExpenses(true);
+        refreshDropOffWithdrawals(true);
+        break;
+
       case 'reports':
         refreshExpenses();
         refreshOrders();
@@ -374,6 +400,7 @@ export function App() {
     refreshSummary,
     refreshOrders,
     refreshExpenses,
+    refreshDropOffWithdrawals,
     refreshPricingAndServices,
     refreshInventory,
     refreshMovements,
@@ -430,8 +457,9 @@ export function App() {
       refreshSummary(true),
       refreshOrders(true),
       refreshExpenses(true),
+      refreshDropOffWithdrawals(true),
     ]);
-  }, [refreshSummary, refreshOrders, refreshExpenses]);
+  }, [refreshSummary, refreshOrders, refreshExpenses, refreshDropOffWithdrawals]);
 
   // Quick past customers for autocomplete in POS
   const recentCustomers = Array.from(
@@ -985,38 +1013,26 @@ export function App() {
     notes?: string
   ) => {
     try {
-      const expenseNotes = notes && notes.trim()
-        ? `Penarikan uang drop-off oleh ${recipientName} (${notes.trim()})`
-        : `Penarikan uang drop-off oleh ${recipientName}`;
-
-      // 1. Catat otomatis ke pengeluaran kas toko secara real-time
-      const createdExpense = await api.addExpense({
-        date: toLocalDateString(),
-        category: 'salary',
-        categoryName: 'Uang Drop-Off Karyawan',
-        amount,
-        notes: expenseNotes,
-        recordedBy: currentUser?.name || 'Kasir',
-      });
-
-      // 2. Simpan riwayat penarikan ke penyimpanan
-      storage.addDropOffWithdrawal({
+      // Catat penarikan & otomatis catat ke pengeluaran kas toko dalam satu proses
+      await api.createDropOffWithdrawal({
         amount,
         recipientName,
         date: toLocalDateString(),
         notes,
-        expenseId: createdExpense.id,
+        recordedBy: currentUser?.name || 'Kasir',
       });
 
       setDropOffWithdrawals(storage.getDropOffWithdrawals());
 
-      // 3. Refresh pengeluaran kas toko dan dashboard summary secara real-time
+      // Refresh riwayat penarikan, pengeluaran kas toko, dan ringkasan secara real-time
       await Promise.all([
+        refreshDropOffWithdrawals(true),
         refreshExpenses(true),
         refreshSummary(true),
+        refreshOrders(true),
       ]);
 
-      // 4. Perayaan animasi confetti
+      // Perayaan animasi confetti
       try {
         confetti({
           particleCount: 60,
@@ -1043,21 +1059,14 @@ export function App() {
 
   const handleDeleteWithdrawal = async (id: string) => {
     try {
-      const existing = dropOffWithdrawals.find((w) => w.id === id);
-      if (existing?.expenseId) {
-        try {
-          await api.deleteExpense(existing.expenseId);
-        } catch (e) {
-          console.warn('[Delete Linked Expense Warning]:', e);
-        }
-      }
-
-      storage.deleteDropOffWithdrawal(id);
+      await api.deleteDropOffWithdrawal(id);
       setDropOffWithdrawals(storage.getDropOffWithdrawals());
 
       await Promise.all([
+        refreshDropOffWithdrawals(true),
         refreshExpenses(true),
         refreshSummary(true),
+        refreshOrders(true),
       ]);
 
       notify(
@@ -1191,6 +1200,7 @@ export function App() {
                 onUpdateOrderStatus={handleUpdateOrderStatus}
                 onOpenExpenseModal={handleOpenAddExpense}
                 expenses={expenses}
+                withdrawals={dropOffWithdrawals}
                 onSelectOrder={handleOpenReceipt}
                 onRefresh={handleRefreshDashboard}
               />

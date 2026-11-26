@@ -12,6 +12,7 @@ import {
   Loader2, // UI spinner for server-side pagination & debounce search
   FileSpreadsheet,
   XCircle,
+  X,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { notify } from '../../services/notification';
@@ -48,6 +49,17 @@ interface OrderListTabProps {
   expenses?: DailyExpense[];
 }
 
+type OrderListTabMode = 'in_progress' | 'completed';
+type PaymentFilterMode = 'all' | 'paid' | 'unpaid';
+
+const IN_PROGRESS_STATUSES: readonly OrderStatus[] = [
+  'received',
+  'washing',
+  'drying',
+  'ironing',
+  'ready',
+];
+
 export const OrderListTab: React.FC<OrderListTabProps> = ({
   orders,
   storeProfile,
@@ -57,16 +69,21 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
   onSelectOrder,
   expenses = [],
 }) => {
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [paymentFilter, setPaymentFilter] = useState<string>('all');
+  const [orderTab, setOrderTab] = useState<OrderListTabMode>('in_progress');
+  const [paymentFilter, setPaymentFilter] = useState<PaymentFilterMode>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const itemsPerPage = 15;
 
-  const [serverOrders, setServerOrders] = useState<LaundryOrder[]>(() => orders.slice(0, itemsPerPage));
-  const [totalItems, setTotalItems] = useState<number>(() => orders.length);
-  const [totalPages, setTotalPages] = useState<number>(() => Math.max(1, Math.ceil(orders.length / itemsPerPage)));
+  const initialTabOrders = orders.filter((o) => IN_PROGRESS_STATUSES.includes(o.status));
+  const [serverOrders, setServerOrders] = useState<LaundryOrder[]>(() =>
+    initialTabOrders.slice(0, itemsPerPage)
+  );
+  const [totalItems, setTotalItems] = useState<number>(() => initialTabOrders.length);
+  const [totalPages, setTotalPages] = useState<number>(() =>
+    Math.max(1, Math.ceil(initialTabOrders.length / itemsPerPage))
+  );
   const [isLoadingOrders, setIsLoadingOrders] = useState<boolean>(false);
 
   // Debounce search input (300ms)
@@ -81,13 +98,14 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
   // Real Server-Side Pagination & Filtering
   const fetchServerOrders = useCallback(async (
     page: number,
-    status: string,
-    payment: string,
+    tab: OrderListTabMode,
+    payment: PaymentFilterMode,
     search: string
   ) => {
     setIsLoadingOrders(true);
     try {
-      const res = await api.getOrdersPaginated(page, itemsPerPage, status, search, payment);
+      const statusParam = tab === 'completed' ? 'completed' : 'in_progress';
+      const res = await api.getOrdersPaginated(page, itemsPerPage, statusParam, search, payment);
       setServerOrders(res.orders);
       setTotalItems(res.pagination.total_items);
       setTotalPages(res.pagination.total_pages);
@@ -99,23 +117,26 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
   }, [itemsPerPage]);
 
   useEffect(() => {
-    fetchServerOrders(currentPage, statusFilter, paymentFilter, debouncedSearch);
-  }, [currentPage, statusFilter, paymentFilter, debouncedSearch, fetchServerOrders]);
-
-  // Sync if initial orders prop loads late
-  useEffect(() => {
-    if (orders.length > 0 && serverOrders.length === 0) {
-      setServerOrders(orders.slice(0, itemsPerPage));
-      setTotalItems(orders.length);
-      setTotalPages(Math.max(1, Math.ceil(orders.length / itemsPerPage)));
-    }
-  }, [orders, serverOrders.length, itemsPerPage]);
+    fetchServerOrders(currentPage, orderTab, paymentFilter, debouncedSearch);
+  }, [currentPage, orderTab, paymentFilter, debouncedSearch, fetchServerOrders]);
 
   // Payment settle modal state
   const [settleOrder, setSettleOrder] = useState<LaundryOrder | null>(null);
   const [settleMethod, setSettleMethod] = useState<PaymentMethod>('cash');
   const [settleAmount, setSettleAmount] = useState<number>(0);
   const [isSettling, setIsSettling] = useState<boolean>(false);
+
+  // Close settle modal with Escape key
+  useEffect(() => {
+    if (!settleOrder) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSettling) {
+        setSettleOrder(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [settleOrder, isSettling]);
 
   // Status & action loading states to prevent double requests
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
@@ -129,7 +150,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
     setUpdatingStatusId(orderId);
     try {
       await onUpdateStatus(orderId, status);
-      await fetchServerOrders(currentPage, statusFilter, paymentFilter, debouncedSearch);
+      await fetchServerOrders(currentPage, orderTab, paymentFilter, debouncedSearch);
     } catch {
       // Notifications handled centrally
     } finally {
@@ -218,7 +239,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
     try {
       await onUpdatePayment(settleOrder.id, 'paid', settleAmount, settleMethod);
       setSettleOrder(null);
-      await fetchServerOrders(currentPage, statusFilter, paymentFilter, debouncedSearch);
+      await fetchServerOrders(currentPage, orderTab, paymentFilter, debouncedSearch);
     } catch {
       // Notifications handled centrally
     } finally {
@@ -238,7 +259,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
       setDeletingId(order.id);
       try {
         await onDeleteOrder(order.id);
-        await fetchServerOrders(currentPage, statusFilter, paymentFilter, debouncedSearch);
+        await fetchServerOrders(currentPage, orderTab, paymentFilter, debouncedSearch);
       } catch {
         // Notifications handled centrally
       } finally {
@@ -354,77 +375,99 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
         </div>
       </div>
 
-      {/* Filter and Search Bar */}
+      {/* Two Main Tabs (Diproses vs Selesai), Search & Payment Filter */}
       <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 space-y-3">
-        <div className="flex flex-col md:flex-row gap-2.5 items-stretch md:items-center justify-between">
-          {/* Status buttons */}
-          <div className="flex items-center gap-1 overflow-x-auto pb-1 md:pb-0">
+        <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+          {/* 2 Main Tabs: Diproses vs Selesai */}
+          <div
+            role="tablist"
+            aria-label="Status pengerjaan pesanan"
+            className="grid grid-cols-2 sm:inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200/70 gap-1"
+          >
             {[
-              { id: 'all', label: 'Semua Status' },
-              { id: 'received', label: 'Antrean' },
-              { id: 'washing', label: 'Cuci' },
-              { id: 'drying', label: 'Kering' },
-              { id: 'ironing', label: 'Setrika' },
-              { id: 'ready', label: 'Siap Diambil' },
-              { id: 'completed', label: 'Selesai' },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => {
-                  setStatusFilter(tab.id);
-                  setCurrentPage(1);
-                }}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
-                  statusFilter === tab.id
-                    ? 'bg-teal-700 text-white font-semibold'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+              { id: 'in_progress' as const, label: 'Diproses' },
+              { id: 'completed' as const, label: 'Selesai' },
+            ].map((tab) => {
+              const isActive = orderTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => {
+                    setOrderTab(tab.id);
+                    setCurrentPage(1);
+                  }}
+                  className={`min-h-[44px] sm:min-h-[40px] px-4 sm:px-5 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                    isActive
+                      ? 'bg-teal-700 text-white shadow-xs'
+                      : 'text-slate-700 hover:bg-white/70 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
 
           {/* Search box */}
-          <div className="relative w-full md:w-64">
-            <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
+          <div className="relative w-full md:w-80">
+            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
             <input
               type="text"
               placeholder="Cari nama, no HP, nota..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-8 py-1.5 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-teal-700"
+              aria-label="Cari pesanan berdasarkan nama, nomor HP, atau nomor nota"
+              className="w-full min-h-[44px] sm:min-h-[40px] pl-10 pr-9 py-2 rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white text-xs sm:text-sm text-slate-900 placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 transition-colors"
             />
-            {isLoadingOrders && (
-              <Loader2 size={13} className="absolute right-2.5 top-2.5 animate-spin text-teal-700" />
-            )}
+            {isLoadingOrders ? (
+              <Loader2 size={14} className="absolute right-3 top-1/2 -translate-y-1/2 animate-spin text-teal-700" />
+            ) : searchQuery ? (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Bersihkan pencarian"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
+              >
+                <X size={14} />
+              </button>
+            ) : null}
           </div>
         </div>
 
-        {/* Payment filter pills */}
-        <div className="flex items-center gap-2 pt-2 border-t border-slate-100 text-xs text-slate-500">
-          <span className="font-semibold text-slate-600">Filter Pembayaran:</span>
-          {[
-            { id: 'all', label: 'Semua' },
-            { id: 'paid', label: 'Lunas' },
-            { id: 'unpaid', label: 'Belum Lunas' },
-          ].map((item) => (
-            <button
-              key={item.id}
-              onClick={() => {
-                setPaymentFilter(item.id);
-                setCurrentPage(1);
-              }}
-              className={`px-2 py-0.5 rounded text-xs transition-colors ${
-                paymentFilter === item.id
-                  ? 'bg-slate-900 text-white font-semibold'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-          <span className="ml-auto text-[11px] text-slate-400 font-mono">
+        {/* Payment filter pills (Lunas / Belum Lunas) & total count */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-slate-100 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-slate-700">Filter Pembayaran:</span>
+            {[
+              { id: 'paid' as const, label: 'Lunas' },
+              { id: 'unpaid' as const, label: 'Belum Lunas' },
+            ].map((item) => {
+              const isSelected = paymentFilter === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    setPaymentFilter((prev) => (prev === item.id ? 'all' : item.id));
+                    setCurrentPage(1);
+                  }}
+                  className={`min-h-[44px] sm:min-h-[34px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                    isSelected
+                      ? 'bg-slate-900 text-white shadow-2xs'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200/80'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <span className="text-xs text-slate-600 font-medium tabular-nums ml-auto">
             {totalItems} transaksi
           </span>
         </div>
@@ -443,7 +486,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs text-slate-700">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/70 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+              <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
                 <th className="py-2.5 px-3.5 font-medium">Nota & Waktu</th>
                 <th className="py-2.5 px-3.5 font-medium">Pelanggan</th>
                 <th className="py-2.5 px-3.5 font-medium">Layanan</th>
@@ -672,8 +715,27 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
         />
 
         {!isLoadingOrders && serverOrders.length === 0 && (
-          <div className="text-center py-10 text-slate-400 text-xs">
-            Tidak ada transaksi yang cocok dengan filter atau pencarian.
+          <div className="text-center py-10 px-4 text-slate-600 text-xs space-y-2">
+            <p className="font-semibold text-slate-700">
+              {paymentFilter !== 'all' || debouncedSearch
+                ? 'Tidak ada transaksi yang cocok dengan filter atau pencarian.'
+                : orderTab === 'in_progress'
+                ? 'Tidak ada pesanan cucian yang sedang diproses.'
+                : 'Belum ada pesanan cucian yang berstatus selesai.'}
+            </p>
+            {(paymentFilter !== 'all' || searchQuery) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPaymentFilter('all');
+                  setSearchQuery('');
+                  setCurrentPage(1);
+                }}
+                className="inline-flex items-center px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
+              >
+                Reset Filter &amp; Pencarian
+              </button>
+            )}
           </div>
         )}
       </div>

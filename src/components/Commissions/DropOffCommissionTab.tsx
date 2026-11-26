@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Coins,
   Wallet,
@@ -26,7 +26,7 @@ import {
   formatRupiah,
   formatDate,
 } from '../../utils/formatters';
-import { isDropOffOrder, getOrderDropOffRevenue } from '../../utils/orderWorkflow';
+import { getActiveDropOffOrders, getActiveDropOffRevenue } from '../../utils/orderWorkflow';
 import { CurrencyInput } from '../common/CurrencyInput';
 
 interface DropOffCommissionTabProps {
@@ -113,25 +113,40 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
   const [withdrawalToDelete, setWithdrawalToDelete] = useState<DropOffWithdrawal | null>(null);
   const [isDeletingWithdrawal, setIsDeletingWithdrawal] = useState<boolean>(false);
 
-  // Filter Drop-Off orders in system
-  const allDropOffOrders = useMemo(() => {
-    return orders.filter((order) => order.status !== 'canceled' && isDropOffOrder(order));
-  }, [orders]);
+  // Close modals with Escape key for keyboard accessibility
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (withdrawalToDelete && !isDeletingWithdrawal) {
+          setWithdrawalToDelete(null);
+        } else if (isWithdrawModalOpen && !isSubmittingWithdraw) {
+          setIsWithdrawModalOpen(false);
+        }
+      }
+    };
+    if (isWithdrawModalOpen || withdrawalToDelete) {
+      window.addEventListener('keydown', handleKeyDown);
+    }
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isWithdrawModalOpen, withdrawalToDelete, isSubmittingWithdraw, isDeletingWithdrawal]);
 
-  // Total Omset Drop-Off (Keseluruhan dari transaksi pelanggan)
+  // Akumulasi Drop-Off aktif (lintas hari, tidak reset tiap hari; hanya reset ke Rp 0 saat uang diambil)
+  const activeDropOffOrders = useMemo(() => {
+    return getActiveDropOffOrders(orders, withdrawals);
+  }, [orders, withdrawals]);
+
+  // Total Omset Drop-Off aktif yang belum diambil oleh karyawan
   const totalDropOffRevenue = useMemo(() => {
-    return allDropOffOrders.reduce((sum, order) => sum + getOrderDropOffRevenue(order), 0);
-  }, [allDropOffOrders]);
+    return getActiveDropOffRevenue(orders, withdrawals);
+  }, [orders, withdrawals]);
 
-  // Total uang yang sudah ditarik oleh karyawan
+  // Total uang yang sudah ditarik oleh karyawan (riwayat seluruh penarikan)
   const totalWithdrawnAmount = useMemo(() => {
     return withdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
   }, [withdrawals]);
 
-  // Sisa saldo uang drop-off yang masih ada
-  const remainingDropOffBalance = useMemo(() => {
-    return Math.max(0, totalDropOffRevenue - totalWithdrawnAmount);
-  }, [totalDropOffRevenue, totalWithdrawnAmount]);
+  // Sisa saldo aktif drop-off (kembali ke Rp 0 setelah penarikan, lalu terakumulasi lagi dari pesanan baru)
+  const remainingDropOffBalance = totalDropOffRevenue;
 
   // Filtered Withdrawals by Search Query
   const filteredWithdrawals = useMemo(() => {
@@ -147,7 +162,7 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
 
   // Handle open withdrawal modal
   const handleOpenWithdrawModal = () => {
-    // Default otomatis: total omset drop-off dibagi 2 (fleksibel dan dapat diubah secara manual)
+    // Default otomatis: omset drop-off aktif dibagi 2 (menjadi Rp 0 setelah penarikan)
     const defaultHalfRevenue = Math.round(totalDropOffRevenue / 2);
     setWithdrawAmount(defaultHalfRevenue);
     setRecipientName(currentUser?.name || 'Karyawan');
@@ -227,17 +242,17 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
         </div>
       </div>
 
-      {/* 2. Ringkasan Finansial Drop-Off (Sederhana, Bersih, dan Akurat) */}
+      {/* 2. Ringkasan Finansial Drop-Off (Akumulatif Lintas Hari, Reset Saat Penarikan) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {/* Card 1: Total Omset Drop-Off */}
+        {/* Card 1: Omset Drop-Off Aktif */}
         <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
               <TrendingUp size={15} className="text-cyan-600" />
-              Total Omset Drop-Off
+              Omset Drop-Off Aktif
             </span>
             <span className="px-2 py-0.5 bg-cyan-50 text-cyan-800 text-[11px] font-bold rounded-full border border-cyan-200/60">
-              {allDropOffOrders.length} Pesanan
+              {activeDropOffOrders.length} Pesanan
             </span>
           </div>
           <p className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight tabular-nums">
@@ -248,7 +263,7 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
         {/* Card 2: Total Uang Diambil */}
         <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
               <ArrowDownRight size={15} className="text-rose-600" />
               Total Uang Diambil
             </span>
@@ -261,15 +276,21 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
           </p>
         </div>
 
-        {/* Card 3: Sisa Saldo Drop-Off */}
+        {/* Card 3: Saldo Drop-Off Aktif */}
         <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
               <BadgePercent size={15} className="text-emerald-600" />
-              Sisa Saldo Drop-Off
+              Saldo Drop-Off Aktif
             </span>
-            <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 text-[11px] font-bold rounded-full border border-emerald-200/60">
-              Tersedia
+            <span
+              className={`px-2 py-0.5 text-[11px] font-bold rounded-full border ${
+                remainingDropOffBalance > 0
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200/60'
+                  : 'bg-slate-100 text-slate-600 border-slate-200'
+              }`}
+            >
+              {remainingDropOffBalance > 0 ? 'Belum Diambil' : 'Sudah Diambil'}
             </span>
           </div>
           <p className="text-2xl sm:text-3xl font-extrabold text-emerald-700 tracking-tight tabular-nums">

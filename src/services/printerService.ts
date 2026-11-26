@@ -353,27 +353,13 @@ class PrinterService {
       }
     }
 
-    b.divider();
-
-    // 6. Estimasi Selesai & Catatan
-    b.alignLeft().bold(false);
-    b.twoColumns('Estimasi Siap', formatDateTime(order.estimatedCompletionAt));
     if (order.notes) {
+      b.alignLeft().bold(false);
       b.text(`Catatan: ${order.notes}`).feed();
     }
 
-    b.divider();
-
-    // 7. Footer
-    b.alignCenter();
-    if (storeProfile.receiptFooterMessage) {
-      b.text(storeProfile.receiptFooterMessage).feed();
-    } else {
-      b.text('Terima kasih atas kunjungan Anda!').feed();
-    }
-
     // Feed lines past the serrated tear bar of Eppos EP-5881 (struk pendek & hemat kertas)
-    b.feed(2);
+    b.feed(3);
 
     await this.write(b.build());
     return true;
