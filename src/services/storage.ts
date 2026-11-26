@@ -23,6 +23,10 @@ import {
   isDropOffOrder,
   getActiveDropOffOrders,
   getActiveDropOffRevenue,
+  DROPOFF_RESET_BASELINE_ISO,
+  DROPOFF_STORAGE_KEYS,
+  getDropOffResetCheckpoint,
+  setDropOffResetCheckpoint,
 } from '../utils/orderWorkflow';
 import {
   defaultStoreProfile,
@@ -49,6 +53,7 @@ const KEYS = {
   EXPENSES: 'washly_daily_expenses',
   DROPOFF_WITHDRAWALS: 'washly_dropoff_withdrawals',
   DROPOFF_COMMISSION_RATE: 'washly_dropoff_commission_rate',
+  DROPOFF_RESET_CHECKPOINT: DROPOFF_STORAGE_KEYS.RESET_CHECKPOINT,
   SESSION: 'washly_user_session',
   USERS: 'washly_users',
   NOTIFICATION_TEMPLATES: 'washly_notification_templates',
@@ -664,6 +669,14 @@ class StorageService {
     localStorage.setItem(KEYS.DROPOFF_COMMISSION_RATE, JSON.stringify(validRate));
   }
 
+  getDropOffResetCheckpoint(): string {
+    return getDropOffResetCheckpoint();
+  }
+
+  setDropOffResetCheckpoint(checkpointIso: string): void {
+    setDropOffResetCheckpoint(checkpointIso);
+  }
+
   // DASHBOARD SUMMARY
   getDashboardSummary(): DashboardSummary {
     const orders = this.getOrders();
@@ -791,8 +804,9 @@ class StorageService {
     ).length;
 
     const withdrawals = this.getDropOffWithdrawals();
-    const activeDropOffOrdersCount = getActiveDropOffOrders(orders, withdrawals).length;
-    const activeDropOffRevenue = getActiveDropOffRevenue(orders, withdrawals);
+    const checkpoint = this.getDropOffResetCheckpoint();
+    const activeDropOffOrdersCount = getActiveDropOffOrders(orders, withdrawals, checkpoint).length;
+    const activeDropOffRevenue = getActiveDropOffRevenue(orders, withdrawals, checkpoint);
 
     return {
       todayRevenue,
