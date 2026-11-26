@@ -1030,7 +1030,7 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 				(((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date + INTERVAL '1 day'))::timestamp AT TIME ZONE 'Asia/Jakarta' AS today_end,
 				(DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta'))::timestamp AT TIME ZONE 'Asia/Jakarta' AS month_start,
 				GREATEST(
-					COALESCE((SELECT MAX(created_at) FROM drop_off_withdrawals), '2026-11-27 00:50:00+07'::timestamptz),
+					(SELECT MAX(created_at) FROM drop_off_withdrawals),
 					'2026-11-27 00:50:00+07'::timestamptz
 				) AS last_dropoff_withdrawal_at
 		)

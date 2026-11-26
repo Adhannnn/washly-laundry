@@ -24,6 +24,9 @@ import {
   getActiveDropOffOrders,
   getActiveDropOffRevenue,
   DROPOFF_RESET_BASELINE_ISO,
+  DROPOFF_STORAGE_KEYS,
+  getDropOffResetCheckpoint,
+  setDropOffResetCheckpoint,
 } from '../utils/orderWorkflow';
 import {
   defaultStoreProfile,
@@ -50,7 +53,7 @@ const KEYS = {
   EXPENSES: 'washly_daily_expenses',
   DROPOFF_WITHDRAWALS: 'washly_dropoff_withdrawals',
   DROPOFF_COMMISSION_RATE: 'washly_dropoff_commission_rate',
-  DROPOFF_RESET_CHECKPOINT: 'washly_dropoff_reset_checkpoint',
+  DROPOFF_RESET_CHECKPOINT: DROPOFF_STORAGE_KEYS.RESET_CHECKPOINT,
   SESSION: 'washly_user_session',
   USERS: 'washly_users',
   NOTIFICATION_TEMPLATES: 'washly_notification_templates',
@@ -667,21 +670,11 @@ class StorageService {
   }
 
   getDropOffResetCheckpoint(): string {
-    try {
-      const saved = localStorage.getItem(KEYS.DROPOFF_RESET_CHECKPOINT);
-      if (saved) return saved;
-      return DROPOFF_RESET_BASELINE_ISO;
-    } catch {
-      return DROPOFF_RESET_BASELINE_ISO;
-    }
+    return getDropOffResetCheckpoint();
   }
 
   setDropOffResetCheckpoint(checkpointIso: string): void {
-    try {
-      localStorage.setItem(KEYS.DROPOFF_RESET_CHECKPOINT, checkpointIso);
-    } catch (e) {
-      console.warn('[Storage] Gagal menyimpan checkpoint reset drop-off:', e);
-    }
+    setDropOffResetCheckpoint(checkpointIso);
   }
 
   // DASHBOARD SUMMARY

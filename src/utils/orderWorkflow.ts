@@ -174,28 +174,86 @@ export const getOrderDropOffRevenue = (order: Partial<LaundryOrder> | any): numb
 export const DROPOFF_RESET_BASELINE_ISO = '2026-11-27T00:50:00+07:00';
 export const DROPOFF_RESET_BASELINE_TS = new Date(DROPOFF_RESET_BASELINE_ISO).getTime();
 
+export const DROPOFF_STORAGE_KEYS = {
+  RESET_CHECKPOINT: 'washly_dropoff_reset_checkpoint',
+} as const;
+
+/**
+ * Helper untuk parsing tanggal pesanan / penarikan menjadi epoch timestamp (ms) yang aman & robust.
+ */
+export const parseSafeTimestamp = (dateInput?: string | number | Date | null): number => {
+  if (!dateInput) return NaN;
+  if (typeof dateInput === 'number') return dateInput;
+  if (dateInput instanceof Date) return dateInput.getTime();
+  if (typeof dateInput === 'string') {
+    const s = dateInput.trim();
+    if (!s) return NaN;
+    // Standardize ISO string jika spasi memisahkan tanggal dan jam
+    const normalized = s.includes(' ') && !s.includes('T') ? s.replace(' ', 'T') : s;
+    const ts = new Date(normalized).getTime();
+    if (!Number.isNaN(ts)) return ts;
+  }
+  return new Date(dateInput as any).getTime();
+};
+
+/**
+ * Mengambil checkpoint baseline reset yang tersimpan di localStorage atau fallback ke konstanta global.
+ * Menjamin sinkronisasi yang 100% konsisten antara storage.ts, OverviewTab, dan DropOffCommissionTab.
+ */
+export const getDropOffResetCheckpoint = (): string => {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      const saved = window.localStorage.getItem(DROPOFF_STORAGE_KEYS.RESET_CHECKPOINT);
+      if (saved && !Number.isNaN(new Date(saved).getTime())) {
+        return saved;
+      }
+    } catch {}
+  }
+  return DROPOFF_RESET_BASELINE_ISO;
+};
+
+/**
+ * Menyimpan checkpoint baseline reset baru ke localStorage jika diperlukan.
+ */
+export const setDropOffResetCheckpoint = (checkpointIso: string): void => {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.setItem(DROPOFF_STORAGE_KEYS.RESET_CHECKPOINT, checkpointIso);
+    } catch (e) {
+      console.warn('[orderWorkflow] Gagal menyimpan checkpoint reset drop-off:', e);
+    }
+  }
+};
+
 /**
  * Mengambil timestamp (ms) dari penarikan uang drop-off terakhir atau titik reset baseline.
  * Selalu mengembalikan nilai >= DROPOFF_RESET_BASELINE_TS sehingga saldo lama tidak nyangkut.
  */
 export const getLastDropOffWithdrawalTimestamp = (
   withdrawals: DropOffWithdrawal[] = [],
-  baselineIso: string = DROPOFF_RESET_BASELINE_ISO
+  customBaselineIso?: string
 ): number => {
-  let maxTs: number = new Date(baselineIso).getTime();
-  if (Number.isNaN(maxTs)) {
+  const baselineIso = customBaselineIso || getDropOffResetCheckpoint();
+  let maxTs: number = parseSafeTimestamp(baselineIso);
+  if (Number.isNaN(maxTs) || maxTs <= 0) {
     maxTs = DROPOFF_RESET_BASELINE_TS;
   }
+
   for (const w of withdrawals) {
-    const raw = w.createdAt || w.date;
-    if (!raw) continue;
+    const rawTs = w.createdAt ? parseSafeTimestamp(w.createdAt) : NaN;
     let ts: number;
-    if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
-      const [y, m, d] = raw.trim().split('-').map(Number);
-      ts = new Date(y, m - 1, d, 23, 59, 59, 999).getTime();
+    if (!Number.isNaN(rawTs) && rawTs > 0) {
+      ts = rawTs;
+    } else if (w.date && typeof w.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(w.date.trim())) {
+      const [y, m, d] = w.date.trim().split('-').map(Number);
+      // Fallback untuk catatan legacy tanpa jam: gunakan awal hari (bukan 23:59:59) agar transaksi baru di hari yang sama tidak terblokir
+      ts = new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
+    } else if (w.date) {
+      ts = parseSafeTimestamp(w.date);
     } else {
-      ts = new Date(raw).getTime();
+      continue;
     }
+
     if (!Number.isNaN(ts) && ts > maxTs) {
       maxTs = ts;
     }
@@ -211,12 +269,12 @@ export const getLastDropOffWithdrawalTimestamp = (
 export const getActiveDropOffOrders = (
   orders: LaundryOrder[],
   withdrawals: DropOffWithdrawal[] = [],
-  baselineIso: string = DROPOFF_RESET_BASELINE_ISO
+  customBaselineIso?: string
 ): LaundryOrder[] => {
-  const lastWithdrawalTs = getLastDropOffWithdrawalTimestamp(withdrawals, baselineIso);
+  const lastWithdrawalTs = getLastDropOffWithdrawalTimestamp(withdrawals, customBaselineIso);
   return orders.filter((order) => {
     if (order.status === 'canceled' || !isDropOffOrder(order)) return false;
-    const orderTs = new Date(order.createdAt).getTime();
+    const orderTs = parseSafeTimestamp(order.createdAt);
     if (Number.isNaN(orderTs)) return false;
     return orderTs > lastWithdrawalTs;
   });
@@ -228,9 +286,9 @@ export const getActiveDropOffOrders = (
 export const getActiveDropOffRevenue = (
   orders: LaundryOrder[],
   withdrawals: DropOffWithdrawal[] = [],
-  baselineIso: string = DROPOFF_RESET_BASELINE_ISO
+  customBaselineIso?: string
 ): number => {
-  return getActiveDropOffOrders(orders, withdrawals, baselineIso).reduce(
+  return getActiveDropOffOrders(orders, withdrawals, customBaselineIso).reduce(
     (sum, order) => sum + getOrderDropOffRevenue(order),
     0
   );
