@@ -270,6 +270,8 @@ export interface DashboardSummary {
   todayDropOffRevenue?: number;
   monthDropOffOrdersCount?: number;
   monthDropOffRevenue?: number;
+  activeDropOffOrdersCount?: number;
+  activeDropOffRevenue?: number;
   todayRetailRevenue?: number;
   todayRetailQty?: number;
   monthRetailRevenue?: number;

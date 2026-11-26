@@ -20,6 +20,7 @@ import {
   DailyExpense,
   ProductCategoryItem,
   ServiceCategoryItem,
+  DropOffWithdrawal,
 } from '../types';
 import { storage } from './storage';
 import { toLocalDateString } from '../utils/formatters';
@@ -324,8 +325,20 @@ class ApiService {
     } catch {
       const local = storage.getOrders();
       let filtered = local;
-      if (status && status !== 'all') filtered = filtered.filter((o) => o.status === status);
-      if (paymentStatus && paymentStatus !== 'all') filtered = filtered.filter((o) => o.paymentStatus === paymentStatus);
+      if (status === 'in_progress' || status === 'active') {
+        filtered = filtered.filter((o) =>
+          ['received', 'washing', 'drying', 'ironing', 'ready'].includes(o.status)
+        );
+      } else if (status && status !== 'all') {
+        filtered = filtered.filter((o) => o.status === status);
+      }
+      if (paymentStatus === 'unpaid') {
+        filtered = filtered.filter(
+          (o) => o.paymentStatus === 'unpaid' || (o.paymentStatus as string) === 'partial'
+        );
+      } else if (paymentStatus && paymentStatus !== 'all') {
+        filtered = filtered.filter((o) => o.paymentStatus === paymentStatus);
+      }
       if (search) {
         const clean = search.toLowerCase();
         filtered = filtered.filter(
@@ -1025,6 +1038,14 @@ class ApiService {
         todayDropOffRevenue: Number(data.todayDropOffRevenue ?? data.today_drop_off_revenue ?? 0),
         monthDropOffOrdersCount: Number(data.monthDropOffOrdersCount ?? data.month_drop_off_orders_count ?? 0),
         monthDropOffRevenue: Number(data.monthDropOffRevenue ?? data.month_drop_off_revenue ?? 0),
+        activeDropOffOrdersCount:
+          data.activeDropOffOrdersCount !== undefined || data.active_drop_off_orders_count !== undefined
+            ? Number(data.activeDropOffOrdersCount ?? data.active_drop_off_orders_count ?? 0)
+            : undefined,
+        activeDropOffRevenue:
+          data.activeDropOffRevenue !== undefined || data.active_drop_off_revenue !== undefined
+            ? Number(data.activeDropOffRevenue ?? data.active_drop_off_revenue ?? 0)
+            : undefined,
         todayRetailRevenue: Number(data.todayRetailRevenue ?? data.today_retail_revenue ?? 0),
         todayRetailQty: Number(data.todayRetailQty ?? data.today_retail_qty ?? 0),
         monthRetailRevenue: Number(data.monthRetailRevenue ?? data.month_retail_revenue ?? 0),
@@ -1127,6 +1148,118 @@ class ApiService {
       method: 'DELETE',
     });
     storage.deleteExpense(id);
+  }
+
+  // DROP-OFF WITHDRAWALS (Akumulasi & Penarikan Uang Drop-Off Karyawan)
+  async getDropOffWithdrawals(): Promise<DropOffWithdrawal[]> {
+    try {
+      const data = await this.request<any[]>('/api/drop-off/withdrawals');
+      if (Array.isArray(data)) {
+        const mapped: DropOffWithdrawal[] = data.map((w) => ({
+          id: String(w.id || ''),
+          amount: parseSafeNumber(w.amount, 0),
+          recipientName: String(w.recipientName ?? w.recipient_name ?? 'Karyawan'),
+          date: String(w.date || toLocalDateString(w.createdAt ?? w.created_at)),
+          createdAt: String(w.createdAt ?? w.created_at ?? new Date().toISOString()),
+          notes: w.notes ? String(w.notes) : '',
+          expenseId: w.expenseId ?? w.expense_id ?? undefined,
+        }));
+        storage.saveDropOffWithdrawals(mapped);
+        return mapped;
+      }
+    } catch {
+      // Fallback to local storage when offline
+    }
+    return storage.getDropOffWithdrawals();
+  }
+
+  async createDropOffWithdrawal(payload: {
+    amount: number;
+    recipientName: string;
+    date: string;
+    notes?: string;
+    recordedBy?: string;
+  }): Promise<DropOffWithdrawal> {
+    try {
+      const data = await this.request<any>('/api/drop-off/withdrawals', {
+        method: 'POST',
+        body: JSON.stringify({
+          amount: payload.amount,
+          recipientName: payload.recipientName,
+          date: payload.date,
+          notes: payload.notes || '',
+        }),
+      });
+      const created: DropOffWithdrawal = {
+        id: String(data.id || `wdr-${Date.now()}`),
+        amount: parseSafeNumber(data.amount, payload.amount),
+        recipientName: String(data.recipientName ?? data.recipient_name ?? payload.recipientName),
+        date: String(data.date || payload.date),
+        createdAt: String(data.createdAt ?? data.created_at ?? new Date().toISOString()),
+        notes: data.notes ? String(data.notes) : payload.notes || '',
+        expenseId: data.expenseId ?? data.expense_id ?? undefined,
+      };
+      const existing = storage.getDropOffWithdrawals();
+      storage.saveDropOffWithdrawals([created, ...existing.filter((w) => w.id !== created.id)]);
+      return created;
+    } catch (err) {
+      if (err instanceof ApiError && err.status && err.status !== 404) {
+        throw err;
+      }
+      // Offline / legacy fallback: record expense & withdrawal locally
+      const expenseNotes = payload.notes && payload.notes.trim()
+        ? `Penarikan uang drop-off oleh ${payload.recipientName} (${payload.notes.trim()})`
+        : `Penarikan uang drop-off oleh ${payload.recipientName}`;
+      const createdExpense = await this.addExpense({
+        date: payload.date,
+        category: 'salary',
+        categoryName: 'Uang Drop-Off Karyawan',
+        amount: payload.amount,
+        notes: expenseNotes,
+        recordedBy: payload.recordedBy || 'Kasir',
+      }).catch(() =>
+        storage.addExpense({
+          date: payload.date,
+          category: 'salary',
+          categoryName: 'Uang Drop-Off Karyawan',
+          amount: payload.amount,
+          notes: expenseNotes,
+          recordedBy: payload.recordedBy || 'Kasir',
+        })
+      );
+      return storage.addDropOffWithdrawal({
+        amount: payload.amount,
+        recipientName: payload.recipientName,
+        date: payload.date,
+        notes: payload.notes,
+        expenseId: createdExpense.id,
+      });
+    }
+  }
+
+  async deleteDropOffWithdrawal(id: string): Promise<void> {
+    const existing = storage.getDropOffWithdrawals().find((w) => w.id === id);
+    try {
+      await this.request(`/api/drop-off/withdrawals/${id}`, {
+        method: 'DELETE',
+      });
+      storage.deleteDropOffWithdrawal(id);
+      if (existing?.expenseId) {
+        storage.deleteExpense(existing.expenseId);
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status && err.status !== 404) {
+        throw err;
+      }
+      if (existing?.expenseId) {
+        try {
+          await this.deleteExpense(existing.expenseId);
+        } catch {
+          storage.deleteExpense(existing.expenseId);
+        }
+      }
+      storage.deleteDropOffWithdrawal(id);
+    }
   }
 
   // AUTHENTICATION & USERS
