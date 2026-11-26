@@ -64,7 +64,9 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 	var args []interface{}
 	argIdx := 1
 
-	if status != "" && status != "all" {
+	if status == "in_progress" || status == "active" {
+		whereClauses = append(whereClauses, "o.production_status IN ('received', 'washing', 'drying', 'ironing', 'ready')")
+	} else if status != "" && status != "all" {
 		whereClauses = append(whereClauses, fmt.Sprintf("o.production_status = $%d", argIdx))
 		args = append(args, status)
 		argIdx++
@@ -78,7 +80,9 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 	}
 
 	paymentStatus := strings.TrimSpace(r.URL.Query().Get("payment_status"))
-	if paymentStatus != "" && paymentStatus != "all" {
+	if paymentStatus == "unpaid" {
+		whereClauses = append(whereClauses, "o.payment_status IN ('unpaid', 'partial')")
+	} else if paymentStatus != "" && paymentStatus != "all" {
 		whereClauses = append(whereClauses, fmt.Sprintf("o.payment_status = $%d", argIdx))
 		args = append(args, paymentStatus)
 		argIdx++
@@ -1012,6 +1016,8 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 		lowStockCount                                    int
 		todayDropCount, monthDropCount                   int
 		todayDropRev, monthDropRev                       float64
+		activeDropCount                                  int
+		activeDropRev                                    float64
 		todayRetailRev, monthRetailRev                   float64
 		todayRetailQty, monthRetailQty                   float64
 		todayUnpaidRev                                   float64
@@ -1022,7 +1028,8 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 			SELECT 
 				((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date)::timestamp AT TIME ZONE 'Asia/Jakarta' AS today_start,
 				(((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date + INTERVAL '1 day'))::timestamp AT TIME ZONE 'Asia/Jakarta' AS today_end,
-				(DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta'))::timestamp AT TIME ZONE 'Asia/Jakarta' AS month_start
+				(DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta'))::timestamp AT TIME ZONE 'Asia/Jakarta' AS month_start,
+				(SELECT MAX(created_at) FROM drop_off_withdrawals) AS last_dropoff_withdrawal_at
 		)
 		SELECT 
 			-- 1. Today's gross revenue (omset): total_amount of all non-canceled orders today (WIB timezone, index-friendly range)
@@ -1176,7 +1183,33 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 				  AND o.production_status != 'canceled' 
 				  AND o.payment_status IN ('unpaid', 'partial') 
 				  AND o.total_amount > o.amount_paid
-			), 0)
+			), 0),
+			-- 24. Active unwithdrawn drop-off orders count (accumulates across days until withdrawn)
+			COALESCE((SELECT COUNT(*) FROM orders o, bounds b WHERE o.production_status != 'canceled' AND (b.last_dropoff_withdrawal_at IS NULL OR o.created_at > b.last_dropoff_withdrawal_at) AND (
+				LOWER(o.order_type) LIKE '%drop%' OR
+				(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) != 'customer_drop') OR
+				EXISTS (
+					SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND (
+						LOWER(oi.item_name) LIKE '%drop%'
+					)
+				)
+			)), 0),
+			-- 25. Active unwithdrawn drop-off revenue (accumulates across days until withdrawn)
+			COALESCE((SELECT SUM(
+				CASE
+					WHEN EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND LOWER(oi.item_name) LIKE '%drop%')
+						THEN (SELECT COALESCE(SUM(oi.subtotal), 0) FROM order_items oi WHERE oi.order_id = o.id AND LOWER(oi.item_name) LIKE '%drop%')
+					ELSE GREATEST(0, o.total_amount - COALESCE((SELECT SUM(oi2.subtotal) FROM order_items oi2 WHERE oi2.order_id = o.id AND oi2.item_type = 'product'), 0))
+				END
+			) FROM orders o, bounds b WHERE o.production_status != 'canceled' AND (b.last_dropoff_withdrawal_at IS NULL OR o.created_at > b.last_dropoff_withdrawal_at) AND (
+				LOWER(o.order_type) LIKE '%drop%' OR
+				(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) != 'customer_drop') OR
+				EXISTS (
+					SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND (
+						LOWER(oi.item_name) LIKE '%drop%'
+					)
+				)
+			)), 0)
 	`
 
 	if err := h.DB.Pool.QueryRow(r.Context(), query).Scan(
@@ -1203,6 +1236,8 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 		&monthRetailRev,
 		&monthRetailQty,
 		&todayUnpaidRev,
+		&activeDropCount,
+		&activeDropRev,
 	); err != nil {
 		log.Printf("❌ ERROR querying dashboard summary: %v", err)
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal memuat ringkasan dashboard: "+err.Error())
@@ -1254,6 +1289,10 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 		MonthDropOffCountSnake:  monthDropCount,
 		MonthDropOffRevenue:     monthDropRev,
 		MonthDropOffRevSnake:    monthDropRev,
+		ActiveDropOffOrdersCount: activeDropCount,
+		ActiveDropOffCountSnake:  activeDropCount,
+		ActiveDropOffRevenue:     activeDropRev,
+		ActiveDropOffRevSnake:    activeDropRev,
 		TodayRetailRevenue:      todayRetailRev,
 		TodayRetailRevSnake:     todayRetailRev,
 		TodayRetailQty:          todayRetailQty,

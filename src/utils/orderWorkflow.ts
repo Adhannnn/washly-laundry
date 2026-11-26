@@ -1,4 +1,4 @@
-import { LaundryOrder, OrderStatus } from '../types';
+import { DropOffWithdrawal, LaundryOrder, OrderStatus } from '../types';
 
 export interface WorkflowAction {
   nextStatus: OrderStatus | null;
@@ -164,6 +164,62 @@ export const getOrderDropOffRevenue = (order: Partial<LaundryOrder> | any): numb
   }
 
   return 0;
+};
+
+/**
+ * Mengambil timestamp (ms) dari penarikan uang drop-off terakhir.
+ * Mengembalikan null jika belum pernah ada penarikan.
+ */
+export const getLastDropOffWithdrawalTimestamp = (
+  withdrawals: DropOffWithdrawal[] = []
+): number | null => {
+  let maxTs: number | null = null;
+  for (const w of withdrawals) {
+    const raw = w.createdAt || w.date;
+    if (!raw) continue;
+    let ts: number;
+    if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
+      const [y, m, d] = raw.trim().split('-').map(Number);
+      ts = new Date(y, m - 1, d, 23, 59, 59, 999).getTime();
+    } else {
+      ts = new Date(raw).getTime();
+    }
+    if (!Number.isNaN(ts) && (maxTs === null || ts > maxTs)) {
+      maxTs = ts;
+    }
+  }
+  return maxTs;
+};
+
+/**
+ * Mengembalikan daftar pesanan Drop-Off aktif (belum ditarik oleh karyawan).
+ * Tidak reset otomatis tiap pergantian hari; hanya reset setelah penarikan dilakukan.
+ */
+export const getActiveDropOffOrders = (
+  orders: LaundryOrder[],
+  withdrawals: DropOffWithdrawal[] = []
+): LaundryOrder[] => {
+  const lastWithdrawalTs = getLastDropOffWithdrawalTimestamp(withdrawals);
+  return orders.filter((order) => {
+    if (order.status === 'canceled' || !isDropOffOrder(order)) return false;
+    if (lastWithdrawalTs === null) return true;
+    const orderTs = new Date(order.createdAt).getTime();
+    if (Number.isNaN(orderTs)) return false;
+    return orderTs > lastWithdrawalTs;
+  });
+};
+
+/**
+ * Menghitung total omset Drop-Off aktif yang belum ditarik oleh karyawan.
+ */
+export const getActiveDropOffRevenue = (
+  orders: LaundryOrder[],
+  withdrawals: DropOffWithdrawal[] = []
+): number => {
+  return getActiveDropOffOrders(orders, withdrawals).reduce(
+    (sum, order) => sum + getOrderDropOffRevenue(order),
+    0
+  );
 };
 
 /**

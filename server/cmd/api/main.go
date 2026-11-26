@@ -60,6 +60,7 @@ func main() {
 	storeHandler := handlers.NewStoreHandler(db)
 	expenseHandler := handlers.NewExpenseHandler(db)
 	categoryHandler := handlers.NewCategoryHandler(db)
+	dropOffHandler := handlers.NewDropOffHandler(db)
 
 	// Setup Chi Router
 	r := chi.NewRouter()
@@ -164,6 +165,11 @@ func main() {
 		protected.Post("/api/expenses", expenseHandler.CreateExpense)
 		protected.Put("/api/expenses/{id}", expenseHandler.UpdateExpense)
 		protected.With(appMiddleware.RequireRole("owner")).Delete("/api/expenses/{id}", expenseHandler.DeleteExpense)
+
+		// Employee Drop-Off Withdrawals (Akumulasi & Penarikan Uang Drop-Off)
+		protected.Get("/api/drop-off/withdrawals", dropOffHandler.GetWithdrawals)
+		protected.Post("/api/drop-off/withdrawals", dropOffHandler.CreateWithdrawal)
+		protected.Delete("/api/drop-off/withdrawals/{id}", dropOffHandler.DeleteWithdrawal)
 
 		// Configurable Categories (Products & Services)
 		protected.Get("/api/categories/products", categoryHandler.GetProductCategories)
