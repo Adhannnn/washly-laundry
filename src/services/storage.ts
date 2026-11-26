@@ -23,6 +23,7 @@ import {
   isDropOffOrder,
   getActiveDropOffOrders,
   getActiveDropOffRevenue,
+  DROPOFF_RESET_BASELINE_ISO,
 } from '../utils/orderWorkflow';
 import {
   defaultStoreProfile,
@@ -49,6 +50,7 @@ const KEYS = {
   EXPENSES: 'washly_daily_expenses',
   DROPOFF_WITHDRAWALS: 'washly_dropoff_withdrawals',
   DROPOFF_COMMISSION_RATE: 'washly_dropoff_commission_rate',
+  DROPOFF_RESET_CHECKPOINT: 'washly_dropoff_reset_checkpoint',
   SESSION: 'washly_user_session',
   USERS: 'washly_users',
   NOTIFICATION_TEMPLATES: 'washly_notification_templates',
@@ -664,6 +666,24 @@ class StorageService {
     localStorage.setItem(KEYS.DROPOFF_COMMISSION_RATE, JSON.stringify(validRate));
   }
 
+  getDropOffResetCheckpoint(): string {
+    try {
+      const saved = localStorage.getItem(KEYS.DROPOFF_RESET_CHECKPOINT);
+      if (saved) return saved;
+      return DROPOFF_RESET_BASELINE_ISO;
+    } catch {
+      return DROPOFF_RESET_BASELINE_ISO;
+    }
+  }
+
+  setDropOffResetCheckpoint(checkpointIso: string): void {
+    try {
+      localStorage.setItem(KEYS.DROPOFF_RESET_CHECKPOINT, checkpointIso);
+    } catch (e) {
+      console.warn('[Storage] Gagal menyimpan checkpoint reset drop-off:', e);
+    }
+  }
+
   // DASHBOARD SUMMARY
   getDashboardSummary(): DashboardSummary {
     const orders = this.getOrders();
@@ -791,8 +811,9 @@ class StorageService {
     ).length;
 
     const withdrawals = this.getDropOffWithdrawals();
-    const activeDropOffOrdersCount = getActiveDropOffOrders(orders, withdrawals).length;
-    const activeDropOffRevenue = getActiveDropOffRevenue(orders, withdrawals);
+    const checkpoint = this.getDropOffResetCheckpoint();
+    const activeDropOffOrdersCount = getActiveDropOffOrders(orders, withdrawals, checkpoint).length;
+    const activeDropOffRevenue = getActiveDropOffRevenue(orders, withdrawals, checkpoint);
 
     return {
       todayRevenue,

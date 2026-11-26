@@ -167,13 +167,25 @@ export const getOrderDropOffRevenue = (order: Partial<LaundryOrder> | any): numb
 };
 
 /**
- * Mengambil timestamp (ms) dari penarikan uang drop-off terakhir.
- * Mengembalikan null jika belum pernah ada penarikan.
+ * Titik penanda (baseline cutoff) pembersihan saldo drop-off lama sebelum revisi.
+ * Transaksi drop-off yang dibuat sebelum titik ini dianggap telah diselesaikan / diambil
+ * secara manual sebelum fitur pencatatan otomatis diaktifkan.
+ */
+export const DROPOFF_RESET_BASELINE_ISO = '2026-11-27T00:50:00+07:00';
+export const DROPOFF_RESET_BASELINE_TS = new Date(DROPOFF_RESET_BASELINE_ISO).getTime();
+
+/**
+ * Mengambil timestamp (ms) dari penarikan uang drop-off terakhir atau titik reset baseline.
+ * Selalu mengembalikan nilai >= DROPOFF_RESET_BASELINE_TS sehingga saldo lama tidak nyangkut.
  */
 export const getLastDropOffWithdrawalTimestamp = (
-  withdrawals: DropOffWithdrawal[] = []
-): number | null => {
-  let maxTs: number | null = null;
+  withdrawals: DropOffWithdrawal[] = [],
+  baselineIso: string = DROPOFF_RESET_BASELINE_ISO
+): number => {
+  let maxTs: number = new Date(baselineIso).getTime();
+  if (Number.isNaN(maxTs)) {
+    maxTs = DROPOFF_RESET_BASELINE_TS;
+  }
   for (const w of withdrawals) {
     const raw = w.createdAt || w.date;
     if (!raw) continue;
@@ -184,7 +196,7 @@ export const getLastDropOffWithdrawalTimestamp = (
     } else {
       ts = new Date(raw).getTime();
     }
-    if (!Number.isNaN(ts) && (maxTs === null || ts > maxTs)) {
+    if (!Number.isNaN(ts) && ts > maxTs) {
       maxTs = ts;
     }
   }
@@ -194,15 +206,16 @@ export const getLastDropOffWithdrawalTimestamp = (
 /**
  * Mengembalikan daftar pesanan Drop-Off aktif (belum ditarik oleh karyawan).
  * Tidak reset otomatis tiap pergantian hari; hanya reset setelah penarikan dilakukan.
+ * Pesanan sebelum titik reset baseline tidak dihitung (saldo awal bersih Rp 0).
  */
 export const getActiveDropOffOrders = (
   orders: LaundryOrder[],
-  withdrawals: DropOffWithdrawal[] = []
+  withdrawals: DropOffWithdrawal[] = [],
+  baselineIso: string = DROPOFF_RESET_BASELINE_ISO
 ): LaundryOrder[] => {
-  const lastWithdrawalTs = getLastDropOffWithdrawalTimestamp(withdrawals);
+  const lastWithdrawalTs = getLastDropOffWithdrawalTimestamp(withdrawals, baselineIso);
   return orders.filter((order) => {
     if (order.status === 'canceled' || !isDropOffOrder(order)) return false;
-    if (lastWithdrawalTs === null) return true;
     const orderTs = new Date(order.createdAt).getTime();
     if (Number.isNaN(orderTs)) return false;
     return orderTs > lastWithdrawalTs;
@@ -214,9 +227,10 @@ export const getActiveDropOffOrders = (
  */
 export const getActiveDropOffRevenue = (
   orders: LaundryOrder[],
-  withdrawals: DropOffWithdrawal[] = []
+  withdrawals: DropOffWithdrawal[] = [],
+  baselineIso: string = DROPOFF_RESET_BASELINE_ISO
 ): number => {
-  return getActiveDropOffOrders(orders, withdrawals).reduce(
+  return getActiveDropOffOrders(orders, withdrawals, baselineIso).reduce(
     (sum, order) => sum + getOrderDropOffRevenue(order),
     0
   );
