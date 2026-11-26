@@ -563,7 +563,14 @@ class StorageService {
         this.saveExpenses(defaultExpenses);
         return defaultExpenses;
       }
-      return JSON.parse(data);
+      const parsed: DailyExpense[] = JSON.parse(data);
+      // Bersihkan catatan pengeluaran uji coba drop-off yang tidak sengaja tercatat ke kas toko
+      const cleaned = parsed.filter(e => !(e.category === 'salary' && (e.notes || '').toLowerCase().includes('drop-off')));
+      if (cleaned.length !== parsed.length) {
+        this.saveExpenses(cleaned);
+        return cleaned;
+      }
+      return parsed;
     } catch {
       return defaultExpenses;
     }

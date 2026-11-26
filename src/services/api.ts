@@ -1206,33 +1206,12 @@ class ApiService {
       if (err instanceof ApiError && err.status && err.status !== 404) {
         throw err;
       }
-      // Offline / legacy fallback: record expense & withdrawal locally
-      const expenseNotes = payload.notes && payload.notes.trim()
-        ? `Penarikan uang drop-off oleh ${payload.recipientName} (${payload.notes.trim()})`
-        : `Penarikan uang drop-off oleh ${payload.recipientName}`;
-      const createdExpense = await this.addExpense({
-        date: payload.date,
-        category: 'salary',
-        categoryName: 'Uang Drop-Off Karyawan',
-        amount: payload.amount,
-        notes: expenseNotes,
-        recordedBy: payload.recordedBy || 'Kasir',
-      }).catch(() =>
-        storage.addExpense({
-          date: payload.date,
-          category: 'salary',
-          categoryName: 'Uang Drop-Off Karyawan',
-          amount: payload.amount,
-          notes: expenseNotes,
-          recordedBy: payload.recordedBy || 'Kasir',
-        })
-      );
+      // Offline fallback: catat penarikan drop-off lokal murni tanpa mengotori pengeluaran kas toko
       return storage.addDropOffWithdrawal({
         amount: payload.amount,
         recipientName: payload.recipientName,
         date: payload.date,
         notes: payload.notes,
-        expenseId: createdExpense.id,
       });
     }
   }
