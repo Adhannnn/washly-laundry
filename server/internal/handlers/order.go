@@ -1029,7 +1029,10 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 				((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date)::timestamp AT TIME ZONE 'Asia/Jakarta' AS today_start,
 				(((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date + INTERVAL '1 day'))::timestamp AT TIME ZONE 'Asia/Jakarta' AS today_end,
 				(DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta'))::timestamp AT TIME ZONE 'Asia/Jakarta' AS month_start,
-				(SELECT MAX(created_at) FROM drop_off_withdrawals) AS last_dropoff_withdrawal_at
+				GREATEST(
+					COALESCE((SELECT MAX(created_at) FROM drop_off_withdrawals), '2026-11-27 00:50:00+07'::timestamptz),
+					'2026-11-27 00:50:00+07'::timestamptz
+				) AS last_dropoff_withdrawal_at
 		)
 		SELECT 
 			-- 1. Today's gross revenue (omset): total_amount of all non-canceled orders today (WIB timezone, index-friendly range)
@@ -1185,7 +1188,7 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 				  AND o.total_amount > o.amount_paid
 			), 0),
 			-- 24. Active unwithdrawn drop-off orders count (accumulates across days until withdrawn)
-			COALESCE((SELECT COUNT(*) FROM orders o, bounds b WHERE o.production_status != 'canceled' AND (b.last_dropoff_withdrawal_at IS NULL OR o.created_at > b.last_dropoff_withdrawal_at) AND (
+			COALESCE((SELECT COUNT(*) FROM orders o, bounds b WHERE o.production_status != 'canceled' AND o.created_at > b.last_dropoff_withdrawal_at AND (
 				LOWER(o.order_type) LIKE '%drop%' OR
 				(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) != 'customer_drop') OR
 				EXISTS (
@@ -1201,7 +1204,7 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 						THEN (SELECT COALESCE(SUM(oi.subtotal), 0) FROM order_items oi WHERE oi.order_id = o.id AND LOWER(oi.item_name) LIKE '%drop%')
 					ELSE GREATEST(0, o.total_amount - COALESCE((SELECT SUM(oi2.subtotal) FROM order_items oi2 WHERE oi2.order_id = o.id AND oi2.item_type = 'product'), 0))
 				END
-			) FROM orders o, bounds b WHERE o.production_status != 'canceled' AND (b.last_dropoff_withdrawal_at IS NULL OR o.created_at > b.last_dropoff_withdrawal_at) AND (
+			) FROM orders o, bounds b WHERE o.production_status != 'canceled' AND o.created_at > b.last_dropoff_withdrawal_at AND (
 				LOWER(o.order_type) LIKE '%drop%' OR
 				(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) != 'customer_drop') OR
 				EXISTS (
