@@ -604,6 +604,22 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     // Default tidak ada sabun (bawa sendiri), kecuali jika beli sabun dari retail
     const determinedSoapOption: 'shop_soap' | 'bring_own' = hasSoapFromRetail ? 'shop_soap' : 'bring_own';
 
+    // Deteksi apakah pesanan bertipe Drop-Off / Titip / DO dari nama paket, kategori, kode, atau catatan
+    const dropOffPattern = /\b(drop[\s_-]?off|drop_off|dropoff|drop|do|d\.o|d\/o|titip(an)?)\b/i;
+    const isDropOffOrder =
+      selectedServices.some((s) => {
+        const sName = (s.name || '').toLowerCase();
+        const sCat = (s.category || '').toLowerCase();
+        const sCode = (s.code || '').toLowerCase();
+        const sDesc = (s.description || '').toLowerCase();
+        return (
+          dropOffPattern.test(sName) ||
+          dropOffPattern.test(sCat) ||
+          dropOffPattern.test(sCode) ||
+          dropOffPattern.test(sDesc)
+        );
+      }) || dropOffPattern.test(notes.trim());
+
     setIsSubmitting(true);
     try {
       await onSubmitOrder({
@@ -612,9 +628,12 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
         customerAddress: customerAddress.trim() || undefined,
         serviceType: primaryServiceType,
         serviceName: combinedServiceName,
+        orderType: isDropOffOrder ? 'drop_off' : 'laundry_only',
         selectedServices: serviceBreakdown.map((s) => ({
           id: s.id,
           name: s.name,
+          category: s.category,
+          code: s.code,
           price: s.price,
           amount: s.amount,
           quantity: s.pricingModel === 'per_kg' ? orderWeight : s.quantity,
@@ -627,7 +646,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
         baseAmount,
         isExpress: isExpressOrder,
         expressFee: 0,
-        dropOffType: 'customer_drop',
+        dropOffType: isDropOffOrder ? 'store_drop' : 'customer_drop',
         dropOffFee: 0,
         soapOption: determinedSoapOption,
         soapFee: 0,
