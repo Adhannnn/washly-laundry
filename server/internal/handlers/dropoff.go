@@ -2,13 +2,11 @@ package handlers
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/Adhannnn/washly-laundry/server/internal/database"
-	"github.com/Adhannnn/washly-laundry/server/internal/middleware"
 	"github.com/Adhannnn/washly-laundry/server/internal/models"
 	"github.com/Adhannnn/washly-laundry/server/internal/utils"
 	"github.com/go-chi/chi/v5"
@@ -103,19 +101,6 @@ func (h *DropOffHandler) CreateWithdrawal(w http.ResponseWriter, r *http.Request
 	}
 
 	notes := strings.TrimSpace(req.Notes)
-	expenseNotes := fmt.Sprintf("Penarikan uang drop-off oleh %s", recipientName)
-	if notes != "" {
-		expenseNotes = fmt.Sprintf("%s (%s)", expenseNotes, notes)
-	}
-
-	recordedBy := "Kasir"
-	if claims := middleware.GetUserFromContext(r.Context()); claims != nil {
-		if claims.Name != "" {
-			recordedBy = claims.Name
-		} else if claims.Username != "" {
-			recordedBy = claims.Username
-		}
-	}
 
 	tx, err := h.DB.Pool.Begin(r.Context())
 	if err != nil {
@@ -124,23 +109,13 @@ func (h *DropOffHandler) CreateWithdrawal(w http.ResponseWriter, r *http.Request
 	}
 	defer tx.Rollback(r.Context())
 
-	expenseID := "exp-" + uuid.New().String()[:8]
-	_, err = tx.Exec(r.Context(), `
-		INSERT INTO expenses (id, date, category, amount, notes, recorded_by, created_at, updated_at)
-		VALUES ($1, $2::date, 'salary', $3, $4, $5, NOW(), NOW())
-	`, expenseID, dateStr, req.Amount, expenseNotes, recordedBy)
-	if err != nil {
-		utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat pengeluaran kas toko.")
-		return
-	}
-
 	withdrawalID := "wdr-" + uuid.New().String()[:8]
 	var created models.DropOffWithdrawal
 	err = tx.QueryRow(r.Context(), `
-		INSERT INTO drop_off_withdrawals (id, amount, recipient_name, date, notes, expense_id, created_at)
-		VALUES ($1, $2, $3, $4::date, $5, $6, NOW())
+		INSERT INTO drop_off_withdrawals (id, amount, recipient_name, date, notes, created_at)
+		VALUES ($1, $2, $3, $4::date, $5, NOW())
 		RETURNING id, amount, recipient_name, TO_CHAR(date, 'YYYY-MM-DD'), COALESCE(notes, ''), COALESCE(expense_id, ''), created_at
-	`, withdrawalID, req.Amount, recipientName, dateStr, notes, expenseID).Scan(
+	`, withdrawalID, req.Amount, recipientName, dateStr, notes).Scan(
 		&created.ID,
 		&created.Amount,
 		&created.RecipientName,
