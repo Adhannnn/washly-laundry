@@ -1013,7 +1013,7 @@ export function App() {
     notes?: string
   ) => {
     try {
-      // Catat penarikan uang drop-off karyawan (otomatis tercatat ke pengeluaran kas toko)
+      // Catat penarikan uang drop-off karyawan (otomatis masuk ke pengeluaran kas toko)
       await api.createDropOffWithdrawal({
         amount,
         recipientName,

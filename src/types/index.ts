@@ -21,7 +21,7 @@ export interface LaundryService {
 // Dynamic ServiceType (string ID of the service, e.g. 'srv_cuci_komplit' or custom ID)
 export type ServiceType = string;
 
-export type DropOffType = 'customer_drop' | 'courier_pickup' | 'delivery_home';
+export type DropOffType = 'customer_drop' | 'courier_pickup' | 'delivery_home' | 'store_drop' | 'drop_off';
 
 export type SoapOption = 'shop_soap' | 'bring_own';
 
@@ -174,6 +174,8 @@ export interface OrderItemRetail {
 export interface SelectedServiceItem {
   id: ServiceType;
   name: string;
+  category?: string;
+  code?: string;
   price: number;
   amount: number;
   quantity?: number;
@@ -189,7 +191,9 @@ export interface LaundryOrder {
   customerPhone: string;
   customerAddress?: string;
 
-  // Layanan Laundry
+  // Tipe & Layanan Laundry
+  orderType?: string;
+  order_type?: string;
   serviceType: ServiceType;
   serviceName: string;
   selectedServices?: SelectedServiceItem[];

@@ -1,9 +1,27 @@
 import { DropOffWithdrawal, LaundryOrder, OrderStatus } from '../types';
+import { storage } from '../services/storage';
 
 export interface WorkflowAction {
   nextStatus: OrderStatus | null;
   actionLabel: string;
 }
+
+/**
+ * Pola regex komprehensif untuk mendeteksi variasi kata Drop-Off:
+ * - "drop off", "drop-off", "dropoff", "drop_off", "drop"
+ * - "do", "d.o", "d/o" (dengan batas kata agar tidak salah mencocokkan kata lain seperti "donor" atau "dompet")
+ * - "titip", "titipan"
+ */
+export const DROPOFF_REGEX = /\b(drop[\s_-]?off|drop_off|dropoff|drop|do|d\.o|d\/o|titip(an)?)\b/i;
+
+export const matchesDropOffText = (text?: string | null): boolean => {
+  if (!text || typeof text !== 'string') return false;
+  const clean = text.trim();
+  if (!clean) return false;
+  // Opsi default 'customer_drop' adalah penanda antar sendiri, bukan layanan drop-off
+  if (clean.toLowerCase() === 'customer_drop') return false;
+  return DROPOFF_REGEX.test(clean);
+};
 
 /**
  * Mendeteksi apakah pesanan memerlukan proses pencucian mesin.
@@ -53,30 +71,29 @@ export const needsWashing = (order: LaundryOrder): boolean => {
 };
 
 /**
- * Mendeteksi apakah pesanan bertipe Drop-Off (layanan titip/antar-jemput).
+ * Mendeteksi apakah pesanan bertipe Drop-Off (layanan titip/antar-jemput/DO).
  */
 export const isDropOffOrder = (order: Partial<LaundryOrder> | any): boolean => {
   if (!order) return false;
 
   const ot = (order.orderType || order.order_type || '').toLowerCase();
-  if (ot === 'drop_off' || ot === 'dropoff' || ot.includes('drop')) return true;
+  if (ot === 'drop_off' || ot === 'dropoff' || matchesDropOffText(ot)) return true;
 
   const st = (order.serviceType || order.service_type || '').toLowerCase();
   const sn = (order.serviceName || order.service_name || '').toLowerCase();
   const sc = (order.serviceCategory || order.service_category || '').toLowerCase();
+  const notes = (order.notes || '').toLowerCase();
+
   if (
-    st.includes('drop_off') ||
-    st.includes('dropoff') ||
-    st.includes('drop_') ||
-    sn.includes('drop off') ||
-    sn.includes('drop-off') ||
-    sn.includes('dropoff') ||
-    sc.includes('drop')
+    matchesDropOffText(st) ||
+    matchesDropOffText(sn) ||
+    matchesDropOffText(sc) ||
+    matchesDropOffText(notes)
   ) {
     return true;
   }
 
-  // Check selectedServices or items
+  // Cek breakdown selectedServices atau items pesanan
   const items = order.selectedServices || order.items || [];
   if (Array.isArray(items) && items.length > 0) {
     const hasDropSvc = items.some((s: any) => {
@@ -84,21 +101,54 @@ export const isDropOffOrder = (order: Partial<LaundryOrder> | any): boolean => {
       const sName = (s.name || s.item_name || '').toLowerCase();
       const sCat = (s.category || '').toLowerCase();
       const sCode = (s.code || '').toLowerCase();
+      const sNotes = (s.notes || '').toLowerCase();
       return (
-        sId.includes('drop_off') ||
-        sId.includes('dropoff') ||
-        sCat.includes('drop') ||
-        sCode.includes('drop') ||
-        sName.includes('drop off') ||
-        sName.includes('drop-off') ||
-        sName.includes('dropoff')
+        matchesDropOffText(sId) ||
+        matchesDropOffText(sName) ||
+        matchesDropOffText(sCat) ||
+        matchesDropOffText(sCode) ||
+        matchesDropOffText(sNotes)
       );
     });
     if (hasDropSvc) return true;
   }
 
+  // Lookup fallback ke data master layanan (services) jika ada service ID / code
+  try {
+    const serviceCache = storage.getServices();
+    if (Array.isArray(serviceCache) && serviceCache.length > 0) {
+      if (st) {
+        const foundSvc = serviceCache.find(
+          (svc) => svc.id === st || svc.code === st || svc.name.toLowerCase() === sn
+        );
+        if (
+          foundSvc &&
+          (matchesDropOffText(foundSvc.name) ||
+            matchesDropOffText(foundSvc.category) ||
+            matchesDropOffText(foundSvc.code))
+        ) {
+          return true;
+        }
+      }
+      if (Array.isArray(items) && items.length > 0) {
+        for (const item of items) {
+          const itId = item.id || item.service_id;
+          const foundSvc = serviceCache.find((svc) => svc.id === itId || svc.code === itId);
+          if (
+            foundSvc &&
+            (matchesDropOffText(foundSvc.name) ||
+              matchesDropOffText(foundSvc.category) ||
+              matchesDropOffText(foundSvc.code))
+          ) {
+            return true;
+          }
+        }
+      }
+    }
+  } catch {}
+
   if (typeof order.dropOffFee === 'number' && order.dropOffFee > 0) return true;
-  if (order.dropOffType && order.dropOffType !== 'customer_drop') return true;
+  if (order.dropOffType && order.dropOffType !== 'customer_drop' && order.dropOffType !== 'none') return true;
 
   return false;
 };
@@ -115,23 +165,22 @@ export const getOrderDropOffRevenue = (order: Partial<LaundryOrder> | any): numb
   const retail = Number(order.retailTotal ?? order.retail_total ?? 0);
   const laundryRevenue = Math.max(0, total - retail);
 
-  // 1. Jika pesanan bertipe Drop-Off secara keseluruhan (layanan utama, kurir antar-jemput, atau order_type drop-off)
+  // 1. Jika pesanan bertipe Drop-Off secara keseluruhan (layanan utama, kurir antar-jemput, order_type, atau notes)
   const ot = (order.orderType || order.order_type || '').toLowerCase();
   const st = (order.serviceType || order.service_type || '').toLowerCase();
   const sn = (order.serviceName || order.service_name || '').toLowerCase();
   const sc = (order.serviceCategory || order.service_category || '').toLowerCase();
+  const notes = (order.notes || '').toLowerCase();
+
   const isOverallDropOff =
     ot === 'drop_off' ||
     ot === 'dropoff' ||
-    ot.includes('drop') ||
-    st.includes('drop_off') ||
-    st.includes('dropoff') ||
-    st.includes('drop_') ||
-    sn.includes('drop off') ||
-    sn.includes('drop-off') ||
-    sn.includes('dropoff') ||
-    sc.includes('drop') ||
-    (order.dropOffType && order.dropOffType !== 'customer_drop');
+    matchesDropOffText(ot) ||
+    matchesDropOffText(st) ||
+    matchesDropOffText(sn) ||
+    matchesDropOffText(sc) ||
+    matchesDropOffText(notes) ||
+    (order.dropOffType && order.dropOffType !== 'customer_drop' && order.dropOffType !== 'none');
 
   if (isOverallDropOff) {
     return laundryRevenue > 0 ? laundryRevenue : total;
@@ -145,14 +194,13 @@ export const getOrderDropOffRevenue = (order: Partial<LaundryOrder> | any): numb
       const sName = (s.name || s.item_name || '').toLowerCase();
       const sCat = (s.category || '').toLowerCase();
       const sCode = (s.code || '').toLowerCase();
+      const sNotes = (s.notes || '').toLowerCase();
       return (
-        sId.includes('drop_off') ||
-        sId.includes('dropoff') ||
-        sCat.includes('drop') ||
-        sCode.includes('drop') ||
-        sName.includes('drop off') ||
-        sName.includes('drop-off') ||
-        sName.includes('dropoff')
+        matchesDropOffText(sId) ||
+        matchesDropOffText(sName) ||
+        matchesDropOffText(sCat) ||
+        matchesDropOffText(sCode) ||
+        matchesDropOffText(sNotes)
       );
     });
 
