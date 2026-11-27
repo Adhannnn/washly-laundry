@@ -1013,7 +1013,7 @@ export function App() {
     notes?: string
   ) => {
     try {
-      // Catat penarikan uang drop-off karyawan
+      // Catat penarikan uang drop-off karyawan (otomatis tercatat ke pengeluaran kas toko)
       await api.createDropOffWithdrawal({
         amount,
         recipientName,
@@ -1023,10 +1023,12 @@ export function App() {
       });
 
       setDropOffWithdrawals(storage.getDropOffWithdrawals());
+      setExpenses(storage.getExpenses());
 
-      // Refresh riwayat penarikan, ringkasan, dan pesanan secara real-time
+      // Refresh riwayat penarikan, pengeluaran kas toko, ringkasan, dan pesanan secara real-time
       await Promise.all([
         refreshDropOffWithdrawals(true),
+        refreshExpenses(true),
         refreshSummary(true),
         refreshOrders(true),
       ]);
@@ -1060,6 +1062,7 @@ export function App() {
     try {
       await api.deleteDropOffWithdrawal(id);
       setDropOffWithdrawals(storage.getDropOffWithdrawals());
+      setExpenses(storage.getExpenses());
 
       await Promise.all([
         refreshDropOffWithdrawals(true),
