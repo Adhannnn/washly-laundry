@@ -1206,7 +1206,7 @@ class ApiService {
       if (err instanceof ApiError && err.status && err.status !== 404) {
         throw err;
       }
-      // Offline / legacy fallback: record expense & withdrawal locally
+      // Offline / local fallback: catat penarikan drop-off & otomatis catat ke pengeluaran kas toko
       const expenseNotes = payload.notes && payload.notes.trim()
         ? `Penarikan uang drop-off oleh ${payload.recipientName} (${payload.notes.trim()})`
         : `Penarikan uang drop-off oleh ${payload.recipientName}`;

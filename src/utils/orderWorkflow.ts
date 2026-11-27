@@ -63,13 +63,15 @@ export const isDropOffOrder = (order: Partial<LaundryOrder> | any): boolean => {
 
   const st = (order.serviceType || order.service_type || '').toLowerCase();
   const sn = (order.serviceName || order.service_name || '').toLowerCase();
+  const sc = (order.serviceCategory || order.service_category || '').toLowerCase();
   if (
     st.includes('drop_off') ||
     st.includes('dropoff') ||
     st.includes('drop_') ||
     sn.includes('drop off') ||
     sn.includes('drop-off') ||
-    sn.includes('dropoff')
+    sn.includes('dropoff') ||
+    sc.includes('drop')
   ) {
     return true;
   }
@@ -81,10 +83,12 @@ export const isDropOffOrder = (order: Partial<LaundryOrder> | any): boolean => {
       const sId = (s.id || s.service_id || '').toLowerCase();
       const sName = (s.name || s.item_name || '').toLowerCase();
       const sCat = (s.category || '').toLowerCase();
+      const sCode = (s.code || '').toLowerCase();
       return (
         sId.includes('drop_off') ||
         sId.includes('dropoff') ||
         sCat.includes('drop') ||
+        sCode.includes('drop') ||
         sName.includes('drop off') ||
         sName.includes('drop-off') ||
         sName.includes('dropoff')
@@ -101,27 +105,51 @@ export const isDropOffOrder = (order: Partial<LaundryOrder> | any): boolean => {
 
 /**
  * Menghitung nilai pendapatan jasa Drop-Off dari suatu pesanan laundry.
- * Digunakan untuk mengakumulasi komisi bagi hasil karyawan.
+ * Selaras dengan rumus Omset (nilai jasa laundry di luar retail) untuk pesanan Drop-Off.
  */
 export const getOrderDropOffRevenue = (order: Partial<LaundryOrder> | any): number => {
   if (!order || order.status === 'canceled') return 0;
+  if (!isDropOffOrder(order)) return 0;
 
-  // 1. Jika ada biaya spesifik dropOffFee yang tercatat > 0
-  if (typeof order.dropOffFee === 'number' && order.dropOffFee > 0) {
-    return order.dropOffFee;
+  const total = Number(order.totalAmount ?? order.total_amount ?? 0);
+  const retail = Number(order.retailTotal ?? order.retail_total ?? 0);
+  const laundryRevenue = Math.max(0, total - retail);
+
+  // 1. Jika pesanan bertipe Drop-Off secara keseluruhan (layanan utama, kurir antar-jemput, atau order_type drop-off)
+  const ot = (order.orderType || order.order_type || '').toLowerCase();
+  const st = (order.serviceType || order.service_type || '').toLowerCase();
+  const sn = (order.serviceName || order.service_name || '').toLowerCase();
+  const sc = (order.serviceCategory || order.service_category || '').toLowerCase();
+  const isOverallDropOff =
+    ot === 'drop_off' ||
+    ot === 'dropoff' ||
+    ot.includes('drop') ||
+    st.includes('drop_off') ||
+    st.includes('dropoff') ||
+    st.includes('drop_') ||
+    sn.includes('drop off') ||
+    sn.includes('drop-off') ||
+    sn.includes('dropoff') ||
+    sc.includes('drop') ||
+    (order.dropOffType && order.dropOffType !== 'customer_drop');
+
+  if (isOverallDropOff) {
+    return laundryRevenue > 0 ? laundryRevenue : total;
   }
 
-  // 2. Jika ada rincian selectedServices yang mencakup layanan Drop-Off
+  // 2. Jika pesanan campuran yang memiliki rincian add-on layanan Drop-Off
   const items = order.selectedServices || order.items || [];
   if (Array.isArray(items) && items.length > 0) {
     const dropServices = items.filter((s: any) => {
       const sId = (s.id || s.service_id || '').toLowerCase();
       const sName = (s.name || s.item_name || '').toLowerCase();
       const sCat = (s.category || '').toLowerCase();
+      const sCode = (s.code || '').toLowerCase();
       return (
         sId.includes('drop_off') ||
         sId.includes('dropoff') ||
         sCat.includes('drop') ||
+        sCode.includes('drop') ||
         sName.includes('drop off') ||
         sName.includes('drop-off') ||
         sName.includes('dropoff')
@@ -129,41 +157,20 @@ export const getOrderDropOffRevenue = (order: Partial<LaundryOrder> | any): numb
     });
 
     if (dropServices.length > 0) {
-      return dropServices.reduce(
-        (sum: number, s: any) => sum + (Number(s.amount) || Number(s.price) || 0),
+      const dropSum = dropServices.reduce(
+        (sum: number, s: any) => sum + (Number(s.amount) || Number(s.subtotal) || Number(s.price) || 0),
         0
       );
+      if (dropSum > 0) return dropSum;
     }
   }
 
-  // 3. Jika layanan utama (serviceType / serviceName) merupakan layanan Drop-Off murni
-  const st = (order.serviceType || order.service_type || '').toLowerCase();
-  const sn = (order.serviceName || order.service_name || '').toLowerCase();
-  const ot = (order.orderType || order.order_type || '').toLowerCase();
-
-  if (
-    st.includes('drop_off') ||
-    st.includes('dropoff') ||
-    st.includes('drop_') ||
-    sn.includes('drop off') ||
-    sn.includes('drop-off') ||
-    sn.includes('dropoff') ||
-    ot === 'drop_off' ||
-    ot === 'dropoff' ||
-    ot.includes('drop')
-  ) {
-    // Pendapatan jasa laundry (dikurangi barang retail jika ada)
-    const total = Number(order.totalAmount || order.total_amount || 0);
-    const retail = Number(order.retailTotal || order.retail_total || 0);
-    return Math.max(0, total - retail);
+  // 3. Jika terdapat dropOffFee eksplisit
+  if (typeof order.dropOffFee === 'number' && order.dropOffFee > 0) {
+    return order.dropOffFee;
   }
 
-  // 4. Jika pesanan bertipe kurir jemput atau antar jemput ke rumah
-  if (order.dropOffType && order.dropOffType !== 'customer_drop') {
-    return Number(order.dropOffFee || 5000);
-  }
-
-  return 0;
+  return laundryRevenue > 0 ? laundryRevenue : total;
 };
 
 /**
