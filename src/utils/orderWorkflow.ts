@@ -8,10 +8,9 @@ export interface WorkflowAction {
 /**
  * Pola regex komprehensif untuk mendeteksi variasi kata Drop-Off:
  * - "drop off", "drop-off", "dropoff", "drop_off", "drop"
- * - "do", "d.o", "d/o" (dengan batas kata agar tidak salah mencocokkan kata lain seperti "donor" atau "dompet")
  * - "titip", "titipan"
  */
-export const DROPOFF_REGEX = /\b(drop[\s_-]?off|drop_off|dropoff|drop|do|d\.o|d\/o|titip(an)?)\b/i;
+export const DROPOFF_REGEX = /\b(drop[\s_-]?off|drop_off|dropoff|drop|titip(an)?)\b/i;
 
 export const matchesDropOffText = (text?: string | null): boolean => {
   if (!text || typeof text !== 'string') return false;
@@ -70,7 +69,7 @@ export const needsWashing = (order: LaundryOrder): boolean => {
 };
 
 /**
- * Mendeteksi apakah pesanan bertipe Drop-Off (layanan titip/antar-jemput/DO).
+ * Mendeteksi apakah pesanan bertipe Drop-Off (layanan titip/antar-jemput).
  */
 export const isDropOffOrder = (order: Partial<LaundryOrder> | any): boolean => {
   if (!order) return false;

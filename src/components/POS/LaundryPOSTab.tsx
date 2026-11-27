@@ -604,8 +604,8 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     // Default tidak ada sabun (bawa sendiri), kecuali jika beli sabun dari retail
     const determinedSoapOption: 'shop_soap' | 'bring_own' = hasSoapFromRetail ? 'shop_soap' : 'bring_own';
 
-    // Deteksi apakah pesanan bertipe Drop-Off / Titip / DO dari nama paket, kategori, kode, atau catatan
-    const dropOffPattern = /\b(drop[\s_-]?off|drop_off|dropoff|drop|do|d\.o|d\/o|titip(an)?)\b/i;
+    // Deteksi apakah pesanan bertipe Drop-Off / Titip dari nama paket, kategori, kode, atau catatan
+    const dropOffPattern = /\b(drop[\s_-]?off|drop_off|dropoff|drop|titip(an)?)\b/i;
     const isDropOffOrder =
       selectedServices.some((s) => {
         const sName = (s.name || '').toLowerCase();
