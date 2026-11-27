@@ -2,13 +2,11 @@ package handlers
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/Adhannnn/washly-laundry/server/internal/database"
-	"github.com/Adhannnn/washly-laundry/server/internal/middleware"
 	"github.com/Adhannnn/washly-laundry/server/internal/models"
 	"github.com/Adhannnn/washly-laundry/server/internal/utils"
 	"github.com/go-chi/chi/v5"
