@@ -474,9 +474,6 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		}
 	}
 
-	// Purge any legacy automated drop-off expenses that skewed operating expenses and net profit
-	_, _ = pool.Exec(ctx, `DELETE FROM expenses WHERE category = 'salary' AND (LOWER(notes) LIKE '%drop-off%' OR LOWER(notes) LIKE '%drop off%')`)
-
 	log.Println("✅ Database schema migration and seeding finished successfully")
 	return nil
 }
