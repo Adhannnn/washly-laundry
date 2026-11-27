@@ -156,14 +156,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   const netProfitToday =
     summary?.todayNetProfit ?? ((summary?.todayRevenue || 0) - (summary?.todayExpense || 0));
 
-  // Filter this month's drop-off orders
   const currentMonthStr = todayDateStr.slice(0, 7);
-  const monthDropOffOrders = orders.filter(
-    (o) =>
-      o.status !== 'canceled' &&
-      toLocalDateString(o.createdAt).slice(0, 7) === currentMonthStr &&
-      isDropOffOrder(o)
-  );
 
   const handleManualRefresh = async () => {
     if (isRefreshing) return;
@@ -190,23 +183,14 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     });
   };
 
+  // Satu sumber data & rumus yang sama persis dengan halaman Drop-Off Karyawan
   const activeDropOffOrders = getActiveDropOffOrders(orders, withdrawals);
   const activeDropOffRevClient = getActiveDropOffRevenue(orders, withdrawals);
 
-  const activeDropOffCount =
-    summary?.activeDropOffOrdersCount !== undefined
-      ? summary.activeDropOffOrdersCount
-      : activeDropOffOrders.length;
-
   const activeDropOffRevenue =
-    summary?.activeDropOffRevenue !== undefined
-      ? summary.activeDropOffRevenue
-      : activeDropOffRevClient;
-
-  const monthDropOffCount =
-    summary?.monthDropOffOrdersCount !== undefined
-      ? summary.monthDropOffOrdersCount
-      : monthDropOffOrders.length;
+    orders.length > 0 || withdrawals.length > 0
+      ? activeDropOffRevClient
+      : (summary?.activeDropOffRevenue ?? 0);
 
   // Filter today's & this month's retail sales
   const todayOrders = orders.filter(
@@ -454,12 +438,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
               {formatRupiah(activeDropOffRevenue)}
             </div>
-            <p className="text-xs text-slate-600 mt-2 flex items-center gap-1">
-              <TrendingUp size={13} className="text-indigo-600 shrink-0" />
-              <span>
-                <strong>{activeDropOffCount} pesanan</strong> belum diambil (Bulan ini: {monthDropOffCount})
-              </span>
-            </p>
           </div>
         </div>
 

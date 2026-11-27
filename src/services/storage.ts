@@ -21,6 +21,7 @@ import {
 import { toLocalDateString, toLocalMonthString } from '../utils/formatters';
 import {
   isDropOffOrder,
+  getOrderDropOffRevenue,
   getActiveDropOffOrders,
   getActiveDropOffRevenue,
   DROPOFF_RESET_BASELINE_ISO,
@@ -636,14 +637,19 @@ class StorageService {
     localStorage.setItem(KEYS.DROPOFF_WITHDRAWALS, JSON.stringify(withdrawals));
   }
 
-  addDropOffWithdrawal(withdrawal: Omit<DropOffWithdrawal, 'id' | 'createdAt'>): DropOffWithdrawal {
+  addDropOffWithdrawal(withdrawal: Partial<DropOffWithdrawal> & Omit<DropOffWithdrawal, 'id' | 'createdAt'>): DropOffWithdrawal {
     const list = this.getDropOffWithdrawals();
     const newEntry: DropOffWithdrawal = {
       ...withdrawal,
-      id: 'wdr-' + Date.now(),
-      createdAt: new Date().toISOString(),
+      id: withdrawal.id || ('wdr-' + Date.now()),
+      createdAt: withdrawal.createdAt || new Date().toISOString(),
     };
-    list.unshift(newEntry);
+    const existingIdx = list.findIndex(w => w.id === newEntry.id);
+    if (existingIdx >= 0) {
+      list[existingIdx] = newEntry;
+    } else {
+      list.unshift(newEntry);
+    }
     this.saveDropOffWithdrawals(list);
     return newEntry;
   }
@@ -727,7 +733,7 @@ class StorageService {
         todayKg += validWeight;
         if (isDropOff) {
           todayDropOffOrdersCount++;
-          todayDropOffRevenue += order.totalAmount;
+          todayDropOffRevenue += getOrderDropOffRevenue(order);
         }
 
         // Retail breakdown for today
@@ -762,7 +768,7 @@ class StorageService {
         monthKg += validWeight;
         if (isDropOff) {
           monthDropOffOrdersCount++;
-          monthDropOffRevenue += order.totalAmount;
+          monthDropOffRevenue += getOrderDropOffRevenue(order);
         }
 
         if (order.retailTotal && order.retailTotal > 0) {

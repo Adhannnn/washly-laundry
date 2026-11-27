@@ -1200,6 +1200,10 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 			-- 25. Active unwithdrawn drop-off revenue (accumulates across days until withdrawn)
 			COALESCE((SELECT SUM(
 				CASE
+					WHEN (
+						LOWER(o.order_type) LIKE '%drop%' OR
+						(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) != 'customer_drop')
+					) THEN GREATEST(0, o.total_amount - COALESCE((SELECT SUM(oi2.subtotal) FROM order_items oi2 WHERE oi2.order_id = o.id AND oi2.item_type = 'product'), 0))
 					WHEN EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND LOWER(oi.item_name) LIKE '%drop%')
 						THEN (SELECT COALESCE(SUM(oi.subtotal), 0) FROM order_items oi WHERE oi.order_id = o.id AND LOWER(oi.item_name) LIKE '%drop%')
 					ELSE GREATEST(0, o.total_amount - COALESCE((SELECT SUM(oi2.subtotal) FROM order_items oi2 WHERE oi2.order_id = o.id AND oi2.item_type = 'product'), 0))
