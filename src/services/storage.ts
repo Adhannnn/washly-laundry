@@ -24,8 +24,6 @@ import {
   getOrderDropOffRevenue,
   getActiveDropOffOrders,
   getActiveDropOffRevenue,
-  DROPOFF_RESET_BASELINE_ISO,
-  DROPOFF_STORAGE_KEYS,
   getDropOffResetCheckpoint,
   setDropOffResetCheckpoint,
 } from '../utils/orderWorkflow';
@@ -54,7 +52,7 @@ const KEYS = {
   EXPENSES: 'washly_daily_expenses',
   DROPOFF_WITHDRAWALS: 'washly_dropoff_withdrawals',
   DROPOFF_COMMISSION_RATE: 'washly_dropoff_commission_rate',
-  DROPOFF_RESET_CHECKPOINT: DROPOFF_STORAGE_KEYS.RESET_CHECKPOINT,
+  DROPOFF_RESET_CHECKPOINT: 'washly_dropoff_reset_checkpoint',
   SESSION: 'washly_user_session',
   USERS: 'washly_users',
   NOTIFICATION_TEMPLATES: 'washly_notification_templates',

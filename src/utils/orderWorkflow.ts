@@ -1,5 +1,4 @@
 import { DropOffWithdrawal, LaundryOrder, OrderStatus } from '../types';
-import { storage } from '../services/storage';
 
 export interface WorkflowAction {
   nextStatus: OrderStatus | null;
@@ -115,7 +114,15 @@ export const isDropOffOrder = (order: Partial<LaundryOrder> | any): boolean => {
 
   // Lookup fallback ke data master layanan (services) jika ada service ID / code
   try {
-    const serviceCache = storage.getServices();
+    let serviceCache: any[] | null = null;
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem('washly_services');
+      if (raw) {
+        try {
+          serviceCache = JSON.parse(raw);
+        } catch {}
+      }
+    }
     if (Array.isArray(serviceCache) && serviceCache.length > 0) {
       if (st) {
         const foundSvc = serviceCache.find(
