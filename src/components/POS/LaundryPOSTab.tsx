@@ -534,8 +534,18 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   const subtotal = baseAmount + retailTotal;
   const totalAmount = Math.max(0, subtotal - discount);
 
-  const actualAmountPaid = paymentStatus === 'paid' ? amountPaidInput || totalAmount : 0;
-  const change = Math.max(0, actualAmountPaid - totalAmount);
+  const isPaidMode = paymentStatus === 'paid';
+  const effectiveAmountPaid = isPaidMode
+    ? paymentMethod === 'qris'
+      ? totalAmount
+      : (amountPaidInput > 0 ? amountPaidInput : totalAmount)
+    : 0;
+
+  const isUnderpaid = isPaidMode && paymentMethod === 'cash' && amountPaidInput > 0 && amountPaidInput < totalAmount;
+  const underpaidAmount = isUnderpaid ? totalAmount - effectiveAmountPaid : 0;
+  const change = isPaidMode && !isUnderpaid ? Math.max(0, effectiveAmountPaid - totalAmount) : 0;
+  const effectivePaymentStatus: PaymentStatus = (isPaidMode && !isUnderpaid) ? 'paid' : 'unpaid';
+  const effectivePaymentMethod: PaymentMethod = isPaidMode ? paymentMethod : ('' as any);
 
   // Filter pencarian data pelanggan untuk validasi cepat (Backend on-demand + local fallback)
   const cleanSearchQuery = customerSearchQuery.trim().toLowerCase();
@@ -658,9 +668,9 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
         subtotal,
         discount,
         totalAmount,
-        paymentMethod,
-        paymentStatus,
-        amountPaid: actualAmountPaid,
+        paymentMethod: effectivePaymentMethod,
+        paymentStatus: effectivePaymentStatus,
+        amountPaid: effectiveAmountPaid,
         change,
         status: 'received',
         notes: notes.trim() || undefined,
@@ -796,30 +806,30 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                  <div className="bg-white/90 rounded-xl p-2.5 border border-emerald-100">
+                  <div className="bg-white/90 rounded-xl p-2.5 border border-emerald-100 min-w-0">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">
                       Nama Pelanggan
                     </span>
-                    <p className="text-sm font-bold text-slate-900 truncate">
+                    <p className="text-sm font-bold text-slate-900 break-words leading-snug">
                       {customerName}
                     </p>
                   </div>
 
-                  <div className="bg-white/90 rounded-xl p-2.5 border border-emerald-100">
+                  <div className="bg-white/90 rounded-xl p-2.5 border border-emerald-100 min-w-0">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">
                       Nomor WhatsApp
                     </span>
-                    <p className="text-sm font-bold font-mono text-emerald-900 flex items-center gap-1.5">
+                    <p className="text-sm font-bold font-mono text-emerald-900 flex items-center gap-1.5 break-words">
                       <Phone size={13} className="text-emerald-600 shrink-0" />
                       <span>{customerPhone || <span className="text-slate-400 font-sans italic font-normal text-xs">Tanpa No. WhatsApp</span>}</span>
                     </p>
                   </div>
 
-                  <div className="bg-white/90 rounded-xl p-2.5 border border-emerald-100">
+                  <div className="bg-white/90 rounded-xl p-2.5 border border-emerald-100 min-w-0">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">
                       Alamat / Patokan
                     </span>
-                    <p className="text-xs font-medium text-slate-700 truncate" title={customerAddress || 'Tanpa alamat'}>
+                    <p className="text-xs font-medium text-slate-700 break-words leading-relaxed" title={customerAddress || 'Tanpa alamat'}>
                       {customerAddress || <span className="text-slate-400 italic">Tidak dicatat</span>}
                     </p>
                   </div>
@@ -1004,37 +1014,46 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                           <span>Ditemukan {matchingCustomers.length} Pelanggan</span>
                           <span className="text-slate-400 font-normal">Klik untuk memilih</span>
                         </div>
-                        {matchingCustomers.map((c) => (
-                          <button
-                            key={c.phone}
-                            type="button"
+                        {matchingCustomers.map((c, idx) => (
+                          <div
+                            key={`${c.phone || c.name}-${idx}`}
                             onClick={() => handleSelectCustomer(c)}
-                            className="w-full text-left p-3 hover:bg-cyan-50/80 transition-colors flex items-center justify-between gap-3 group cursor-pointer min-h-[44px]"
+                            className="w-full text-left p-3 hover:bg-cyan-50/80 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 group cursor-pointer border-b border-slate-100 last:border-b-0"
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                handleSelectCustomer(c);
+                              }
+                            }}
                           >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-9 h-9 rounded-xl bg-cyan-100 text-cyan-800 flex items-center justify-center font-bold text-sm shrink-0 group-hover:bg-cyan-700 group-hover:text-white transition-colors">
-                                {c.name.slice(0, 1).toUpperCase()}
+                            <div className="flex items-start gap-3 min-w-0 flex-1">
+                              <div className="w-9 h-9 rounded-xl bg-cyan-100 text-cyan-800 flex items-center justify-center font-bold text-sm shrink-0 group-hover:bg-cyan-700 group-hover:text-white transition-colors mt-0.5">
+                                {c.name ? c.name.slice(0, 1).toUpperCase() : '?'}
                               </div>
-                              <div className="min-w-0">
-                                <p className="text-xs font-bold text-slate-900 group-hover:text-cyan-900 truncate">
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <p className="text-xs sm:text-sm font-bold text-slate-900 group-hover:text-cyan-900 break-words leading-tight">
                                   {c.name}
                                 </p>
-                                <p className="text-[11px] font-mono text-slate-500 flex items-center gap-1">
-                                  <Phone size={11} className="text-slate-400" />
-                                  <span>{c.phone}</span>
+                                <p className="text-[11px] sm:text-xs font-mono text-slate-500 flex items-center gap-1">
+                                  <Phone size={11} className="text-slate-400 shrink-0" />
+                                  <span>{c.phone || <span className="text-slate-400 font-sans italic">Tanpa No. WhatsApp</span>}</span>
                                 </p>
                                 {c.address && (
-                                  <p className="text-[11px] text-slate-400 truncate flex items-center gap-1 mt-0.5">
-                                    <MapPin size={11} className="text-slate-300 shrink-0" />
+                                  <p className="text-[11px] sm:text-xs text-slate-500 flex items-start gap-1 pt-0.5 break-words leading-relaxed">
+                                    <MapPin size={11} className="text-slate-400 shrink-0 mt-0.5" />
                                     <span>{c.address}</span>
                                   </p>
                                 )}
                               </div>
                             </div>
-                            <span className="text-[11px] font-bold text-cyan-700 bg-cyan-50 group-hover:bg-cyan-700 group-hover:text-white px-3 py-1.5 rounded-xl border border-cyan-200/60 group-hover:border-cyan-700 transition-all shrink-0">
-                              Pilih Pelanggan ↵
-                            </span>
-                          </button>
+                            <div className="sm:self-center shrink-0 flex justify-end">
+                              <span className="text-[11px] font-bold text-cyan-700 bg-cyan-50 group-hover:bg-cyan-700 group-hover:text-white px-3 py-1.5 rounded-xl border border-cyan-200/60 group-hover:border-cyan-700 transition-all">
+                                Pilih Pelanggan ↵
+                              </span>
+                            </div>
+                          </div>
                         ))}
                       </div>
                     ) : (
@@ -1741,16 +1760,24 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
             </div>
 
             {/* Customer Summary Tag */}
-            <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
-              <div>
-                <span className="text-[10px] text-slate-400 uppercase font-bold block">Pelanggan</span>
-                <span className="font-bold text-slate-800">
-                  {customerName ? customerName : 'Belum diisi'}
+            <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-[10px] text-slate-400 uppercase font-bold block">Pelanggan</span>
+                  <span className="font-bold text-slate-800 break-words">
+                    {customerName ? customerName : 'Belum diisi'}
+                  </span>
+                </div>
+                <span className="font-mono text-slate-600">
+                  {customerPhone ? customerPhone : '-'}
                 </span>
               </div>
-              <span className="font-mono text-slate-600">
-                {customerPhone ? customerPhone : '-'}
-              </span>
+              {customerAddress && (
+                <p className="text-[11px] text-slate-500 break-words flex items-start gap-1 pt-1 border-t border-slate-200/60">
+                  <MapPin size={11} className="text-slate-400 shrink-0 mt-0.5" />
+                  <span>{customerAddress}</span>
+                </p>
+              )}
             </div>
 
             {/* Breakdown Itemized */}
@@ -1920,7 +1947,15 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                       })}
                     </div>
 
-                    {/* Change Display */}
+                    {/* Underpayment / Change Display */}
+                    {amountPaidInput > 0 && amountPaidInput < totalAmount && (
+                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 flex items-center justify-between mt-2">
+                        <span className="text-xs font-bold uppercase tracking-wider">Kurang Bayar:</span>
+                        <span className="text-sm font-black font-mono tabular-nums text-amber-800">
+                          {formatRupiah(totalAmount - amountPaidInput)}
+                        </span>
+                      </div>
+                    )}
                     {amountPaidInput > totalAmount && (
                       <div className="p-3 rounded-xl bg-emerald-100 border border-emerald-300 text-emerald-900 flex items-center justify-between mt-2">
                         <span className="text-xs font-extrabold uppercase tracking-wider">Kembalian:</span>
@@ -2172,6 +2207,14 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                       })}
                     </div>
 
+                    {amountPaidInput > 0 && amountPaidInput < totalAmount && (
+                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 flex items-center justify-between">
+                        <span className="text-xs font-bold uppercase tracking-wider">Kurang Bayar:</span>
+                        <span className="text-sm font-black font-mono tabular-nums text-amber-800">
+                          {formatRupiah(totalAmount - amountPaidInput)}
+                        </span>
+                      </div>
+                    )}
                     {amountPaidInput > totalAmount && (
                       <div className="p-2.5 rounded-xl bg-emerald-100 border border-emerald-300 text-emerald-900 flex items-center justify-between">
                         <span className="text-xs font-extrabold uppercase">Kembalian:</span>
@@ -2249,18 +2292,20 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                     Tervalidasi
                   </span>
                 </div>
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-bold text-slate-900">{customerName}</p>
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-bold text-slate-900 break-words">{customerName}</p>
                     <p className="text-xs font-mono text-slate-600 flex items-center gap-1.5 mt-0.5">
-                      <Phone size={12} className="text-cyan-700" />
-                      <span>{customerPhone}</span>
+                      <Phone size={12} className="text-cyan-700 shrink-0" />
+                      <span>{customerPhone || 'Tanpa No. WhatsApp'}</span>
                     </p>
                   </div>
                   {customerAddress && (
-                    <p className="text-[11px] text-slate-500 max-w-[200px] text-right truncate">
-                      📍 {customerAddress}
-                    </p>
+                    <div className="flex-1 sm:text-right pt-1 sm:pt-0 border-t sm:border-t-0 border-slate-200/60">
+                      <p className="text-[11px] text-slate-600 break-words leading-relaxed">
+                        📍 {customerAddress}
+                      </p>
+                    </div>
                   )}
                 </div>
               </div>
@@ -2311,20 +2356,55 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                 <div className="flex items-center justify-between text-xs pt-1 border-t border-cyan-200/60">
                   <span className="text-slate-600">Status & Metode:</span>
                   <span className="font-bold uppercase flex items-center gap-1.5">
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-black ${
-                      paymentStatus === 'paid' ? 'bg-emerald-100 text-emerald-900' : 'bg-rose-100 text-rose-900'
-                    }`}>
-                      {paymentStatus === 'paid' ? 'LUNAS' : 'BELUM LUNAS'}
-                    </span>
-                    <span className="text-slate-700">({paymentMethod.toUpperCase()})</span>
+                    {paymentStatus === 'unpaid' ? (
+                      <>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-black bg-amber-100 text-amber-900">
+                          BELUM LUNAS (BAYAR NANTI)
+                        </span>
+                        <span className="text-slate-500 font-normal lowercase italic">(belum ditentukan)</span>
+                      </>
+                    ) : isUnderpaid ? (
+                      <>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-black bg-rose-100 text-rose-900">
+                          KURANG BAYAR (BELUM LUNAS)
+                        </span>
+                        <span className="text-slate-700">({paymentMethod.toUpperCase()})</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-100 text-emerald-900">
+                          LUNAS
+                        </span>
+                        <span className="text-slate-700">({paymentMethod.toUpperCase()})</span>
+                      </>
+                    )}
                   </span>
                 </div>
 
                 {paymentStatus === 'paid' && paymentMethod === 'cash' && (
                   <div className="flex items-center justify-between text-xs text-slate-600 pt-1">
-                    <span>Uang Diterima / Kembalian:</span>
-                    <span className="font-mono font-bold text-slate-800">
-                      {formatRupiah(actualAmountPaid)} / <span className="text-emerald-700">{formatRupiah(change)}</span>
+                    {isUnderpaid ? (
+                      <>
+                        <span>Uang Diterima / Kurang Bayar:</span>
+                        <span className="font-mono font-bold text-slate-800">
+                          {formatRupiah(effectiveAmountPaid)} / <span className="text-rose-700 font-black">Sisa: {formatRupiah(underpaidAmount)}</span>
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Uang Diterima / Kembalian:</span>
+                        <span className="font-mono font-bold text-slate-800">
+                          {formatRupiah(effectiveAmountPaid)} / <span className="text-emerald-700 font-black">{formatRupiah(change)}</span>
+                        </span>
+                      </>
+                    )}
+                  </div>
+                )}
+                {paymentStatus === 'paid' && paymentMethod === 'qris' && (
+                  <div className="flex items-center justify-between text-xs text-slate-600 pt-1">
+                    <span>Nominal Dibayar (QRIS):</span>
+                    <span className="font-mono font-bold text-emerald-800">
+                      {formatRupiah(totalAmount)} (Lunas Pas)
                     </span>
                   </div>
                 )}

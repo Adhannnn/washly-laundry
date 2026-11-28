@@ -520,6 +520,63 @@ class StorageService {
     return updated;
   }
 
+  updateOrder(orderId: string, updatedData: Partial<LaundryOrder>): LaundryOrder | null {
+    const orders = this.getOrders();
+    const idx = orders.findIndex((o) => o.id === orderId);
+    if (idx === -1) return null;
+
+    const existing = orders[idx];
+
+    // Reconcile local storage inventory stock if retail items changed
+    if (updatedData.retailItems) {
+      const oldRetail = existing.retailItems || [];
+      const newRetail = updatedData.retailItems || [];
+      const inventory = this.getInventory();
+
+      const oldMap = new Map<string, number>();
+      oldRetail.forEach((r) => oldMap.set(r.itemId, (oldMap.get(r.itemId) || 0) + (r.quantity || 0)));
+
+      const newMap = new Map<string, number>();
+      newRetail.forEach((r) => newMap.set(r.itemId, (newMap.get(r.itemId) || 0) + (r.quantity || 0)));
+
+      const allIds = new Set([...oldMap.keys(), ...newMap.keys()]);
+      let invChanged = false;
+
+      allIds.forEach((itemId) => {
+        const oldQ = oldMap.get(itemId) || 0;
+        const newQ = newMap.get(itemId) || 0;
+        const diff = newQ - oldQ;
+        if (diff !== 0) {
+          const invIdx = inventory.findIndex((i) => i.id === itemId);
+          if (invIdx >= 0) {
+            inventory[invIdx] = {
+              ...inventory[invIdx],
+              stockQuantity: Math.max(0, (inventory[invIdx].stockQuantity || 0) - diff),
+              updatedAt: new Date().toISOString(),
+            };
+            invChanged = true;
+          }
+        }
+      });
+
+      if (invChanged) {
+        this.saveInventory(inventory);
+      }
+    }
+
+    const updated: LaundryOrder = {
+      ...existing,
+      ...updatedData,
+      id: existing.id,
+      invoiceNo: existing.invoiceNo,
+      createdAt: existing.createdAt,
+    };
+
+    orders[idx] = updated;
+    this.saveOrders(orders);
+    return updated;
+  }
+
   updateOrderPayment(
     orderId: string,
     paymentStatus: PaymentStatus,

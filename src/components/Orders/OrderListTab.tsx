@@ -13,6 +13,7 @@ import {
   FileSpreadsheet,
   XCircle,
   X,
+  Edit3,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { notify } from '../../services/notification';
@@ -33,9 +34,12 @@ import {
 } from '../../utils/formatters';
 import { getNextOrderStatus, needsIroning } from '../../utils/orderWorkflow';
 import { PaginationBar } from '../common/PaginationBar';
+import { EditOrderModal } from './EditOrderModal';
 
 interface OrderListTabProps {
   orders: LaundryOrder[];
+  services?: any[];
+  inventory?: any[];
   storeProfile: StoreProfile;
   onUpdateStatus: (orderId: string, status: OrderStatus) => Promise<void> | void;
   onUpdatePayment: (
@@ -44,6 +48,10 @@ interface OrderListTabProps {
     amount: number,
     method: PaymentMethod
   ) => Promise<void> | void;
+  onUpdateOrder?: (
+    orderId: string,
+    updatedData: Partial<LaundryOrder>
+  ) => Promise<any> | void;
   onDeleteOrder: (orderId: string) => Promise<void> | void;
   onSelectOrder: (order: LaundryOrder, mode?: 'receipt' | 'tag') => void;
   expenses?: DailyExpense[];
@@ -62,13 +70,17 @@ const IN_PROGRESS_STATUSES: readonly OrderStatus[] = [
 
 export const OrderListTab: React.FC<OrderListTabProps> = ({
   orders,
+  services,
+  inventory,
   storeProfile,
   onUpdateStatus,
   onUpdatePayment,
+  onUpdateOrder,
   onDeleteOrder,
   onSelectOrder,
   expenses = [],
 }) => {
+  const [editingOrder, setEditingOrder] = useState<LaundryOrder | null>(null);
   const [orderTab, setOrderTab] = useState<OrderListTabMode>('in_progress');
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilterMode>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -566,9 +578,16 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                         >
                           {order.paymentStatus === 'paid' ? 'Lunas' : 'Belum Lunas'}
                         </span>
-                        <span className="text-[10px] text-slate-400 uppercase font-medium">
-                          ({order.paymentMethod})
-                        </span>
+                        {order.paymentStatus === 'paid' && order.paymentMethod && (
+                          <span className="text-[10px] text-slate-500 uppercase font-semibold">
+                            ({order.paymentMethod === 'qris' ? 'QRIS' : 'Tunai'})
+                          </span>
+                        )}
+                        {order.paymentStatus === 'unpaid' && (
+                          <span className="text-[10px] text-slate-400 italic">
+                            (Belum Ditentukan)
+                          </span>
+                        )}
                       </div>
                       {order.paymentStatus === 'unpaid' && (
                         <button
@@ -664,6 +683,15 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                           title="Cetak Struk Nota"
                         >
                           <Printer size={14} />
+                        </button>
+
+                        {/* Edit Nota (Tetap 1 Nota) */}
+                        <button
+                          onClick={() => setEditingOrder(order)}
+                          className="p-1.5 rounded text-slate-600 hover:bg-cyan-50 hover:text-cyan-800 transition-colors"
+                          title="Edit Nota (Ubah layanan, berat, data pelanggan, atau pembayaran)"
+                        >
+                          <Edit3 size={14} />
                         </button>
 
 
@@ -813,6 +841,25 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Modal Edit Nota (Tetap 1 Nota) */}
+      {editingOrder && (
+        <EditOrderModal
+          order={editingOrder}
+          services={services}
+          inventory={inventory}
+          isOpen={Boolean(editingOrder)}
+          onClose={() => setEditingOrder(null)}
+          onSave={async (id, data) => {
+            if (onUpdateOrder) {
+              await onUpdateOrder(id, data);
+            } else {
+              await api.updateOrder(id, data);
+            }
+            await fetchServerOrders(currentPage, orderTab, paymentFilter, debouncedSearch);
+          }}
+        />
       )}
     </div>
   );

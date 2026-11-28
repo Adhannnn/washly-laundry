@@ -27,7 +27,7 @@ export type SoapOption = 'shop_soap' | 'bring_own';
 
 export type PerfumeOption = 'standard' | 'extra' | 'none';
 
-export type PaymentMethod = 'cash' | 'qris';
+export type PaymentMethod = 'cash' | 'qris' | '' | string;
 
 export type PaymentStatus = 'paid' | 'unpaid';
 

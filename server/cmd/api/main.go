@@ -114,6 +114,7 @@ func main() {
 		// Laundry & Retail Orders
 		protected.Get("/api/orders", orderHandler.GetOrders)
 		protected.Post("/api/orders", orderHandler.CreateOrder)
+		protected.Put("/api/orders/{id}", orderHandler.UpdateOrder)
 		protected.Patch("/api/orders/{id}/status", orderHandler.UpdateOrderStatus)
 		protected.Patch("/api/orders/{id}/payment", orderHandler.UpdateOrderPayment)
 		protected.Post("/api/orders/{id}/resend-wa", orderHandler.ResendWANotification)

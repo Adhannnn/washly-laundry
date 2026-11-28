@@ -334,24 +334,33 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                   order.paymentStatus === 'paid' ? 'text-emerald-700' : 'text-amber-700'
                 }`}
               >
-                {order.paymentStatus === 'paid' ? 'LUNAS' : 'BELUM LUNAS'} (
-                {(order.paymentMethod || 'cash').toUpperCase()})
+                {order.paymentStatus === 'paid' ? (
+                  <>LUNAS ({order.paymentMethod?.toLowerCase() === 'qris' ? 'QRIS' : 'TUNAI'})</>
+                ) : (
+                  <>BELUM LUNAS (BAYAR NANTI)</>
+                )}
               </span>
             </div>
-            {order.amountPaid && order.amountPaid > 0 && (
+            {order.amountPaid && order.amountPaid > 0 ? (
               <>
                 <div className="flex justify-between text-[11px] text-slate-500">
                   <span>Dibayar:</span>
                   <span className="tabular-nums">{formatRupiah(order.amountPaid)}</span>
                 </div>
-                {order.change && order.change > 0 && (
+                {order.amountPaid < order.totalAmount && (
+                  <div className="flex justify-between text-[11px] text-rose-600 font-bold">
+                    <span>Sisa Tagihan / Kurang:</span>
+                    <span className="tabular-nums">{formatRupiah(order.totalAmount - order.amountPaid)}</span>
+                  </div>
+                )}
+                {order.change && order.change > 0 ? (
                   <div className="flex justify-between text-[11px] text-slate-500">
                     <span>Kembalian:</span>
                     <span className="tabular-nums">{formatRupiah(order.change || 0)}</span>
                   </div>
-                )}
+                ) : null}
               </>
-            )}
+            ) : null}
             {order.notes && (
               <p className="text-[11px] text-slate-600 italic pt-1">
                 Catatan: &quot;{order.notes}&quot;
