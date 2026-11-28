@@ -670,9 +670,12 @@ export function App() {
       const updated = await api.updateOrder(orderId, updatedOrderData);
       storage.updateOrder(orderId, updated);
       setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...updated } : o)));
+      setInventory(storage.getInventory());
       setSummary(storage.getDashboardSummary());
       await Promise.all([
         refreshOrders(true),
+        refreshInventory(true),
+        refreshMovements(true),
         refreshSummary(true),
       ]);
       notify('success', 'Nota Berhasil Diperbarui', `Perubahan pada nota ${updated.invoiceNo || ''} telah disimpan.`);
@@ -1275,6 +1278,8 @@ export function App() {
             {activeTab === 'orders' && (
               <OrderListTab
                 orders={orders}
+                services={services}
+                inventory={inventory}
                 storeProfile={storeProfile}
                 onUpdateStatus={handleUpdateOrderStatus}
                 onUpdatePayment={handleUpdateOrderPayment}

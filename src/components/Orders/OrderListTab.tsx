@@ -38,6 +38,8 @@ import { EditOrderModal } from './EditOrderModal';
 
 interface OrderListTabProps {
   orders: LaundryOrder[];
+  services?: any[];
+  inventory?: any[];
   storeProfile: StoreProfile;
   onUpdateStatus: (orderId: string, status: OrderStatus) => Promise<void> | void;
   onUpdatePayment: (
@@ -68,6 +70,8 @@ const IN_PROGRESS_STATUSES: readonly OrderStatus[] = [
 
 export const OrderListTab: React.FC<OrderListTabProps> = ({
   orders,
+  services,
+  inventory,
   storeProfile,
   onUpdateStatus,
   onUpdatePayment,
@@ -843,6 +847,8 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
       {editingOrder && (
         <EditOrderModal
           order={editingOrder}
+          services={services}
+          inventory={inventory}
           isOpen={Boolean(editingOrder)}
           onClose={() => setEditingOrder(null)}
           onSave={async (id, data) => {

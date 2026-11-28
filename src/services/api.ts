@@ -487,6 +487,12 @@ class ApiService {
       id: data.id || orderId,
       invoiceNo: data.invoice_no || orderData.invoiceNo || '',
       createdAt: data.created_at || orderData.createdAt || new Date().toISOString(),
+      totalAmount: data.total_amount ?? orderData.totalAmount,
+      subtotal: data.subtotal ?? orderData.subtotal,
+      weightKg: data.weight_kg ?? orderData.weightKg,
+      weight_kg: data.weight_kg ?? orderData.weight_kg,
+      paymentStatus: data.payment_status ?? orderData.paymentStatus,
+      paymentMethod: data.payment_method ?? orderData.paymentMethod,
     } as LaundryOrder;
     storage.updateOrder(orderId, updated);
     return updated;

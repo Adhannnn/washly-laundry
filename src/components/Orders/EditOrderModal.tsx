@@ -1,4 +1,4 @@
-import React, { useState, useId } from 'react';
+import React, { useState, useEffect, useId, useMemo } from 'react';
 import {
   X,
   User,
@@ -13,7 +13,6 @@ import {
   Check,
   Clock,
   Loader2,
-  Package,
   FileText,
   AlertCircle,
 } from 'lucide-react';
@@ -29,12 +28,15 @@ import {
 import { formatRupiah, formatNumber } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
 import { storage } from '../../services/storage';
+import { api } from '../../services/api';
 
 interface EditOrderModalProps {
   order: LaundryOrder;
   isOpen: boolean;
   onClose: () => void;
   onSave: (orderId: string, updatedData: Partial<LaundryOrder>) => Promise<any> | void;
+  services?: LaundryService[];
+  inventory?: InventoryItem[];
 }
 
 export const EditOrderModal: React.FC<EditOrderModalProps> = ({
@@ -42,6 +44,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
   isOpen,
   onClose,
   onSave,
+  services: servicesProp,
+  inventory: inventoryProp,
 }) => {
   const customerNameId = useId();
   const customerPhoneId = useId();
@@ -57,36 +61,101 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
   const initialWeight = order.weightKg || order.weight_kg || 1;
   const [weightKg, setWeightKg] = useState<number>(initialWeight);
 
-  // Parse existing services
-  const initialServices: SelectedServiceItem[] = React.useMemo(() => {
-    if (order.selectedServices && order.selectedServices.length > 0) {
-      return order.selectedServices.map((s) => ({ ...s }));
+  // 3. Live Services Catalog
+  const [liveServices, setLiveServices] = useState<LaundryService[]>(() => {
+    if (servicesProp && servicesProp.length > 0) return servicesProp;
+    try {
+      return storage.getServices();
+    } catch {
+      return [];
     }
-    // Fallback if order only had single service
+  });
+
+  // 4. Live Inventory Catalog (Directly from Stok section)
+  const [liveInventory, setLiveInventory] = useState<InventoryItem[]>(() => {
+    if (inventoryProp && inventoryProp.length > 0) return inventoryProp;
+    try {
+      return storage.getInventory();
+    } catch {
+      return [];
+    }
+  });
+
+  // Always keep catalog fresh on open / mount so newly added products or services appear immediately
+  useEffect(() => {
+    if (servicesProp && servicesProp.length > 0) {
+      setLiveServices(servicesProp);
+    } else {
+      api.getServices().then((svcs) => {
+        if (svcs && svcs.length > 0) setLiveServices(svcs);
+      }).catch(() => {});
+    }
+
+    if (inventoryProp && inventoryProp.length > 0) {
+      setLiveInventory(inventoryProp);
+    } else {
+      api.getInventory().then((inv) => {
+        if (inv && inv.length > 0) setLiveInventory(inv);
+      }).catch(() => {});
+    }
+  }, [servicesProp, inventoryProp, isOpen]);
+
+  // Available active store services
+  const storeServices = useMemo<LaundryService[]>(() => {
+    return liveServices.filter((s) => s.is_active !== false);
+  }, [liveServices]);
+
+  // Available inventory retail products (all items in Stok section)
+  const storeInventory = useMemo<InventoryItem[]>(() => {
+    return liveInventory.filter((item) => item.name && item.name.trim() !== '');
+  }, [liveInventory]);
+
+  // Parse existing services on order
+  const initialServices: SelectedServiceItem[] = useMemo(() => {
+    if (order.selectedServices && order.selectedServices.length > 0) {
+      return order.selectedServices.map((s) => {
+        // Guarantee unit price is filled from catalog if it was 0
+        let p = s.price;
+        if ((!p || p <= 0) && storeServices.length > 0) {
+          const matched = storeServices.find((cs) => cs.id === s.id || cs.name === s.name);
+          if (matched && matched.base_price > 0) p = matched.base_price;
+        }
+        return { ...s, price: p || s.price || 0 };
+      });
+    }
+    // Fallback if order only had single service header
+    let matchedPrice = order.unitPrice || order.baseAmount || order.totalAmount || 0;
+    if ((!matchedPrice || matchedPrice <= 0) && storeServices.length > 0) {
+      const matched = storeServices.find(
+        (cs) => cs.id === order.serviceType || cs.name === order.serviceName
+      );
+      if (matched && matched.base_price > 0) matchedPrice = matched.base_price;
+    }
+
     return [
       {
         id: (order.serviceType || 'custom') as any,
         name: order.serviceName || 'Layanan Laundry',
-        price: order.unitPrice || order.baseAmount || order.totalAmount || 0,
-        amount: order.baseAmount || order.totalAmount || 0,
+        price: matchedPrice,
+        amount: order.baseAmount || order.totalAmount || matchedPrice,
         quantity: order.weightKg || 1,
         qtyText: `${order.weightKg || 1} kg`,
         pricingModel: 'per_kg',
       },
     ];
-  }, [order]);
+  }, [order, storeServices]);
 
   const [selectedServices, setSelectedServices] = useState<SelectedServiceItem[]>(initialServices);
 
-  // 3. Retail Items State
+  // 5. Retail Items State
   const [retailItems, setRetailItems] = useState<OrderItemRetail[]>(
     order.retailItems ? order.retailItems.map((r) => ({ ...r })) : []
   );
 
-  // 4. Notes State
+  // 6. Notes State
   const [notes, setNotes] = useState<string>(order.notes || '');
 
-  // 5. Payment State
+  // 7. Payment State
   const initialIsPaid = order.paymentStatus === 'paid';
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>(
     order.paymentStatus || 'unpaid'
@@ -97,24 +166,6 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
   const [amountPaidInput, setAmountPaidInput] = useState<number>(
     initialIsPaid ? order.amountPaid || order.totalAmount || 0 : 0
   );
-
-  // Service options from catalog
-  const storeServices = React.useMemo<LaundryService[]>(() => {
-    try {
-      return storage.getServices().filter((s) => s.is_active);
-    } catch {
-      return [];
-    }
-  }, []);
-
-  // Inventory products from catalog
-  const storeInventory = React.useMemo<InventoryItem[]>(() => {
-    try {
-      return storage.getInventory().filter((item) => (item.sellingPrice || 0) > 0);
-    } catch {
-      return [];
-    }
-  }, []);
 
   const [selectedNewServiceId, setSelectedNewServiceId] = useState<string>('');
   const [selectedNewProductId, setSelectedNewProductId] = useState<string>('');
@@ -129,20 +180,28 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
     let qtyText = '';
     const q = s.quantity || 1;
 
+    // Ensure price is resolved
+    let unitP = s.price;
+    if ((!unitP || unitP <= 0) && storeServices.length > 0) {
+      const matchCatalog = storeServices.find((cs) => cs.id === s.id || cs.name === s.name);
+      if (matchCatalog && matchCatalog.base_price > 0) unitP = matchCatalog.base_price;
+    }
+
     if (s.pricingModel === 'per_mesin') {
       const effectiveMachines = Math.max(q, Math.ceil(weightKg / 10));
-      amount = effectiveMachines * s.price;
+      amount = effectiveMachines * unitP;
       qtyText = `${effectiveMachines} Mesin • ${weightKg} kg`;
     } else if (s.pricingModel === 'per_kg') {
-      amount = Math.round(weightKg * s.price);
-      qtyText = `${weightKg} kg @ ${formatRupiah(s.price)}/kg`;
+      amount = Math.round(weightKg * unitP);
+      qtyText = `${weightKg} kg @ ${formatRupiah(unitP)}/kg`;
     } else {
-      amount = q * s.price;
+      amount = q * unitP;
       qtyText = `${q} potong`;
     }
 
     return {
       ...s,
+      price: unitP,
       amount,
       qtyText,
     };
@@ -211,7 +270,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
           category: found.category,
           code: found.code,
           price: found.base_price,
-          amount: found.base_price,
+          amount: pModel === 'per_kg' ? Math.round(weightKg * found.base_price) : found.base_price,
           quantity: 1,
           qtyText: `${pModel === 'per_kg' ? weightKg : 1} ${found.unit}`,
           pricingModel: pModel,
@@ -281,12 +340,13 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
     }
 
     // Check if Drop-Off
-    const dropOffPattern = /\b(drop[\s_-]?off|drop_off|dropoff|drop|titip(an)?)\b/i;
+    const dropOffPattern = /\b(drop[\s_-]?off|drop_off|dropoff|titip(an)?)\b/i;
     const isDropOff =
-      selectedServices.some((s) => {
+      recalculatedServices.some((s) => {
         const sName = (s.name || '').toLowerCase();
         const sCat = (s.category || '').toLowerCase();
-        return dropOffPattern.test(sName) || dropOffPattern.test(sCat);
+        const sCode = (s.code || '').toLowerCase();
+        return dropOffPattern.test(sName) || dropOffPattern.test(sCat) || dropOffPattern.test(sCode);
       }) || dropOffPattern.test(notes.trim());
 
     setIsSubmitting(true);
@@ -311,8 +371,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
         paymentMethod: effectivePaymentMethod,
         amountPaid: effectiveAmountPaid,
         change: effectiveChange,
-        orderType: isDropOff ? 'drop_off' : order.orderType || 'laundry_only',
-        dropOffType: isDropOff ? 'store_drop' : order.dropOffType || 'customer_drop',
+        orderType: isDropOff ? 'drop_off' : 'laundry_only',
+        dropOffType: isDropOff ? 'store_drop' : 'customer_drop',
       };
 
       await onSave(order.id, updatedData);
@@ -510,7 +570,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 )}
               </div>
 
-              {/* Add New Service Dropdown */}
+              {/* Add New Service Dropdown (All Active Services) */}
               {storeServices.length > 0 && (
                 <div className="flex items-center gap-2 pt-1">
                   <select
@@ -518,10 +578,10 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                     onChange={(e) => setSelectedNewServiceId(e.target.value)}
                     className="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-cyan-600"
                   >
-                    <option value="">+ Tambah Paket Layanan Lain Dari Katalog...</option>
+                    <option value="">+ Tambah Paket Layanan Dari Katalog...</option>
                     {storeServices.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.name} ({formatRupiah(s.base_price)}/{s.unit})
+                        {s.name} - {formatRupiah(s.base_price)} / {s.pricing_model === 'per_kg' || s.unit === 'kg' ? 'kg' : s.pricing_model === 'per_mesin' ? '10 kg (mesin)' : s.unit || 'paket'}
                       </option>
                     ))}
                   </select>
@@ -538,10 +598,10 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
             </div>
           </div>
 
-          {/* Section 3: Produk Retail Tambahan */}
+          {/* Section 3: Produk Retail Tambahan (Directly from Stok section) */}
           <div className="bg-slate-50/70 rounded-2xl p-4 border border-slate-200/80 space-y-3">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-              3. Produk Retail Tambahan
+              3. Produk Retail Tambahan (Sinkron Otomatis dengan Stok)
             </span>
 
             {retailItems.length > 0 ? (
@@ -595,7 +655,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
               <p className="text-[11px] text-slate-400 italic">Tidak ada produk retail tambahan pada nota ini.</p>
             )}
 
-            {/* Add Retail Item Dropdown */}
+            {/* Add Retail Item Dropdown (All items from Stok) */}
             {storeInventory.length > 0 && (
               <div className="flex items-center gap-2 pt-1">
                 <select
@@ -603,10 +663,10 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   onChange={(e) => setSelectedNewProductId(e.target.value)}
                   className="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-cyan-600"
                 >
-                  <option value="">+ Tambah Produk Retail / Minuman / Sabun...</option>
+                  <option value="">+ Tambah Produk Retail / Minuman / Sabun Dari Stok...</option>
                   {storeInventory.map((item) => (
                     <option key={item.id} value={item.id}>
-                      {item.name} ({formatRupiah(item.sellingPrice || 0)})
+                      {item.name} - {formatRupiah(item.sellingPrice || 0)} (Stok: {item.stockQuantity ?? 0} {item.unit || 'pcs'})
                     </option>
                   ))}
                 </select>

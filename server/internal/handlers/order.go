@@ -1217,6 +1217,101 @@ func (h *OrderHandler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if hasServices || hasRetail {
+		// 1. Reconcile retail product stock mutations if retail items were submitted
+		if hasRetail {
+			oldProdQtys := make(map[string]float64)
+			prevRows, err := tx.Query(r.Context(), `
+				SELECT product_id, qty 
+				FROM order_items 
+				WHERE order_id = $1 AND item_type = 'product' AND product_id IS NOT NULL
+			`, id)
+			if err == nil {
+				for prevRows.Next() {
+					var pID string
+					var q float64
+					if err := prevRows.Scan(&pID, &q); err == nil && pID != "" {
+						oldProdQtys[pID] += q
+					}
+				}
+				prevRows.Close()
+			}
+
+			newProdQtys := make(map[string]float64)
+			for _, itRaw := range retailItemsRaw {
+				itMap, ok := itRaw.(map[string]interface{})
+				if !ok {
+					continue
+				}
+				prodID, _ := itMap["id"].(string)
+				if prodID == "" {
+					prodID, _ = itMap["itemId"].(string)
+					if prodID == "" {
+						prodID, _ = itMap["product_id"].(string)
+					}
+				}
+				if prodID != "" {
+					var dbProdID string
+					if err := tx.QueryRow(r.Context(), `SELECT id FROM products WHERE id = $1 OR sku = $1 LIMIT 1`, prodID).Scan(&dbProdID); err == nil && dbProdID != "" {
+						qty, _ := getFloat(itMap["quantity"])
+						if qty == 0 {
+							qty, _ = getFloat(itMap["qty"])
+						}
+						newProdQtys[dbProdID] += qty
+					}
+				}
+			}
+
+			currentUser := middleware.GetUserFromContext(r.Context())
+			var cashierID *string
+			if currentUser != nil {
+				cashierID = &currentUser.ID
+			}
+
+			allProdIDs := make(map[string]bool)
+			for pid := range oldProdQtys {
+				allProdIDs[pid] = true
+			}
+			for pid := range newProdQtys {
+				allProdIDs[pid] = true
+			}
+
+			for pid := range allProdIDs {
+				oldQ := oldProdQtys[pid]
+				newQ := newProdQtys[pid]
+				diff := newQ - oldQ
+				if diff > 0 {
+					var remaining float64
+					err := tx.QueryRow(r.Context(), `
+						UPDATE products 
+						SET current_stock = GREATEST(0, current_stock - $1), updated_at = NOW() 
+						WHERE id = $2 
+						RETURNING current_stock
+					`, diff, pid).Scan(&remaining)
+					if err == nil {
+						_, _ = tx.Exec(r.Context(), `
+							INSERT INTO stock_mutations (id, product_id, mutation_type, qty_change, remaining_stock, reference_id, notes, created_by_user_id)
+							VALUES ($1, $2, 'out_sale', $3, $4, $5, $6, $7)
+						`, uuid.New().String(), pid, -diff, remaining, existingInvoiceNo, "Penambahan item retail via Edit Nota", cashierID)
+					}
+				} else if diff < 0 {
+					returnQty := -diff
+					var remaining float64
+					err := tx.QueryRow(r.Context(), `
+						UPDATE products 
+						SET current_stock = current_stock + $1, updated_at = NOW() 
+						WHERE id = $2 
+						RETURNING current_stock
+					`, returnQty, pid).Scan(&remaining)
+					if err == nil {
+						_, _ = tx.Exec(r.Context(), `
+							INSERT INTO stock_mutations (id, product_id, mutation_type, qty_change, remaining_stock, reference_id, notes, created_by_user_id)
+							VALUES ($1, $2, 'in', $3, $4, $5, $6, $7)
+						`, uuid.New().String(), pid, returnQty, remaining, existingInvoiceNo, "Pengembalian item retail via Edit Nota", cashierID)
+					}
+				}
+			}
+		}
+
 		_, err = tx.Exec(r.Context(), `DELETE FROM order_items WHERE order_id = $1`, id)
 		if err != nil {
 			utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui rincian pesanan: "+err.Error())
