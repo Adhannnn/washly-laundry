@@ -118,7 +118,7 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 			o.discount_amount, o.total_amount, o.amount_paid, o.change_amount,
 			COALESCE(o.notes, ''), COALESCE(o.rack_location, ''), o.wa_notification_sent,
 			o.created_at, o.estimated_completion_at, o.completed_at,
-			COALESCE(o.payment_method, 'cash'), COALESCE(o.iron_option, false),
+			COALESCE(o.payment_method, ''), COALESCE(o.iron_option, false),
 			COALESCE(o.soap_option, 'shop_soap'), COALESCE(o.perfume_option, 'standard'),
 			COALESCE(o.drop_off_type, 'customer_drop'), COALESCE(o.is_express, false),
 			COALESCE(o.weight_kg, 0)
@@ -354,10 +354,14 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	paymentMethod, _ := body["payment_method"].(string)
 	if paymentMethod == "" {
 		paymentMethod, _ = body["paymentMethod"].(string)
-		if paymentMethod == "" {
-			paymentMethod = "cash"
-		}
 	}
+	normMethod := strings.ToLower(strings.TrimSpace(paymentMethod))
+	if strings.Contains(normMethod, "qris") {
+		paymentMethod = "qris"
+	} else if strings.Contains(normMethod, "cash") || strings.Contains(normMethod, "tunai") {
+		paymentMethod = "cash"
+	}
+
 	paymentStatus, _ := body["payment_status"].(string)
 	if paymentStatus == "" {
 		paymentStatus, _ = body["paymentStatus"].(string)
@@ -370,6 +374,11 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 				paymentStatus = "unpaid"
 			}
 		}
+	}
+	if paymentStatus == "unpaid" && amountPaid == 0 {
+		paymentMethod = ""
+	} else if paymentMethod == "" {
+		paymentMethod = "cash"
 	}
 	notes, _ := body["notes"].(string)
 
@@ -981,22 +990,41 @@ func (h *OrderHandler) DispatchStatusNotification(orderID string, status string)
 // UpdateOrderPayment records payments and updates order payment status
 func (h *OrderHandler) UpdateOrderPayment(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	var req struct {
-		PaymentMethod string  `json:"payment_method"`
-		PaymentStatus string  `json:"payment_status"`
-		AmountPaid    float64 `json:"amount_paid"`
-		Change        float64 `json:"change"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var rawBody map[string]interface{}
+	if err := json.NewDecoder(r.Body).Decode(&rawBody); err != nil {
 		utils.RespondError(w, http.StatusBadRequest, "Format pembayaran tidak valid.")
 		return
 	}
 
-	if req.PaymentStatus == "" {
-		req.PaymentStatus = "paid"
+	paymentStatus, _ := rawBody["payment_status"].(string)
+	if paymentStatus == "" {
+		paymentStatus, _ = rawBody["paymentStatus"].(string)
+		if paymentStatus == "" {
+			paymentStatus = "paid"
+		}
 	}
-	if req.PaymentMethod == "" {
-		req.PaymentMethod = "cash"
+
+	paymentMethod, _ := rawBody["payment_method"].(string)
+	if paymentMethod == "" {
+		paymentMethod, _ = rawBody["paymentMethod"].(string)
+		if paymentMethod == "" {
+			paymentMethod = "cash"
+		}
+	}
+	normMethod := strings.ToLower(strings.TrimSpace(paymentMethod))
+	if strings.Contains(normMethod, "qris") {
+		paymentMethod = "qris"
+	} else if strings.Contains(normMethod, "cash") || strings.Contains(normMethod, "tunai") {
+		paymentMethod = "cash"
+	}
+
+	amountPaid, _ := getFloat(rawBody["amount_paid"])
+	if amountPaid == 0 {
+		amountPaid, _ = getFloat(rawBody["amountPaid"])
+	}
+	change, _ := getFloat(rawBody["change"])
+	if change == 0 {
+		change, _ = getFloat(rawBody["change_amount"])
 	}
 
 	currentUser := middleware.GetUserFromContext(r.Context())
@@ -1007,20 +1035,20 @@ func (h *OrderHandler) UpdateOrderPayment(w http.ResponseWriter, r *http.Request
 
 	_, err := h.DB.Pool.Exec(r.Context(), `
 		UPDATE orders 
-		SET payment_status = $1, amount_paid = amount_paid + $2, change_amount = $3
-		WHERE id = $4
-	`, req.PaymentStatus, req.AmountPaid, req.Change, id)
+		SET payment_status = $1, amount_paid = amount_paid + $2, change_amount = $3, payment_method = $4
+		WHERE id = $5
+	`, paymentStatus, amountPaid, change, paymentMethod, id)
 
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui status pembayaran.")
 		return
 	}
 
-	if req.AmountPaid > 0 {
+	if amountPaid > 0 {
 		_, _ = h.DB.Pool.Exec(r.Context(), `
 			INSERT INTO order_payments (id, order_id, payment_method, amount, received_by_user_id)
 			VALUES ($1, $2, $3, $4, $5)
-		`, uuid.New().String(), id, req.PaymentMethod, req.AmountPaid, cashierID)
+		`, uuid.New().String(), id, paymentMethod, amountPaid, cashierID)
 	}
 
 	if h.TrackSecurity != nil && h.TrackSecurity.Cache != nil {
@@ -1029,7 +1057,284 @@ func (h *OrderHandler) UpdateOrderPayment(w http.ResponseWriter, r *http.Request
 
 	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{
 		"message":        "Pembayaran berhasil disimpan.",
-		"payment_status": req.PaymentStatus,
+		"payment_status": paymentStatus,
+		"payment_method": paymentMethod,
+	})
+}
+
+// UpdateOrder handles updating an existing order's customer, items, weight, notes, and payment (Tetap 1 Nota)
+func (h *OrderHandler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var body map[string]interface{}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		utils.RespondError(w, http.StatusBadRequest, "Payload pesanan tidak valid.")
+		return
+	}
+
+	var existingInvoiceNo string
+	err := h.DB.Pool.QueryRow(r.Context(), `SELECT invoice_no FROM orders WHERE id = $1`, id).Scan(&existingInvoiceNo)
+	if err != nil {
+		utils.RespondError(w, http.StatusNotFound, "Pesanan tidak ditemukan.")
+		return
+	}
+
+	customerName, _ := body["customer_name"].(string)
+	if customerName == "" {
+		customerName, _ = body["customerName"].(string)
+	}
+	customerPhone, _ := body["customer_phone"].(string)
+	if customerPhone == "" {
+		customerPhone, _ = body["customerPhone"].(string)
+	}
+	customerAddress, _ := body["customer_address"].(string)
+	if customerAddress == "" {
+		customerAddress, _ = body["customerAddress"].(string)
+	}
+	notes, _ := body["notes"].(string)
+	weightKg, _ := getFloat(body["weight_kg"])
+	if weightKg == 0 {
+		weightKg, _ = getFloat(body["weightKg"])
+	}
+	orderType, _ := body["order_type"].(string)
+	if orderType == "" {
+		orderType, _ = body["orderType"].(string)
+		if orderType == "" {
+			orderType = "laundry_only"
+		}
+	}
+	dropOffType, _ := body["drop_off_type"].(string)
+	if dropOffType == "" {
+		dropOffType, _ = body["dropOffType"].(string)
+		if dropOffType == "" {
+			if orderType == "drop_off" {
+				dropOffType = "store_drop"
+			} else {
+				dropOffType = "customer_drop"
+			}
+		}
+	}
+	isExpress, _ := body["is_express"].(bool)
+	if !isExpress {
+		isExpress, _ = body["isExpress"].(bool)
+	}
+	ironOption, _ := body["iron_option"].(bool)
+	if !ironOption {
+		ironOption, _ = body["ironOption"].(bool)
+	}
+
+	subtotal, _ := getFloat(body["subtotal"])
+	discount, _ := getFloat(body["discount"])
+	if discount == 0 {
+		discount, _ = getFloat(body["discount_amount"])
+	}
+	totalAmount, _ := getFloat(body["total_amount"])
+	if totalAmount == 0 {
+		totalAmount, _ = getFloat(body["totalAmount"])
+	}
+	if totalAmount == 0 && subtotal > 0 {
+		totalAmount = subtotal - discount
+		if totalAmount < 0 {
+			totalAmount = 0
+		}
+	}
+	amountPaid, _ := getFloat(body["amount_paid"])
+	if amountPaid == 0 {
+		amountPaid, _ = getFloat(body["amountPaid"])
+	}
+	change, _ := getFloat(body["change"])
+	if change == 0 {
+		change, _ = getFloat(body["change_amount"])
+	}
+
+	paymentMethod, _ := body["payment_method"].(string)
+	if paymentMethod == "" {
+		paymentMethod, _ = body["paymentMethod"].(string)
+	}
+	normMethod := strings.ToLower(strings.TrimSpace(paymentMethod))
+	if strings.Contains(normMethod, "qris") {
+		paymentMethod = "qris"
+	} else if strings.Contains(normMethod, "cash") || strings.Contains(normMethod, "tunai") {
+		paymentMethod = "cash"
+	}
+
+	paymentStatus, _ := body["payment_status"].(string)
+	if paymentStatus == "" {
+		paymentStatus, _ = body["paymentStatus"].(string)
+		if paymentStatus == "" {
+			if amountPaid >= totalAmount && totalAmount > 0 {
+				paymentStatus = "paid"
+			} else {
+				paymentStatus = "unpaid"
+			}
+		}
+	}
+	if paymentStatus == "unpaid" {
+		paymentMethod = ""
+	}
+
+	tx, err := h.DB.Pool.Begin(r.Context())
+	if err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal memulai transaksi database.")
+		return
+	}
+	defer tx.Rollback(r.Context())
+
+	// Update order header
+	_, err = tx.Exec(r.Context(), `
+		UPDATE orders SET
+			customer_name = $1,
+			customer_phone = $2,
+			customer_address = $3,
+			order_type = $4,
+			payment_status = $5,
+			payment_method = $6,
+			subtotal = $7,
+			discount_amount = $8,
+			total_amount = $9,
+			amount_paid = $10,
+			change_amount = $11,
+			notes = $12,
+			iron_option = $13,
+			drop_off_type = $14,
+			is_express = $15,
+			weight_kg = $16
+		WHERE id = $17
+	`, customerName, customerPhone, customerAddress, orderType, paymentStatus, paymentMethod,
+		subtotal, discount, totalAmount, amountPaid, change, notes, ironOption, dropOffType, isExpress, weightKg, id)
+	if err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui header pesanan: "+err.Error())
+		return
+	}
+
+	// Update items if selected_services or retail_items provided
+	selectedServicesRaw, hasServices := body["selected_services"].([]interface{})
+	if !hasServices {
+		selectedServicesRaw, hasServices = body["selectedServices"].([]interface{})
+	}
+	retailItemsRaw, hasRetail := body["retail_items"].([]interface{})
+	if !hasRetail {
+		retailItemsRaw, hasRetail = body["retailItems"].([]interface{})
+	}
+
+	if hasServices || hasRetail {
+		_, err = tx.Exec(r.Context(), `DELETE FROM order_items WHERE order_id = $1`, id)
+		if err != nil {
+			utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui rincian pesanan: "+err.Error())
+			return
+		}
+
+		if hasServices {
+			for _, sRaw := range selectedServicesRaw {
+				sMap, ok := sRaw.(map[string]interface{})
+				if !ok {
+					continue
+				}
+				sID, _ := sMap["id"].(string)
+				sName, _ := sMap["name"].(string)
+				sQty, _ := getFloat(sMap["quantity"])
+				if sQty == 0 {
+					sQty = 1
+				}
+				sPrice, _ := getFloat(sMap["price"])
+				sAmount, _ := getFloat(sMap["amount"])
+				if sAmount == 0 {
+					sAmount = sQty * sPrice
+				}
+				pricingModel, _ := sMap["pricingModel"].(string)
+				if pricingModel == "" {
+					pricingModel, _ = sMap["pricing_model"].(string)
+				}
+				unit := "paket"
+				sLower := strings.ToLower(sName)
+				if pricingModel == "per_kg" || strings.Contains(sLower, "/kg") || strings.Contains(sLower, "kilo") || strings.Contains(sLower, " kg") {
+					unit = "kg"
+					if weightKg > 0 {
+						sQty = weightKg
+					}
+				} else if pricingModel == "per_mesin" {
+					unit = "mesin"
+				} else if pricingModel == "per_pcs" {
+					unit = "pcs"
+				}
+
+				itemID := "itm_" + uuid.New().String()
+				var validServiceID *string
+				if sID != "" {
+					var dbServiceID string
+					if err := tx.QueryRow(r.Context(), `SELECT id FROM services WHERE id = $1 OR code = $1 LIMIT 1`, sID).Scan(&dbServiceID); err == nil && dbServiceID != "" {
+						validServiceID = &dbServiceID
+					}
+				}
+
+				_, _ = tx.Exec(r.Context(), `
+					INSERT INTO order_items (id, order_id, item_type, service_id, item_name, qty, unit, unit_price, subtotal)
+					VALUES ($1, $2, 'service', $3, $4, $5, $6, $7, $8)
+				`, itemID, id, validServiceID, sName, sQty, unit, sPrice, sAmount)
+			}
+		}
+
+		if hasRetail {
+			for _, itRaw := range retailItemsRaw {
+				itMap, ok := itRaw.(map[string]interface{})
+				if !ok {
+					continue
+				}
+				prodID, _ := itMap["id"].(string)
+				if prodID == "" {
+					prodID, _ = itMap["itemId"].(string)
+				}
+				prodName, _ := itMap["name"].(string)
+				qty, _ := getFloat(itMap["quantity"])
+				price, _ := getFloat(itMap["price"])
+				if price == 0 {
+					price, _ = getFloat(itMap["selling_price"])
+					if price == 0 {
+						price, _ = getFloat(itMap["sellingPrice"])
+					}
+				}
+				itemSubtotal, _ := getFloat(itMap["subtotal"])
+				if itemSubtotal == 0 {
+					itemSubtotal, _ = getFloat(itMap["totalPrice"])
+					if itemSubtotal == 0 {
+						itemSubtotal = qty * price
+					}
+				}
+				if qty > 0 {
+					rItemID := "itm_" + uuid.New().String()
+					var validProdID *string
+					if prodID != "" {
+						var dbProdID string
+						if err := tx.QueryRow(r.Context(), `SELECT id FROM products WHERE id = $1 OR sku = $1 LIMIT 1`, prodID).Scan(&dbProdID); err == nil && dbProdID != "" {
+							validProdID = &dbProdID
+						}
+					}
+					_, _ = tx.Exec(r.Context(), `
+						INSERT INTO order_items (id, order_id, item_type, product_id, item_name, qty, unit, unit_price, subtotal)
+						VALUES ($1, $2, 'product', $3, $4, $5, 'pcs', $6, $7)
+					`, rItemID, id, validProdID, prodName, qty, price, itemSubtotal)
+				}
+			}
+		}
+	}
+
+	if err := tx.Commit(r.Context()); err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal mengonfirmasi perubahan pesanan.")
+		return
+	}
+
+	if h.TrackSecurity != nil && h.TrackSecurity.Cache != nil {
+		h.TrackSecurity.Cache.InvalidateOrder(id)
+	}
+
+	utils.RespondJSON(w, http.StatusOK, utils.JSONResponse{
+		"message":        "Pesanan berhasil diperbarui.",
+		"id":             id,
+		"invoice_no":     existingInvoiceNo,
+		"payment_status": paymentStatus,
+		"payment_method": paymentMethod,
+		"total_amount":   totalAmount,
+		"subtotal":       subtotal,
+		"weight_kg":      weightKg,
 	})
 }
 
@@ -1495,7 +1800,7 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 			o.discount_amount, o.total_amount, o.amount_paid, o.change_amount,
 			COALESCE(o.notes, ''), COALESCE(o.rack_location, ''), o.wa_notification_sent,
 			o.created_at, o.estimated_completion_at, o.completed_at,
-			COALESCE(o.payment_method, 'cash'), COALESCE(o.iron_option, false),
+			COALESCE(o.payment_method, ''), COALESCE(o.iron_option, false),
 			COALESCE(o.soap_option, 'shop_soap'), COALESCE(o.perfume_option, 'standard'),
 			COALESCE(o.drop_off_type, 'customer_drop'), COALESCE(o.is_express, false),
 			COALESCE(o.weight_kg, 0)

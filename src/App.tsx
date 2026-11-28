@@ -664,6 +664,26 @@ export function App() {
     }
   };
 
+  // 4b. Update Order Details (Edit Nota - Tetap 1 Nota)
+  const handleUpdateOrder = async (orderId: string, updatedOrderData: Partial<LaundryOrder>) => {
+    try {
+      const updated = await api.updateOrder(orderId, updatedOrderData);
+      storage.updateOrder(orderId, updated);
+      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...updated } : o)));
+      setSummary(storage.getDashboardSummary());
+      await Promise.all([
+        refreshOrders(true),
+        refreshSummary(true),
+      ]);
+      notify('success', 'Nota Berhasil Diperbarui', `Perubahan pada nota ${updated.invoiceNo || ''} telah disimpan.`);
+      return updated;
+    } catch (err: any) {
+      console.error('[Update Order Error]:', err);
+      notify('error', 'Gagal Memperbarui Nota', err.message || 'Gagal menyimpan perubahan nota.');
+      throw err;
+    }
+  };
+
   // 5. Delete Order
   const handleDeleteOrder = async (orderId: string) => {
     try {
@@ -1258,6 +1278,7 @@ export function App() {
                 storeProfile={storeProfile}
                 onUpdateStatus={handleUpdateOrderStatus}
                 onUpdatePayment={handleUpdateOrderPayment}
+                onUpdateOrder={handleUpdateOrder}
                 onDeleteOrder={handleDeleteOrder}
                 onSelectOrder={handleOpenReceipt}
                 expenses={expenses}

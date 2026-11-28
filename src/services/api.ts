@@ -477,6 +477,21 @@ class ApiService {
     storage.updateOrderStatus(orderId, status);
   }
 
+  async updateOrder(orderId: string, orderData: Partial<LaundryOrder>): Promise<LaundryOrder> {
+    const data = await this.request<any>(`/api/orders/${orderId}`, {
+      method: 'PUT',
+      body: JSON.stringify(orderData),
+    });
+    const updated: LaundryOrder = {
+      ...orderData,
+      id: data.id || orderId,
+      invoiceNo: data.invoice_no || orderData.invoiceNo || '',
+      createdAt: data.created_at || orderData.createdAt || new Date().toISOString(),
+    } as LaundryOrder;
+    storage.updateOrder(orderId, updated);
+    return updated;
+  }
+
   async updateOrderPayment(
     orderId: string,
     paymentStatus: PaymentStatus,
@@ -485,7 +500,14 @@ class ApiService {
   ): Promise<void> {
     await this.request(`/api/orders/${orderId}/payment`, {
       method: 'PATCH',
-      body: JSON.stringify({ paymentStatus, amountPaid, paymentMethod }),
+      body: JSON.stringify({
+        paymentStatus,
+        payment_status: paymentStatus,
+        amountPaid,
+        amount_paid: amountPaid,
+        paymentMethod,
+        payment_method: paymentMethod,
+      }),
     });
     storage.updateOrderPayment(orderId, paymentStatus, amountPaid, paymentMethod);
   }

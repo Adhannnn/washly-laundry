@@ -520,6 +520,25 @@ class StorageService {
     return updated;
   }
 
+  updateOrder(orderId: string, updatedData: Partial<LaundryOrder>): LaundryOrder | null {
+    const orders = this.getOrders();
+    const idx = orders.findIndex((o) => o.id === orderId);
+    if (idx === -1) return null;
+
+    const existing = orders[idx];
+    const updated: LaundryOrder = {
+      ...existing,
+      ...updatedData,
+      id: existing.id,
+      invoiceNo: existing.invoiceNo,
+      createdAt: existing.createdAt,
+    };
+
+    orders[idx] = updated;
+    this.saveOrders(orders);
+    return updated;
+  }
+
   updateOrderPayment(
     orderId: string,
     paymentStatus: PaymentStatus,
