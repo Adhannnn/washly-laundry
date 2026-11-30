@@ -49,12 +49,24 @@ func GetExpenseCategoryName(category string) string {
 	case "other":
 		return "Lain-lain"
 	default:
-		trimmed := strings.TrimSpace(category)
-		if trimmed != "" && trimmed != "[object Object]" {
-			return trimmed
-		}
 		return "Lain-lain"
 	}
+}
+
+// ResolveExpenseCategoryDisplay returns user-friendly label for display, preserving custom categories
+func ResolveExpenseCategoryDisplay(category string) string {
+	if category == "" || category == "other" || category == "unknown_category" || category == "[object Object]" {
+		return "Lain-lain"
+	}
+	mapped := GetExpenseCategoryName(category)
+	if mapped != "Lain-lain" {
+		return mapped
+	}
+	trimmed := strings.TrimSpace(category)
+	if trimmed != "" {
+		return trimmed
+	}
+	return "Lain-lain"
 }
 
 // GetExpenses returns list of daily operational expenses with optional filters and pagination
@@ -163,7 +175,7 @@ func (h *ExpenseHandler) GetExpenses(w http.ResponseWriter, r *http.Request) {
 			if recordedBy != nil {
 				exp.RecordedBy = *recordedBy
 			}
-			exp.CategoryName = GetExpenseCategoryName(exp.Category)
+			exp.CategoryName = ResolveExpenseCategoryDisplay(exp.Category)
 			expenses = append(expenses, exp)
 		}
 	}
@@ -267,7 +279,7 @@ func (h *ExpenseHandler) CreateExpense(w http.ResponseWriter, r *http.Request) {
 	if rec != nil {
 		exp.RecordedBy = *rec
 	}
-	exp.CategoryName = GetExpenseCategoryName(exp.Category)
+	exp.CategoryName = ResolveExpenseCategoryDisplay(exp.Category)
 
 	utils.RespondJSON(w, http.StatusCreated, exp)
 }
@@ -334,7 +346,7 @@ func (h *ExpenseHandler) UpdateExpense(w http.ResponseWriter, r *http.Request) {
 	if rec != nil {
 		exp.RecordedBy = *rec
 	}
-	exp.CategoryName = GetExpenseCategoryName(exp.Category)
+	exp.CategoryName = ResolveExpenseCategoryDisplay(exp.Category)
 
 	utils.RespondJSON(w, http.StatusOK, exp)
 }
