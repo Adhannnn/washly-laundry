@@ -2,13 +2,11 @@ package handlers
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/Adhannnn/washly-laundry/server/internal/database"
-	"github.com/Adhannnn/washly-laundry/server/internal/middleware"
 	"github.com/Adhannnn/washly-laundry/server/internal/models"
 	"github.com/Adhannnn/washly-laundry/server/internal/utils"
 	"github.com/go-chi/chi/v5"
@@ -131,19 +129,6 @@ func (h *DropOffHandler) CreateWithdrawal(w http.ResponseWriter, r *http.Request
 	}
 
 	notes := strings.TrimSpace(req.Notes)
-	expenseNotes := fmt.Sprintf("Penarikan uang drop-off oleh %s", recipientName)
-	if notes != "" {
-		expenseNotes = fmt.Sprintf("%s (%s)", expenseNotes, notes)
-	}
-
-	recordedBy := "Kasir"
-	if claims := middleware.GetUserFromContext(r.Context()); claims != nil {
-		if claims.Name != "" {
-			recordedBy = claims.Name
-		} else if claims.Username != "" {
-			recordedBy = claims.Username
-		}
-	}
 
 	startDate := strings.TrimSpace(req.StartDate)
 	if startDate == "" {
