@@ -1,4 +1,5 @@
 import { DropOffWithdrawal, LaundryOrder, OrderStatus } from '../types';
+import { toLocalDateString } from './formatters';
 
 export interface WorkflowAction {
   nextStatus: OrderStatus | null;
@@ -330,6 +331,189 @@ export const getActiveDropOffPeriod = (
     startDateFormatted,
     endDateFormatted,
     periodText,
+  };
+};
+
+/**
+ * Format rentang tanggal singkat untuk tampilan label:
+ * Contoh: "28 Nov 2026 s.d. 30 Nov 2026" atau "30 Nov 2026" jika tanggal sama.
+ */
+export const formatDateRangeDisplay = (startDateStr: string, endDateStr: string): string => {
+  if (!startDateStr && !endDateStr) return '-';
+  if (!startDateStr) return formatDropOffDateShort(endDateStr);
+  if (!endDateStr) return formatDropOffDateShort(startDateStr);
+
+  const startFmt = formatDropOffDateShort(startDateStr);
+  const endFmt = formatDropOffDateShort(endDateStr);
+
+  return startFmt === endFmt ? startFmt : `${startFmt} s.d. ${endFmt}`;
+};
+
+/**
+ * Parsing batas waktu rentang tanggal dari awal hari 00:00:00.000 s.d. akhir hari 23:59:59.999
+ * Berdasarkan waktu lokal toko (WIB).
+ */
+export const parseDateRangeBounds = (
+  startDateStr: string,
+  endDateStr: string
+): { startTs: number; endTs: number; startDateStr: string; endDateStr: string; periodText: string } => {
+  const safeStart = startDateStr?.trim() || toLocalDateString();
+  const safeEnd = endDateStr?.trim() || safeStart;
+
+  // Pastikan urutan tanggal valid (jika start > end, tukar secara otomatis)
+  const [sy, sm, sd] = safeStart.split('-').map(Number);
+  const [ey, em, ed] = safeEnd.split('-').map(Number);
+
+  let rawStartTs = new Date(sy, sm - 1, sd, 0, 0, 0, 0).getTime();
+  let rawEndTs = new Date(ey, em - 1, ed, 23, 59, 59, 999).getTime();
+
+  let resolvedStartStr = safeStart;
+  let resolvedEndStr = safeEnd;
+
+  if (rawStartTs > rawEndTs) {
+    const tempTs = rawStartTs;
+    rawStartTs = new Date(ey, em - 1, ed, 0, 0, 0, 0).getTime();
+    rawEndTs = new Date(sy, sm - 1, sd, 23, 59, 59, 999).getTime();
+    resolvedStartStr = safeEnd;
+    resolvedEndStr = safeStart;
+  }
+
+  const periodText = formatDateRangeDisplay(resolvedStartStr, resolvedEndStr);
+
+  return {
+    startTs: rawStartTs,
+    endTs: rawEndTs,
+    startDateStr: resolvedStartStr,
+    endDateStr: resolvedEndStr,
+    periodText,
+  };
+};
+
+/**
+ * Mengambil daftar pesanan Drop-Off yang valid dalam rentang tanggal tertentu (00:00:00 s.d. 23:59:59).
+ */
+export const getDropOffOrdersByDateRange = (
+  orders: LaundryOrder[],
+  startDateStr: string,
+  endDateStr: string
+): LaundryOrder[] => {
+  const { startTs, endTs } = parseDateRangeBounds(startDateStr, endDateStr);
+
+  return orders.filter((order) => {
+    if (!order || order.status === 'canceled') return false;
+    if (!isDropOffOrder(order)) return false;
+
+    const orderTs = parseSafeTimestamp(order.createdAt);
+    if (Number.isNaN(orderTs) || orderTs <= 0) return false;
+
+    return orderTs >= startTs && orderTs <= endTs;
+  });
+};
+
+/**
+ * Mengecek apakah suatu pesanan drop-off sudah pernah dicairkan / diambil oleh karyawan.
+ * Mencegah transaksi yang sudah ditarik terhitung ulang di pengambilan berikutnya.
+ */
+export const isOrderWithdrawn = (
+  order: LaundryOrder,
+  withdrawals: DropOffWithdrawal[]
+): boolean => {
+  if (!order || !order.id) return false;
+  const orderTs = parseSafeTimestamp(order.createdAt);
+
+  for (const w of withdrawals) {
+    // 1. Cek daftar orderIds yang tersimpan spesifik di catatan penarikan
+    if (Array.isArray(w.orderIds) && w.orderIds.length > 0) {
+      if (w.orderIds.includes(order.id)) {
+        return true;
+      }
+      continue;
+    }
+
+    // 2. Jika waktu pesanan dibuat setelah waktu penarikan, pesanan belum ditarik oleh penarikan ini
+    const wTs = parseSafeTimestamp(w.createdAt || w.date);
+    if (!Number.isNaN(wTs) && orderTs > wTs) {
+      continue;
+    }
+
+    // 3. Cek apakah tanggal pesanan berada dalam cakupan startDate & endDate penarikan
+    const orderDate = toLocalDateString(order.createdAt);
+    if (w.startDate && w.endDate && orderDate) {
+      if (orderDate >= w.startDate && orderDate <= w.endDate) {
+        return true;
+      }
+    } else if (!Number.isNaN(wTs) && orderTs <= wTs) {
+      // 4. Fallback penarikan legacy sebelum fitur rentang tanggal
+      return true;
+    }
+  }
+
+  return false;
+};
+
+export interface PeriodDropOffCommissionResult {
+  totalPeriodDropOff: number;      // 100% total omset drop-off pada rentang tanggal
+  employeeShare: number;           // 50% hasil bagi 2 untuk hak karyawan
+  outletShare: number;             // 50% untuk kas operasional toko
+  orderCount: number;              // Jumlah seluruh pesanan drop-off dalam periode
+  withdrawnCount: number;          // Jumlah pesanan yang sudah dicairkan
+  unwithdrawnCount: number;        // Jumlah pesanan yang belum dicairkan
+  alreadyWithdrawnAmount: number;  // Nominal yang sudah dicairkan pada periode ini
+  remainingEmployeeShare: number;  // Sisa hak karyawan yang belum dicairkan
+  isFullyWithdrawn: boolean;       // Status apakah sudah lunas dicairkan
+  periodText: string;              // "28 Nov 2026 s.d. 30 Nov 2026"
+  startDateStr: string;
+  endDateStr: string;
+  orders: LaundryOrder[];          // Seluruh pesanan drop-off dalam periode
+  unwithdrawnOrders: LaundryOrder[];// Pesanan yang belum dicairkan
+}
+
+/**
+ * Menghitung detail komisi Drop-Off pada rentang tanggal terpilih:
+ * - Menghitung total omset murni drop-off
+ * - Menghitung hasil bagi 2 (50% Karyawan & 50% Toko)
+ * - Menghitung status apakah sudah ditarik atau belum secara presisi
+ */
+export const calculatePeriodDropOffCommission = (
+  orders: LaundryOrder[],
+  withdrawals: DropOffWithdrawal[],
+  startDateStr: string,
+  endDateStr: string
+): PeriodDropOffCommissionResult => {
+  const { startDateStr: resStart, endDateStr: resEnd, periodText } = parseDateRangeBounds(startDateStr, endDateStr);
+  const periodOrders = getDropOffOrdersByDateRange(orders, resStart, resEnd);
+
+  // Total Omset Drop-Off (100%)
+  const totalPeriodDropOff = periodOrders.reduce((sum, o) => sum + getOrderDropOffRevenue(o), 0);
+
+  // Hasil Bagi 2: 50% Karyawan & 50% Toko (pembulatan bulat presisi tanpa desimal sen)
+  const employeeShare = Math.round(totalPeriodDropOff / 2);
+  const outletShare = totalPeriodDropOff - employeeShare;
+
+  // Identifikasi pesanan yang belum ditarik
+  const unwithdrawnOrders = periodOrders.filter((o) => !isOrderWithdrawn(o, withdrawals));
+  const unwithdrawnGross = unwithdrawnOrders.reduce((sum, o) => sum + getOrderDropOffRevenue(o), 0);
+  const remainingEmployeeShare = Math.round(unwithdrawnGross / 2);
+
+  // Nominal yang sudah ditarik
+  const alreadyWithdrawnAmount = Math.max(0, employeeShare - remainingEmployeeShare);
+  const isFullyWithdrawn = totalPeriodDropOff > 0 && remainingEmployeeShare <= 0;
+
+  return {
+    totalPeriodDropOff,
+    employeeShare,
+    outletShare,
+    orderCount: periodOrders.length,
+    withdrawnCount: periodOrders.length - unwithdrawnOrders.length,
+    unwithdrawnCount: unwithdrawnOrders.length,
+    alreadyWithdrawnAmount,
+    remainingEmployeeShare,
+    isFullyWithdrawn,
+    periodText,
+    startDateStr: resStart,
+    endDateStr: resEnd,
+    orders: periodOrders,
+    unwithdrawnOrders,
   };
 };
 

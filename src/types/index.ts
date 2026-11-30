@@ -332,12 +332,18 @@ export type SettingsSubTab = 'pricing' | 'profile' | 'printer' | 'whatsapp' | 'b
 // Pencatatan Penarikan / Pencairan Komisi Drop-Off Karyawan
 export interface DropOffWithdrawal {
   id: string;
-  amount: number;
+  amount: number;               // Nominal yang diambil oleh karyawan (hasil bagi 2 / 50%)
   recipientName: string;
-  date: string;               // YYYY-MM-DD
-  createdAt: string;          // ISO Datetime
+  date: string;                 // YYYY-MM-DD
+  createdAt: string;            // ISO Datetime
   notes?: string;
-  expenseId?: string;         // Referensi ke DailyExpense yang dicatat otomatis
+  expenseId?: string;           // Referensi ke DailyExpense yang dicatat otomatis
+  startDate?: string;           // YYYY-MM-DD (awal periode yang dicakup)
+  endDate?: string;             // YYYY-MM-DD (akhir periode yang dicakup)
+  periodText?: string;          // Teks periode (misal: "28 Nov 2026 s.d. 30 Nov 2026")
+  totalPeriodDropOff?: number;  // Total omset drop-off periode tersebut (100%)
+  orderCount?: number;          // Jumlah pesanan drop-off yang dicakup
+  orderIds?: string[];          // Daftar ID pesanan yang dicairkan
 }
 
 

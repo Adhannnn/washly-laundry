@@ -1033,7 +1033,15 @@ export function App() {
   const handleWithdrawCommission = async (
     amount: number,
     recipientName: string,
-    notes?: string
+    notes?: string,
+    extraData?: {
+      startDate?: string;
+      endDate?: string;
+      periodText?: string;
+      totalPeriodDropOff?: number;
+      orderCount?: number;
+      orderIds?: string[];
+    }
   ) => {
     try {
       // Catat penarikan uang drop-off karyawan (otomatis masuk ke pengeluaran kas toko)
@@ -1043,6 +1051,12 @@ export function App() {
         date: toLocalDateString(),
         notes,
         recordedBy: currentUser?.name || 'Kasir',
+        startDate: extraData?.startDate,
+        endDate: extraData?.endDate,
+        periodText: extraData?.periodText,
+        totalPeriodDropOff: extraData?.totalPeriodDropOff,
+        orderCount: extraData?.orderCount,
+        orderIds: extraData?.orderIds,
       });
 
       setDropOffWithdrawals(storage.getDropOffWithdrawals());
