@@ -106,6 +106,7 @@ export function mapOrderFromApi(o: any): LaundryOrder {
       price,
       amount: Number.isFinite(amount) ? amount : 0,
       quantity: qty,
+      weightKg: parseSafeNumber(it.weightKg ?? it.weight_kg, 0) || undefined,
       qtyText: it.qtyText || `${qty} ${unit}`,
       pricingModel: it.pricingModel || (unit === 'kg' ? 'per_kg' : 'per_mesin'),
     };
@@ -156,6 +157,9 @@ export function mapOrderFromApi(o: any): LaundryOrder {
     serviceName: String(o.service_name || o.serviceName || ''),
     selectedServices,
     weightKg: parseSafeNumber(o.weight_kg ?? o.weightKg, 0),
+    weight_kg: parseSafeNumber(o.weight_kg ?? o.weightKg, 0),
+    ironWeightKg: parseSafeNumber(o.iron_weight_kg ?? o.ironWeightKg, 0),
+    iron_weight_kg: parseSafeNumber(o.iron_weight_kg ?? o.ironWeightKg, 0),
     unitPrice: parseSafeNumber(o.unit_price ?? o.unitPrice, 0),
     baseAmount: parseSafeNumber(o.base_amount ?? o.baseAmount, 0),
     isExpress: Boolean(o.is_express ?? o.isExpress),
@@ -462,6 +466,8 @@ class ApiService {
       id: data.id,
       invoiceNo: data.invoice_no,
       createdAt: data.created_at,
+      ironWeightKg: data.iron_weight_kg ?? order.ironWeightKg,
+      iron_weight_kg: data.iron_weight_kg ?? (order as any).iron_weight_kg,
     };
     // Sync into local cache for fast offline viewing
     const currentOrders = storage.getOrders();
@@ -491,6 +497,8 @@ class ApiService {
       subtotal: data.subtotal ?? orderData.subtotal,
       weightKg: data.weight_kg ?? orderData.weightKg,
       weight_kg: data.weight_kg ?? orderData.weight_kg,
+      ironWeightKg: data.iron_weight_kg ?? orderData.ironWeightKg,
+      iron_weight_kg: data.iron_weight_kg ?? orderData.iron_weight_kg,
       paymentStatus: data.payment_status ?? orderData.paymentStatus,
       paymentMethod: data.payment_method ?? orderData.paymentMethod,
     } as LaundryOrder;

@@ -578,3 +578,33 @@ export const sortRetailProductsWithSoapAndPerfumePriority = <T extends { name?: 
   });
 };
 
+/**
+ * Helper untuk mendeteksi apakah suatu layanan adalah layanan Gosok / Setrika
+ * (misalnya Gosok Reguler, Gosok Express, Setrika Saja, dll)
+ */
+export const isIronServiceItem = (
+  s?: { id?: string; name?: string; category?: string; code?: string; description?: string } | null
+): boolean => {
+  if (!s) return false;
+  const id = (s.id || '').toLowerCase();
+  const name = (s.name || '').toLowerCase();
+  const category = (s.category || '').toLowerCase();
+  const code = (s.code || '').toLowerCase();
+  const description = (s.description || '').toLowerCase();
+
+  return (
+    id === 'iron_regular' ||
+    id === 'iron_express' ||
+    id === 'iron_only' ||
+    name.includes('gosok') ||
+    name.includes('setrika') ||
+    category.includes('gosok') ||
+    category.includes('setrika') ||
+    code.includes('gosok') ||
+    code.includes('setrika') ||
+    description.includes('gosok') ||
+    description.includes('setrika')
+  );
+};
+
+

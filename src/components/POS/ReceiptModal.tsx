@@ -14,6 +14,7 @@ import {
   formatDateTime,
   generateWhatsAppReceiptUrl,
 } from '../../utils/formatters';
+import { isIronServiceItem } from '../../utils/orderWorkflow';
 import { printerService, PrinterState } from '../../services/printerService';
 import { notify } from '../../services/notification';
 
@@ -226,9 +227,13 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             {order.selectedServices && order.selectedServices.length > 0 ? (
               order.selectedServices.map((svc, idx) => {
                 const orderWeight = Number(order.weightKg ?? (order as any).weight_kg ?? 0);
+                const isIron = isIronServiceItem(svc);
+                const ironWeight = Number(order.ironWeightKg ?? (order as any).iron_weight_kg ?? svc.weightKg ?? 0);
+                const svcWeight = isIron && ironWeight > 0 ? ironWeight : orderWeight;
+
                 const displayQty = svc.qtyText || (
                   svc.pricingModel === 'per_kg' || (svc.unit && svc.unit.toLowerCase() === 'kg')
-                    ? `${orderWeight > 0 ? orderWeight : (svc.quantity || 1)} kg`
+                    ? `${svcWeight > 0 ? svcWeight : (svc.quantity || 1)} kg`
                     : `${svc.quantity || 1}`
                 );
                 return (
@@ -298,13 +303,26 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             const hasValidWeight = rawWeight !== undefined && rawWeight !== null && !isNaN(numWeight) && numWeight > 0;
             const displayWeightText = hasValidWeight ? `${numWeight} kg` : '-';
 
+            const rawIronWeight = order.ironWeightKg ?? (order as any).iron_weight_kg;
+            const numIronWeight = Number(rawIronWeight);
+            const hasIronWeight = rawIronWeight !== undefined && rawIronWeight !== null && !isNaN(numIronWeight) && numIronWeight > 0;
+            const hasIronSvc = order.ironOption || (order.selectedServices && order.selectedServices.some(s => isIronServiceItem(s)));
+
             return (
               <div className="border-t border-dashed border-slate-300 py-1.5 space-y-1 text-[11px] text-slate-600">
                 <div className="flex justify-between items-center bg-cyan-50/70 px-2 py-1 rounded border border-cyan-100">
                   <span className="font-semibold text-cyan-950">Berat Timbangan:</span>
                   <span className="font-black text-cyan-800 text-xs tabular-nums">{displayWeightText}</span>
                 </div>
-                {order.ironOption && (
+                {hasIronSvc && (
+                  <div className="flex justify-between items-center bg-amber-50/70 px-2 py-1 rounded border border-amber-200/70 text-amber-950">
+                    <span className="font-semibold">Timbangan Gosok:</span>
+                    <span className="font-black text-amber-800 text-xs tabular-nums">
+                      {hasIronWeight ? `${numIronWeight} kg` : (hasValidWeight ? `${numWeight} kg` : '-')}
+                    </span>
+                  </div>
+                )}
+                {order.ironOption && !hasIronWeight && (
                   <div className="flex justify-between">
                     <span>Setrika:</span>
                     <span className="font-medium">Ya (Rapi)</span>

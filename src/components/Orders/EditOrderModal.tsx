@@ -29,7 +29,10 @@ import { formatRupiah, formatNumber } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
 import { storage } from '../../services/storage';
 import { api } from '../../services/api';
-import { sortRetailProductsWithSoapAndPerfumePriority } from '../../utils/orderWorkflow';
+import {
+  sortRetailProductsWithSoapAndPerfumePriority,
+  isIronServiceItem,
+} from '../../utils/orderWorkflow';
 
 interface EditOrderModalProps {
   order: LaundryOrder;
@@ -61,6 +64,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
   // 2. Weight & Services State
   const initialWeight = Number(order.weightKg ?? (order as any).weight_kg ?? 0);
   const [weightKg, setWeightKg] = useState<number>(initialWeight);
+  const initialIronWeight = Number(order.ironWeightKg ?? (order as any).iron_weight_kg ?? 0);
+  const [ironWeightKg, setIronWeightKg] = useState<number>(initialIronWeight);
 
   // 3. Live Services Catalog
   const [liveServices, setLiveServices] = useState<LaundryService[]>(() => {
@@ -176,6 +181,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
 
   if (!isOpen) return null;
 
+  const hasIronService = selectedServices.some((s) => isIronServiceItem(s));
+
   // Real-time calculation of services
   const recalculatedServices = selectedServices.map((s) => {
     let amount = 0;
@@ -189,13 +196,18 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
       if (matchCatalog && matchCatalog.base_price > 0) unitP = matchCatalog.base_price;
     }
 
+    const isIron = isIronServiceItem(s);
+    const effectiveW = isIron
+      ? (ironWeightKg > 0 ? ironWeightKg : (weightKg > 0 ? weightKg : 0))
+      : (weightKg > 0 ? weightKg : 0);
+
     if (s.pricingModel === 'per_mesin') {
       const effectiveMachines = Math.max(q, weightKg > 0 ? Math.ceil(weightKg / 10) : 0);
       amount = effectiveMachines * unitP;
       qtyText = weightKg > 0 ? `${effectiveMachines} Mesin • ${weightKg} kg` : `${effectiveMachines} Mesin`;
     } else if (s.pricingModel === 'per_kg') {
-      amount = Math.round(weightKg * unitP);
-      qtyText = weightKg > 0 ? `${weightKg} kg @ ${formatRupiah(unitP)}/kg` : `- kg @ ${formatRupiah(unitP)}/kg`;
+      amount = Math.round(effectiveW * unitP);
+      qtyText = effectiveW > 0 ? `${effectiveW} kg @ ${formatRupiah(unitP)}/kg` : `- kg @ ${formatRupiah(unitP)}/kg`;
     } else {
       amount = q * unitP;
       qtyText = `${q} potong`;
@@ -206,6 +218,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
       price: unitP,
       amount,
       qtyText,
+      weightKg: effectiveW,
     };
   });
 
@@ -357,8 +370,11 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
         customerAddress: customerAddress.trim() || undefined,
-        weightKg: weightKg > 0 ? weightKg : 0,
-        weight_kg: weightKg > 0 ? weightKg : 0,
+        weightKg: weightKg > 0 ? weightKg : (hasIronService && ironWeightKg > 0 ? ironWeightKg : 0),
+        weight_kg: weightKg > 0 ? weightKg : (hasIronService && ironWeightKg > 0 ? ironWeightKg : 0),
+        ironWeightKg: hasIronService ? (ironWeightKg > 0 ? ironWeightKg : 0) : 0,
+        iron_weight_kg: hasIronService ? (ironWeightKg > 0 ? ironWeightKg : 0) : 0,
+        ironOption: hasIronService,
         selectedServices: recalculatedServices,
         serviceName: recalculatedServices.map((s) => `${s.quantity || 1}x ${s.name}`).join(' + '),
         serviceType: recalculatedServices[0]?.id || order.serviceType,
@@ -495,24 +511,50 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
                 2. Berat Cucian & Paket Layanan
               </span>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-slate-600 font-medium">Timbangan:</span>
-                <div className="flex items-center gap-1 bg-white border border-slate-300 rounded-xl px-2 py-1">
-                  <Scale size={14} className="text-cyan-700" />
-                  <input
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    placeholder="-"
-                    value={weightKg > 0 ? weightKg : ''}
-                    onChange={(e) => {
-                      const val = parseFloat(e.target.value);
-                      setWeightKg(!isNaN(val) && val > 0 ? val : 0);
-                    }}
-                    className="w-16 font-mono font-bold text-slate-900 text-xs text-center focus:outline-none"
-                  />
-                  <span className="font-bold text-slate-500 text-xs">kg</span>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-slate-600 font-medium">Timbangan:</span>
+                  <div className="flex items-center gap-1 bg-white border border-slate-300 rounded-xl px-2 py-1">
+                    <Scale size={14} className="text-cyan-700" />
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      placeholder="-"
+                      value={weightKg > 0 ? weightKg : ''}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value);
+                        setWeightKg(!isNaN(val) && val > 0 ? val : 0);
+                      }}
+                      className="w-16 font-mono font-bold text-slate-900 text-xs text-center focus:outline-none"
+                    />
+                    <span className="font-bold text-slate-500 text-xs">kg</span>
+                  </div>
                 </div>
+
+                {hasIronService && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-amber-800 font-semibold flex items-center gap-1">
+                      <span>✨</span> Gosok:
+                    </span>
+                    <div className="flex items-center gap-1 bg-white border border-amber-300 rounded-xl px-2 py-1 focus-within:border-amber-500">
+                      <Scale size={14} className="text-amber-600" />
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        placeholder="-"
+                        value={ironWeightKg > 0 ? ironWeightKg : ''}
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value);
+                          setIronWeightKg(!isNaN(val) && val > 0 ? val : 0);
+                        }}
+                        className="w-16 font-mono font-bold text-amber-900 text-xs text-center focus:outline-none"
+                      />
+                      <span className="font-bold text-amber-700 text-xs">kg</span>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
