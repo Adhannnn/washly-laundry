@@ -1600,11 +1600,6 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
                           +{order.retailItems.length} item retail ({formatRupiah(order.retailTotal)})
                         </p>
                       )}
-                      {order.isExpress && (
-                        <span className="inline-block text-[10px] text-amber-700 font-semibold bg-amber-50 px-1.5 py-0.2 rounded mt-0.5">
-                          ⚡ Kilat
-                        </span>
-                      )}
                     </td>
 
                     <td className="py-3 px-4 text-center">

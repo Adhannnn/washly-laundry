@@ -26,7 +26,12 @@ import {
   formatRupiah,
   formatDate,
 } from '../../utils/formatters';
-import { getActiveDropOffOrders, getActiveDropOffRevenue } from '../../utils/orderWorkflow';
+import {
+  getActiveDropOffOrders,
+  getActiveDropOffRevenue,
+  getActiveDropOffPeriod,
+  getOrderDropOffRevenue,
+} from '../../utils/orderWorkflow';
 import { CurrencyInput } from '../common/CurrencyInput';
 
 interface DropOffCommissionTabProps {
@@ -140,6 +145,14 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
     return getActiveDropOffRevenue(orders, withdrawals);
   }, [orders, withdrawals]);
 
+  // Rentang periode aktif perhitungan Drop-Off (dari checkpoint/penarikan terakhir s.d. saat ini)
+  const activePeriod = useMemo(() => {
+    return getActiveDropOffPeriod(withdrawals);
+  }, [withdrawals]);
+
+  // Toggle tampilan tabel rincian pesanan drop-off aktif
+  const [showActiveOrdersList, setShowActiveOrdersList] = useState<boolean>(true);
+
   // Total uang yang sudah ditarik oleh karyawan (riwayat seluruh penarikan)
   const totalWithdrawnAmount = useMemo(() => {
     return withdrawals.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
@@ -224,9 +237,18 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
             <Coins size={26} className="text-cyan-600" />
           </div>
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-              Drop-Off Karyawan
-            </h1>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+                Drop-Off Karyawan
+              </h1>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-cyan-50 text-cyan-800 text-xs font-bold border border-cyan-200">
+                <Calendar size={13} className="text-cyan-600" />
+                <span>Periode: {activePeriod.periodText}</span>
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-1">
+              Akumulasi jasa drop-off aktif untuk rentang waktu {activePeriod.periodText} (reset saat pengambilan uang)
+            </p>
           </div>
         </div>
 
@@ -258,6 +280,10 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
           <p className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight tabular-nums">
             {formatRupiah(totalDropOffRevenue)}
           </p>
+          <p className="text-[11px] text-slate-500 font-medium mt-1.5 flex items-center gap-1">
+            <Calendar size={12} className="text-cyan-600 shrink-0" />
+            <span>{activePeriod.periodText}</span>
+          </p>
         </div>
 
         {/* Card 2: Total Uang Diambil */}
@@ -273,6 +299,9 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
           </div>
           <p className="text-2xl sm:text-3xl font-extrabold text-rose-600 tracking-tight tabular-nums">
             {formatRupiah(totalWithdrawnAmount)}
+          </p>
+          <p className="text-[11px] text-slate-500 font-medium mt-1.5">
+            Total seluruh penarikan tercatat
           </p>
         </div>
 
@@ -296,7 +325,83 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
           <p className="text-2xl sm:text-3xl font-extrabold text-emerald-700 tracking-tight tabular-nums">
             {formatRupiah(remainingDropOffBalance)}
           </p>
+          <p className="text-[11px] text-slate-500 font-medium mt-1.5 flex items-center gap-1">
+            <Calendar size={12} className="text-emerald-600 shrink-0" />
+            <span>{activePeriod.periodText}</span>
+          </p>
         </div>
+      </div>
+
+      {/* 2.5. Rincian Pesanan Drop-Off Aktif Dalam Periode */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-bold text-slate-900">
+              Rincian Pesanan Drop-Off Aktif
+            </h2>
+            <span className="px-2.5 py-0.5 rounded-full bg-cyan-50 text-cyan-800 text-xs font-bold border border-cyan-200">
+              {activeDropOffOrders.length} Pesanan
+            </span>
+            <span className="hidden sm:inline-flex items-center gap-1 text-xs text-slate-500 font-medium ml-2">
+              <Calendar size={13} className="text-cyan-600" />
+              <span>{activePeriod.periodText}</span>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowActiveOrdersList((prev) => !prev)}
+            className="text-xs font-semibold text-cyan-700 hover:text-cyan-800 cursor-pointer px-3 py-1.5 rounded-lg hover:bg-cyan-50 transition-colors"
+          >
+            {showActiveOrdersList ? 'Sembunyikan Rincian' : 'Tampilkan Rincian'}
+          </button>
+        </div>
+
+        {showActiveOrdersList && (
+          activeDropOffOrders.length === 0 ? (
+            <div className="p-8 text-center text-slate-500 text-xs">
+              Tidak ada pesanan drop-off baru yang belum diambil pada periode <strong>{activePeriod.periodText}</strong>.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50/70 border-b border-slate-200/80 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                    <th className="py-2.5 px-4">No. Nota & Pelanggan</th>
+                    <th className="py-2.5 px-4">Waktu Transaksi</th>
+                    <th className="py-2.5 px-4">Layanan Drop-Off Valid</th>
+                    <th className="py-2.5 px-4 text-right">Nominal Drop-Off</th>
+                    <th className="py-2.5 px-4 text-right">Total Tagihan</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {activeDropOffOrders.map((ord) => {
+                    const dropRevenue = getOrderDropOffRevenue(ord);
+                    return (
+                      <tr key={ord.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-2.5 px-4">
+                          <span className="font-bold text-slate-900 block">{ord.invoiceNo}</span>
+                          <span className="text-slate-600">{ord.customerName}</span>
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-600 whitespace-nowrap">
+                          {formatFullDateIndo(ord.createdAt)} {formatTimeIndo(ord.createdAt)}
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-700">
+                          {ord.serviceName}
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-extrabold text-emerald-700 tabular-nums whitespace-nowrap">
+                          {formatRupiah(dropRevenue)}
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-medium text-slate-500 tabular-nums whitespace-nowrap">
+                          {formatRupiah(ord.totalAmount)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )
+        )}
       </div>
 
       {/* 3. Riwayat Pengambilan Uang Drop-Off (Fokus Utama Halaman) */}

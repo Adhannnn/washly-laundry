@@ -434,9 +434,9 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		dropOffType, _ = body["dropOffType"].(string)
 	}
 
-	// Deteksi otomatis jika pesanan bertipe Drop-Off / Titip
+	// Deteksi otomatis jika pesanan bertipe Drop-Off / Titip dari nama paket atau rincian layanan
 	if orderType == "laundry_only" {
-		isDrop := isDropOffText(orderType) || isDropOffText(serviceName) || isDropOffText(notes)
+		isDrop := isDropOffText(orderType) || isDropOffText(serviceName)
 		if !isDrop {
 			rawServices, ok := body["selected_services"].([]interface{})
 			if !ok {
@@ -1475,7 +1475,7 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 				(DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta'))::timestamp AT TIME ZONE 'Asia/Jakarta' AS month_start,
 				GREATEST(
 					(SELECT MAX(created_at) FROM drop_off_withdrawals),
-					'2026-11-27 00:50:00+07'::timestamptz
+					'2026-11-28 00:00:00+07'::timestamptz
 				) AS last_dropoff_withdrawal_at
 		)
 		SELECT 
@@ -1547,68 +1547,69 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 			-- 14. Monthly expenses
 			COALESCE((SELECT SUM(amount) FROM expenses, bounds b WHERE (date >= b.month_start::date) OR (created_at >= b.month_start)), 0),
 			-- 15. Today drop off count (excluding canceled)
-			COALESCE((SELECT COUNT(*) FROM orders o, bounds b WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' AND (
-				LOWER(o.order_type) LIKE '%drop%' OR o.order_type ~* '\m(titip[a-z]*)\M' OR
-				(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) NOT IN ('customer_drop', 'none')) OR
-				(o.notes IS NOT NULL AND (LOWER(o.notes) LIKE '%drop%' OR o.notes ~* '\m(titip[a-z]*)\M')) OR
-				EXISTS (
-					SELECT 1 FROM order_items oi
-					LEFT JOIN services s ON (oi.service_id = s.id OR oi.service_id = s.code)
-					WHERE oi.order_id = o.id AND (
-						LOWER(oi.item_name) LIKE '%drop%' OR oi.item_name ~* '\m(titip[a-z]*)\M' OR
-						LOWER(COALESCE(s.name, '')) LIKE '%drop%' OR COALESCE(s.name, '') ~* '\m(titip[a-z]*)\M' OR
-						LOWER(COALESCE(s.category, '')) LIKE '%drop%' OR COALESCE(s.category, '') ~* '\m(titip[a-z]*)\M' OR
-						LOWER(COALESCE(s.code, '')) LIKE '%drop%' OR COALESCE(s.code, '') ~* '\m(titip[a-z]*)\M'
-					)
-				)
+			-- 15. Today drop off count (excluding canceled)
+			COALESCE((
+				SELECT COUNT(DISTINCT o.id)
+				FROM orders o
+				JOIN order_items oi ON oi.order_id = o.id, bounds b
+				LEFT JOIN services s ON (oi.service_id = s.id OR oi.service_id = s.code)
+				WHERE o.created_at >= b.today_start AND o.created_at < b.today_end
+				  AND o.production_status != 'canceled'
+				  AND oi.item_type != 'product'
+				  AND (
+					LOWER(oi.item_name) LIKE '%drop%' OR oi.item_name ~* '\m(titip[a-z]*)\M' OR
+					LOWER(COALESCE(s.name, '')) LIKE '%drop%' OR COALESCE(s.name, '') ~* '\m(titip[a-z]*)\M' OR
+					LOWER(COALESCE(s.category, '')) LIKE '%drop%' OR COALESCE(s.category, '') ~* '\m(titip[a-z]*)\M' OR
+					LOWER(COALESCE(s.code, '')) LIKE '%drop%' OR COALESCE(s.code, '') ~* '\m(titip[a-z]*)\M'
+				  )
 			)), 0),
-			-- 16. Today drop off revenue (excluding canceled)
-			COALESCE((SELECT SUM(o.total_amount) FROM orders o, bounds b WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' AND (
-				LOWER(o.order_type) LIKE '%drop%' OR o.order_type ~* '\m(titip[a-z]*)\M' OR
-				(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) NOT IN ('customer_drop', 'none')) OR
-				(o.notes IS NOT NULL AND (LOWER(o.notes) LIKE '%drop%' OR o.notes ~* '\m(titip[a-z]*)\M')) OR
-				EXISTS (
-					SELECT 1 FROM order_items oi
-					LEFT JOIN services s ON (oi.service_id = s.id OR oi.service_id = s.code)
-					WHERE oi.order_id = o.id AND (
-						LOWER(oi.item_name) LIKE '%drop%' OR oi.item_name ~* '\m(titip[a-z]*)\M' OR
-						LOWER(COALESCE(s.name, '')) LIKE '%drop%' OR COALESCE(s.name, '') ~* '\m(titip[a-z]*)\M' OR
-						LOWER(COALESCE(s.category, '')) LIKE '%drop%' OR COALESCE(s.category, '') ~* '\m(titip[a-z]*)\M' OR
-						LOWER(COALESCE(s.code, '')) LIKE '%drop%' OR COALESCE(s.code, '') ~* '\m(titip[a-z]*)\M'
-					)
-				)
+			-- 16. Today drop off revenue (excluding canceled - only sums valid drop off service items)
+			COALESCE((
+				SELECT SUM(oi.subtotal)
+				FROM order_items oi
+				JOIN orders o ON oi.order_id = o.id, bounds b
+				LEFT JOIN services s ON (oi.service_id = s.id OR oi.service_id = s.code)
+				WHERE o.created_at >= b.today_start AND o.created_at < b.today_end
+				  AND o.production_status != 'canceled'
+				  AND oi.item_type != 'product'
+				  AND (
+					LOWER(oi.item_name) LIKE '%drop%' OR oi.item_name ~* '\m(titip[a-z]*)\M' OR
+					LOWER(COALESCE(s.name, '')) LIKE '%drop%' OR COALESCE(s.name, '') ~* '\m(titip[a-z]*)\M' OR
+					LOWER(COALESCE(s.category, '')) LIKE '%drop%' OR COALESCE(s.category, '') ~* '\m(titip[a-z]*)\M' OR
+					LOWER(COALESCE(s.code, '')) LIKE '%drop%' OR COALESCE(s.code, '') ~* '\m(titip[a-z]*)\M'
+				  )
 			)), 0),
 			-- 17. Monthly drop off count (excluding canceled)
-			COALESCE((SELECT COUNT(*) FROM orders o, bounds b WHERE o.created_at >= b.month_start AND o.production_status != 'canceled' AND (
-				LOWER(o.order_type) LIKE '%drop%' OR o.order_type ~* '\m(titip[a-z]*)\M' OR
-				(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) NOT IN ('customer_drop', 'none')) OR
-				(o.notes IS NOT NULL AND (LOWER(o.notes) LIKE '%drop%' OR o.notes ~* '\m(titip[a-z]*)\M')) OR
-				EXISTS (
-					SELECT 1 FROM order_items oi
-					LEFT JOIN services s ON (oi.service_id = s.id OR oi.service_id = s.code)
-					WHERE oi.order_id = o.id AND (
-						LOWER(oi.item_name) LIKE '%drop%' OR oi.item_name ~* '\m(titip[a-z]*)\M' OR
-						LOWER(COALESCE(s.name, '')) LIKE '%drop%' OR COALESCE(s.name, '') ~* '\m(titip[a-z]*)\M' OR
-						LOWER(COALESCE(s.category, '')) LIKE '%drop%' OR COALESCE(s.category, '') ~* '\m(titip[a-z]*)\M' OR
-						LOWER(COALESCE(s.code, '')) LIKE '%drop%' OR COALESCE(s.code, '') ~* '\m(titip[a-z]*)\M'
-					)
-				)
+			COALESCE((
+				SELECT COUNT(DISTINCT o.id)
+				FROM orders o
+				JOIN order_items oi ON oi.order_id = o.id, bounds b
+				LEFT JOIN services s ON (oi.service_id = s.id OR oi.service_id = s.code)
+				WHERE o.created_at >= b.month_start
+				  AND o.production_status != 'canceled'
+				  AND oi.item_type != 'product'
+				  AND (
+					LOWER(oi.item_name) LIKE '%drop%' OR oi.item_name ~* '\m(titip[a-z]*)\M' OR
+					LOWER(COALESCE(s.name, '')) LIKE '%drop%' OR COALESCE(s.name, '') ~* '\m(titip[a-z]*)\M' OR
+					LOWER(COALESCE(s.category, '')) LIKE '%drop%' OR COALESCE(s.category, '') ~* '\m(titip[a-z]*)\M' OR
+					LOWER(COALESCE(s.code, '')) LIKE '%drop%' OR COALESCE(s.code, '') ~* '\m(titip[a-z]*)\M'
+				  )
 			)), 0),
-			-- 18. Monthly drop off revenue (excluding canceled)
-			COALESCE((SELECT SUM(o.total_amount) FROM orders o, bounds b WHERE o.created_at >= b.month_start AND o.production_status != 'canceled' AND (
-				LOWER(o.order_type) LIKE '%drop%' OR o.order_type ~* '\m(titip[a-z]*)\M' OR
-				(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) NOT IN ('customer_drop', 'none')) OR
-				(o.notes IS NOT NULL AND (LOWER(o.notes) LIKE '%drop%' OR o.notes ~* '\m(titip[a-z]*)\M')) OR
-				EXISTS (
-					SELECT 1 FROM order_items oi
-					LEFT JOIN services s ON (oi.service_id = s.id OR oi.service_id = s.code)
-					WHERE oi.order_id = o.id AND (
-						LOWER(oi.item_name) LIKE '%drop%' OR oi.item_name ~* '\m(titip[a-z]*)\M' OR
-						LOWER(COALESCE(s.name, '')) LIKE '%drop%' OR COALESCE(s.name, '') ~* '\m(titip[a-z]*)\M' OR
-						LOWER(COALESCE(s.category, '')) LIKE '%drop%' OR COALESCE(s.category, '') ~* '\m(titip[a-z]*)\M' OR
-						LOWER(COALESCE(s.code, '')) LIKE '%drop%' OR COALESCE(s.code, '') ~* '\m(titip[a-z]*)\M'
-					)
-				)
+			-- 18. Monthly drop off revenue (excluding canceled - only sums valid drop off service items)
+			COALESCE((
+				SELECT SUM(oi.subtotal)
+				FROM order_items oi
+				JOIN orders o ON oi.order_id = o.id, bounds b
+				LEFT JOIN services s ON (oi.service_id = s.id OR oi.service_id = s.code)
+				WHERE o.created_at >= b.month_start
+				  AND o.production_status != 'canceled'
+				  AND oi.item_type != 'product'
+				  AND (
+					LOWER(oi.item_name) LIKE '%drop%' OR oi.item_name ~* '\m(titip[a-z]*)\M' OR
+					LOWER(COALESCE(s.name, '')) LIKE '%drop%' OR COALESCE(s.name, '') ~* '\m(titip[a-z]*)\M' OR
+					LOWER(COALESCE(s.category, '')) LIKE '%drop%' OR COALESCE(s.category, '') ~* '\m(titip[a-z]*)\M' OR
+					LOWER(COALESCE(s.code, '')) LIKE '%drop%' OR COALESCE(s.code, '') ~* '\m(titip[a-z]*)\M'
+				  )
 			)), 0),
 			-- 19. Today retail sales revenue (excluding canceled)
 			COALESCE((
@@ -1656,64 +1657,36 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 				  AND o.total_amount > o.amount_paid
 			), 0),
 			-- 24. Active unwithdrawn drop-off orders count (accumulates across days until withdrawn)
-			COALESCE((SELECT COUNT(*) FROM orders o, bounds b WHERE o.production_status != 'canceled' AND o.created_at > b.last_dropoff_withdrawal_at AND (
-				LOWER(o.order_type) LIKE '%drop%' OR o.order_type ~* '\m(titip[a-z]*)\M' OR
-				(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) NOT IN ('customer_drop', 'none')) OR
-				(o.notes IS NOT NULL AND (LOWER(o.notes) LIKE '%drop%' OR o.notes ~* '\m(titip[a-z]*)\M')) OR
-				EXISTS (
-					SELECT 1 FROM order_items oi
-					LEFT JOIN services s ON (oi.service_id = s.id OR oi.service_id = s.code)
-					WHERE oi.order_id = o.id AND (
-						LOWER(oi.item_name) LIKE '%drop%' OR oi.item_name ~* '\m(titip[a-z]*)\M' OR
-						LOWER(COALESCE(s.name, '')) LIKE '%drop%' OR COALESCE(s.name, '') ~* '\m(titip[a-z]*)\M' OR
-						LOWER(COALESCE(s.category, '')) LIKE '%drop%' OR COALESCE(s.category, '') ~* '\m(titip[a-z]*)\M' OR
-						LOWER(COALESCE(s.code, '')) LIKE '%drop%' OR COALESCE(s.code, '') ~* '\m(titip[a-z]*)\M'
-					)
-				)
+			COALESCE((
+				SELECT COUNT(DISTINCT o.id)
+				FROM orders o
+				JOIN order_items oi ON oi.order_id = o.id, bounds b
+				LEFT JOIN services s ON (oi.service_id = s.id OR oi.service_id = s.code)
+				WHERE o.production_status != 'canceled'
+				  AND o.created_at > b.last_dropoff_withdrawal_at
+				  AND oi.item_type != 'product'
+				  AND (
+					LOWER(oi.item_name) LIKE '%drop%' OR oi.item_name ~* '\m(titip[a-z]*)\M' OR
+					LOWER(COALESCE(s.name, '')) LIKE '%drop%' OR COALESCE(s.name, '') ~* '\m(titip[a-z]*)\M' OR
+					LOWER(COALESCE(s.category, '')) LIKE '%drop%' OR COALESCE(s.category, '') ~* '\m(titip[a-z]*)\M' OR
+					LOWER(COALESCE(s.code, '')) LIKE '%drop%' OR COALESCE(s.code, '') ~* '\m(titip[a-z]*)\M'
+				  )
 			)), 0),
-			-- 25. Active unwithdrawn drop-off revenue (accumulates across days until withdrawn)
-			COALESCE((SELECT SUM(
-				CASE
-					WHEN (
-						LOWER(o.order_type) LIKE '%drop%' OR o.order_type ~* '\m(titip[a-z]*)\M' OR
-						(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) NOT IN ('customer_drop', 'none')) OR
-						(o.notes IS NOT NULL AND (LOWER(o.notes) LIKE '%drop%' OR o.notes ~* '\m(titip[a-z]*)\M'))
-					) THEN GREATEST(0, o.total_amount - COALESCE((SELECT SUM(oi2.subtotal) FROM order_items oi2 WHERE oi2.order_id = o.id AND oi2.item_type = 'product'), 0))
-					WHEN EXISTS (
-						SELECT 1 FROM order_items oi
-						LEFT JOIN services s ON (oi.service_id = s.id OR oi.service_id = s.code)
-						WHERE oi.order_id = o.id AND (
-							LOWER(oi.item_name) LIKE '%drop%' OR oi.item_name ~* '\m(titip[a-z]*)\M' OR
-							LOWER(COALESCE(s.name, '')) LIKE '%drop%' OR COALESCE(s.name, '') ~* '\m(titip[a-z]*)\M' OR
-							LOWER(COALESCE(s.category, '')) LIKE '%drop%' OR COALESCE(s.category, '') ~* '\m(titip[a-z]*)\M' OR
-							LOWER(COALESCE(s.code, '')) LIKE '%drop%' OR COALESCE(s.code, '') ~* '\m(titip[a-z]*)\M'
-						)
-					) THEN (
-						SELECT COALESCE(SUM(oi.subtotal), 0) FROM order_items oi
-						LEFT JOIN services s ON (oi.service_id = s.id OR oi.service_id = s.code)
-						WHERE oi.order_id = o.id AND (
-							LOWER(oi.item_name) LIKE '%drop%' OR oi.item_name ~* '\m(titip[a-z]*)\M' OR
-							LOWER(COALESCE(s.name, '')) LIKE '%drop%' OR COALESCE(s.name, '') ~* '\m(titip[a-z]*)\M' OR
-							LOWER(COALESCE(s.category, '')) LIKE '%drop%' OR COALESCE(s.category, '') ~* '\m(titip[a-z]*)\M' OR
-							LOWER(COALESCE(s.code, '')) LIKE '%drop%' OR COALESCE(s.code, '') ~* '\m(titip[a-z]*)\M'
-						)
-					)
-					ELSE GREATEST(0, o.total_amount - COALESCE((SELECT SUM(oi2.subtotal) FROM order_items oi2 WHERE oi2.order_id = o.id AND oi2.item_type = 'product'), 0))
-				END
-			) FROM orders o, bounds b WHERE o.production_status != 'canceled' AND o.created_at > b.last_dropoff_withdrawal_at AND (
-				LOWER(o.order_type) LIKE '%drop%' OR o.order_type ~* '\m(titip[a-z]*)\M' OR
-				(o.drop_off_type IS NOT NULL AND o.drop_off_type != '' AND LOWER(o.drop_off_type) NOT IN ('customer_drop', 'none')) OR
-				(o.notes IS NOT NULL AND (LOWER(o.notes) LIKE '%drop%' OR o.notes ~* '\m(titip[a-z]*)\M')) OR
-				EXISTS (
-					SELECT 1 FROM order_items oi
-					LEFT JOIN services s ON (oi.service_id = s.id OR oi.service_id = s.code)
-					WHERE oi.order_id = o.id AND (
-						LOWER(oi.item_name) LIKE '%drop%' OR oi.item_name ~* '\m(titip[a-z]*)\M' OR
-						LOWER(COALESCE(s.name, '')) LIKE '%drop%' OR COALESCE(s.name, '') ~* '\m(titip[a-z]*)\M' OR
-						LOWER(COALESCE(s.category, '')) LIKE '%drop%' OR COALESCE(s.category, '') ~* '\m(titip[a-z]*)\M' OR
-						LOWER(COALESCE(s.code, '')) LIKE '%drop%' OR COALESCE(s.code, '') ~* '\m(titip[a-z]*)\M'
-					)
-				)
+			-- 25. Active unwithdrawn drop-off revenue (accumulates across days until withdrawn - only sums valid drop off service items)
+			COALESCE((
+				SELECT SUM(oi.subtotal)
+				FROM order_items oi
+				JOIN orders o ON oi.order_id = o.id, bounds b
+				LEFT JOIN services s ON (oi.service_id = s.id OR oi.service_id = s.code)
+				WHERE o.production_status != 'canceled'
+				  AND o.created_at > b.last_dropoff_withdrawal_at
+				  AND oi.item_type != 'product'
+				  AND (
+					LOWER(oi.item_name) LIKE '%drop%' OR oi.item_name ~* '\m(titip[a-z]*)\M' OR
+					LOWER(COALESCE(s.name, '')) LIKE '%drop%' OR COALESCE(s.name, '') ~* '\m(titip[a-z]*)\M' OR
+					LOWER(COALESCE(s.category, '')) LIKE '%drop%' OR COALESCE(s.category, '') ~* '\m(titip[a-z]*)\M' OR
+					LOWER(COALESCE(s.code, '')) LIKE '%drop%' OR COALESCE(s.code, '') ~* '\m(titip[a-z]*)\M'
+				  )
 			)), 0)
 	`
 

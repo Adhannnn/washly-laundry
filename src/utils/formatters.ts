@@ -186,20 +186,13 @@ ${store.tagline ? `_${store.tagline}_\n` : ''}📍 ${store.address}
 ----------------------------------------
 *DETAIL CUCIAN:*
 ${serviceDetails}
-• Gosok/Setrika: ${hasIronSvc ? (hasIronWeight ? `Ya (${numIronWeight} kg)` : 'Ya') : (order.ironOption ? 'Ya' : 'Tidak (Hanya Cuci/Lipat)')}
+• Gosok/Setrika: ${hasIronSvc ? (hasIronWeight ? `Ya (${numIronWeight} kg)` : 'Ya') : (order.ironOption ? 'Ya' : 'Tidak')}
 • Sabun: ${order.soapOption === 'shop_soap' ? 'Sabun Toko (Beli Retail)' : 'Bawa Sendiri / Tanpa Sabun'}
-• Drop-off / Kirim: ${
-    order.dropOffType === 'customer_drop'
-      ? 'Antar Sendiri'
-      : order.dropOffType === 'courier_pickup'
-      ? 'Jemput Toko'
-      : 'Antar ke Rumah'
-  }
 ${retailDetails}
 ----------------------------------------
 *RINCIAN BIAYA:*
 • Biaya Cuci: ${formatRupiah(order.baseAmount)}
-${order.soapFee > 0 ? `• Biaya Sabun: ${formatRupiah(order.soapFee)}\n` : ''}${order.dropOffFee > 0 ? `• Biaya Drop-off: ${formatRupiah(order.dropOffFee)}\n` : ''}${order.expressFee > 0 ? `• Biaya Express: ${formatRupiah(order.expressFee)}\n` : ''}${order.retailTotal > 0 ? `• Retail/Minuman: ${formatRupiah(order.retailTotal)}\n` : ''}${order.discount > 0 ? `• Diskon: -${formatRupiah(order.discount)}\n` : ''}*TOTAL:* *${formatRupiah(order.totalAmount)}*
+${order.soapFee > 0 ? `• Biaya Sabun: ${formatRupiah(order.soapFee)}\n` : ''}${order.dropOffFee > 0 ? `• Biaya Drop-off: ${formatRupiah(order.dropOffFee)}\n` : ''}${order.retailTotal > 0 ? `• Retail/Minuman: ${formatRupiah(order.retailTotal)}\n` : ''}${order.discount > 0 ? `• Diskon: -${formatRupiah(order.discount)}\n` : ''}*TOTAL:* *${formatRupiah(order.totalAmount)}*
 ${
   order.paymentStatus === 'paid'
     ? `*Metode Bayar:* ${(order.paymentMethod?.toLowerCase() === 'qris' ? 'QRIS' : 'TUNAI')} (${statusBayar})`

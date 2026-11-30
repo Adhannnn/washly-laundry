@@ -354,7 +354,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
       return;
     }
 
-    // Check if Drop-Off
+    // Check if Drop-Off from services catalog
     const dropOffPattern = /\b(drop[\s_-]?off|drop_off|dropoff|titip(an)?)\b/i;
     const isDropOff =
       recalculatedServices.some((s) => {
@@ -362,7 +362,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
         const sCat = (s.category || '').toLowerCase();
         const sCode = (s.code || '').toLowerCase();
         return dropOffPattern.test(sName) || dropOffPattern.test(sCat) || dropOffPattern.test(sCode);
-      }) || dropOffPattern.test(notes.trim());
+      });
 
     setIsSubmitting(true);
     try {
