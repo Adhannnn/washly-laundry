@@ -327,5 +327,11 @@ type DropOffWithdrawal struct {
 	Date          string    `json:"date"`
 	Notes         string    `json:"notes"`
 	ExpenseID     string    `json:"expenseId,omitempty"`
+	StartDate     string    `json:"startDate,omitempty"`
+	EndDate       string    `json:"endDate,omitempty"`
+	PeriodText    string    `json:"periodText,omitempty"`
+	TotalDropOff  float64   `json:"totalDropOff,omitempty"`
+	OrderCount    int       `json:"orderCount,omitempty"`
+	OrderIDs      []string  `json:"orderIds,omitempty"`
 	CreatedAt     time.Time `json:"createdAt"`
 }

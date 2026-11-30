@@ -1012,11 +1012,18 @@ export function App() {
   const [expenseDefaultNotes, setExpenseDefaultNotes] = useState<string>('');
   const [expenseDefaultAmount, setExpenseDefaultAmount] = useState<number>(0);
 
-  const handleOpenAddExpense = (defaultCat?: string, defaultNotes?: string, defaultAmt?: number) => {
+  const handleOpenAddExpense = (
+    defaultCat?: string | React.MouseEvent | any,
+    defaultNotes?: string,
+    defaultAmt?: number
+  ) => {
     setEditingExpense(null);
-    setExpenseDefaultCategory(defaultCat || '');
-    setExpenseDefaultNotes(defaultNotes || '');
-    setExpenseDefaultAmount(defaultAmt || 0);
+    const resolvedCat = typeof defaultCat === 'string' && defaultCat !== '[object Object]' ? defaultCat : '';
+    const resolvedNotes = typeof defaultNotes === 'string' && defaultNotes !== '[object Object]' ? defaultNotes : '';
+    const resolvedAmt = typeof defaultAmt === 'number' ? defaultAmt : 0;
+    setExpenseDefaultCategory(resolvedCat);
+    setExpenseDefaultNotes(resolvedNotes);
+    setExpenseDefaultAmount(resolvedAmt);
     setIsExpenseModalOpen(true);
   };
 
@@ -1033,16 +1040,30 @@ export function App() {
   const handleWithdrawCommission = async (
     amount: number,
     recipientName: string,
-    notes?: string
+    notes?: string,
+    extraData?: {
+      startDate?: string;
+      endDate?: string;
+      periodText?: string;
+      totalPeriodDropOff?: number;
+      orderCount?: number;
+      orderIds?: string[];
+    }
   ) => {
     try {
-      // Catat penarikan uang drop-off karyawan (otomatis masuk ke pengeluaran kas toko)
+      // Catat penarikan uang drop-off karyawan (otomatis masuk ke pengeluaran kas toko dengan sinkronisasi penuh)
       await api.createDropOffWithdrawal({
         amount,
         recipientName,
         date: toLocalDateString(),
         notes,
         recordedBy: currentUser?.name || 'Kasir',
+        startDate: extraData?.startDate,
+        endDate: extraData?.endDate,
+        periodText: extraData?.periodText,
+        totalPeriodDropOff: extraData?.totalPeriodDropOff,
+        orderCount: extraData?.orderCount,
+        orderIds: extraData?.orderIds,
       });
 
       setDropOffWithdrawals(storage.getDropOffWithdrawals());

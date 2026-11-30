@@ -1202,6 +1202,12 @@ class ApiService {
           createdAt: String(w.createdAt ?? w.created_at ?? new Date().toISOString()),
           notes: w.notes ? String(w.notes) : '',
           expenseId: w.expenseId ?? w.expense_id ?? undefined,
+          startDate: w.startDate ?? w.start_date ?? undefined,
+          endDate: w.endDate ?? w.end_date ?? undefined,
+          periodText: w.periodText ?? w.period_text ?? undefined,
+          totalPeriodDropOff: parseSafeNumber(w.totalPeriodDropOff ?? w.total_dropoff, 0),
+          orderCount: Number(w.orderCount ?? w.order_count ?? 0),
+          orderIds: Array.isArray(w.orderIds ?? w.order_ids) ? (w.orderIds ?? w.order_ids) : undefined,
         }));
         storage.saveDropOffWithdrawals(mapped);
         return mapped;
@@ -1218,6 +1224,12 @@ class ApiService {
     date: string;
     notes?: string;
     recordedBy?: string;
+    startDate?: string;
+    endDate?: string;
+    periodText?: string;
+    totalPeriodDropOff?: number;
+    orderCount?: number;
+    orderIds?: string[];
   }): Promise<DropOffWithdrawal> {
     try {
       const data = await this.request<any>('/api/drop-off/withdrawals', {
@@ -1227,6 +1239,12 @@ class ApiService {
           recipientName: payload.recipientName,
           date: payload.date,
           notes: payload.notes || '',
+          startDate: payload.startDate,
+          endDate: payload.endDate,
+          periodText: payload.periodText,
+          totalPeriodDropOff: payload.totalPeriodDropOff,
+          orderCount: payload.orderCount,
+          orderIds: payload.orderIds,
         }),
       });
       const created: DropOffWithdrawal = {
@@ -1237,6 +1255,12 @@ class ApiService {
         createdAt: String(data.createdAt ?? data.created_at ?? new Date().toISOString()),
         notes: data.notes ? String(data.notes) : payload.notes || '',
         expenseId: data.expenseId ?? data.expense_id ?? undefined,
+        startDate: data.startDate ?? data.start_date ?? payload.startDate,
+        endDate: data.endDate ?? data.end_date ?? payload.endDate,
+        periodText: data.periodText ?? data.period_text ?? payload.periodText,
+        totalPeriodDropOff: parseSafeNumber(data.totalPeriodDropOff ?? data.total_dropoff, payload.totalPeriodDropOff || 0),
+        orderCount: Number(data.orderCount ?? data.order_count ?? payload.orderCount ?? 0),
+        orderIds: payload.orderIds,
       };
       const existing = storage.getDropOffWithdrawals();
       storage.saveDropOffWithdrawals([created, ...existing.filter((w) => w.id !== created.id)]);
@@ -1245,33 +1269,29 @@ class ApiService {
       if (err instanceof ApiError && err.status && err.status !== 404) {
         throw err;
       }
-      // Offline / local fallback: catat penarikan drop-off & otomatis catat ke pengeluaran kas toko
-      const expenseNotes = payload.notes && payload.notes.trim()
-        ? `Penarikan uang drop-off oleh ${payload.recipientName} (${payload.notes.trim()})`
-        : `Penarikan uang drop-off oleh ${payload.recipientName}`;
-      const createdExpense = await this.addExpense({
+      // Offline / local fallback: catat penarikan drop-off & sinkronkan ke pengeluaran kas toko
+      const periodLabel = payload.periodText ? `periode ${payload.periodText}` : payload.date;
+      const expenseNotes = `Penarikan uang drop-off oleh ${payload.recipientName} (${periodLabel})`;
+      const createdExpense = storage.addExpense({
         date: payload.date,
-        category: 'salary',
-        categoryName: 'Uang Drop-Off Karyawan',
+        category: 'Penarikan Drop-Off Karyawan',
+        categoryName: 'Penarikan Drop-Off Karyawan',
         amount: payload.amount,
         notes: expenseNotes,
         recordedBy: payload.recordedBy || 'Kasir',
-      }).catch(() =>
-        storage.addExpense({
-          date: payload.date,
-          category: 'salary',
-          categoryName: 'Uang Drop-Off Karyawan',
-          amount: payload.amount,
-          notes: expenseNotes,
-          recordedBy: payload.recordedBy || 'Kasir',
-        })
-      );
+      });
       return storage.addDropOffWithdrawal({
         amount: payload.amount,
         recipientName: payload.recipientName,
         date: payload.date,
         notes: payload.notes,
         expenseId: createdExpense.id,
+        startDate: payload.startDate,
+        endDate: payload.endDate,
+        periodText: payload.periodText,
+        totalPeriodDropOff: payload.totalPeriodDropOff,
+        orderCount: payload.orderCount,
+        orderIds: payload.orderIds,
       });
     }
   }

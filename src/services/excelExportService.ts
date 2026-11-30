@@ -108,12 +108,10 @@ export function buildFinancialReportSheets({
         const weightText = order.weightKg ? ` (${order.weightKg} Kg)` : '';
         details.push(`${order.serviceName}${weightText}`);
       }
-      if (order.isExpress) details.push('Kilat Express');
       if (order.soapOption === 'shop_soap') details.push('Sabun Toko');
       if (order.perfumeOption && order.perfumeOption !== 'none') {
         details.push(`Parfum: ${order.perfumeOption}`);
       }
-      if (order.dropOffType === 'delivery_home') details.push('Antar-Jemput');
 
       if (order.retailItems && order.retailItems.length > 0) {
         const retailList = order.retailItems

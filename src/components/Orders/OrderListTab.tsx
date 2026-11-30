@@ -551,21 +551,11 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                         {Number(order.ironWeightKg ?? (order as any).iron_weight_kg ?? 0) > 0 && (
                           <span className="text-amber-800 font-semibold"> (Gosok: {Number(order.ironWeightKg ?? (order as any).iron_weight_kg)} kg)</span>
                         )}
-                        {' '}&bull;{' '}
-                        {needsIroning(order) ? 'Setrika' : 'Lipat'} &bull;{' '}
-                        {order.soapOption === 'shop_soap' ? 'Sabun Toko' : 'Sabun Sendiri'}
-                      </div>
-                      <div className="flex flex-wrap gap-1 mt-1">
-                        {order.isExpress && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                            Express
-                          </span>
+                        {needsIroning(order) && (
+                          <span> &bull; Setrika</span>
                         )}
-                        {order.dropOffType !== 'customer_drop' && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-700">
-                            Antar-Jemput
-                          </span>
-                        )}
+                        <span> &bull; </span>
+                        <span>{order.soapOption === 'shop_soap' ? 'Sabun Toko' : 'Sabun Sendiri'}</span>
                       </div>
                     </td>
 

@@ -328,6 +328,12 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		ALTER TABLE services ADD COLUMN IF NOT EXISTS est_duration_minutes INT DEFAULT 1440;
 		UPDATE services SET est_duration_minutes = COALESCE(NULLIF(est_duration_hours * 60, 0), 1440) WHERE est_duration_minutes IS NULL OR est_duration_minutes = 0;
 		ALTER TABLE customers ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+		ALTER TABLE drop_off_withdrawals ADD COLUMN IF NOT EXISTS start_date DATE;
+		ALTER TABLE drop_off_withdrawals ADD COLUMN IF NOT EXISTS end_date DATE;
+		ALTER TABLE drop_off_withdrawals ADD COLUMN IF NOT EXISTS period_text VARCHAR(100);
+		ALTER TABLE drop_off_withdrawals ADD COLUMN IF NOT EXISTS total_dropoff NUMERIC(12, 2) DEFAULT 0;
+		ALTER TABLE drop_off_withdrawals ADD COLUMN IF NOT EXISTS order_count INT DEFAULT 0;
+		ALTER TABLE drop_off_withdrawals ADD COLUMN IF NOT EXISTS order_ids TEXT[];
 		-- Auto-clean all customer phone numbers (strip hyphens and spaces to pure digits)
 		UPDATE customers SET phone = REPLACE(REPLACE(phone, '-', ''), ' ', '') WHERE phone LIKE '%-%' OR phone LIKE '% %';
 	`)

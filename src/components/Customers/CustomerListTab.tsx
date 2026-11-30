@@ -611,12 +611,6 @@ export const CustomerListTab: React.FC<CustomerListTabProps> = ({
                       <span>Berat: <strong>{ord.weightKg} kg</strong></span>
                       <span>•</span>
                       <span>Tgl: {formatDate(ord.createdAt)}</span>
-                      {ord.isExpress && (
-                        <>
-                          <span>•</span>
-                          <span className="text-amber-600 font-medium">⚡ Kilat Express</span>
-                        </>
-                      )}
                     </p>
                   </div>
 

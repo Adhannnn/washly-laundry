@@ -689,8 +689,8 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     // Default tidak ada sabun (bawa sendiri), kecuali jika beli sabun dari retail
     const determinedSoapOption: 'shop_soap' | 'bring_own' = hasSoapFromRetail ? 'shop_soap' : 'bring_own';
 
-    // Deteksi apakah pesanan bertipe Drop-Off / Titip dari nama paket, kategori, kode, atau catatan
-    const dropOffPattern = /\b(drop[\s_-]?off|drop_off|dropoff|drop|titip(an)?)\b/i;
+    // Deteksi apakah pesanan bertipe Drop-Off / Titip dari nama paket, kategori, atau kode
+    const dropOffPattern = /\b(drop[\s_-]?off|drop_off|dropoff|titip(an)?)\b/i;
     const isDropOffOrder =
       selectedServices.some((s) => {
         const sName = (s.name || '').toLowerCase();
@@ -703,7 +703,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
           dropOffPattern.test(sCode) ||
           dropOffPattern.test(sDesc)
         );
-      }) || dropOffPattern.test(notes.trim());
+      });
 
     setIsSubmitting(true);
     try {
@@ -991,7 +991,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
                 <div>
                   <label htmlFor={customerAddressId} className="block text-xs font-medium text-slate-600 mb-1">
-                    Alamat / Patokan Rumah (Opsional untuk Antar-Jemput)
+                    Alamat / Patokan Rumah (Opsional)
                   </label>
                   <div className="relative">
                     <MapPin size={15} className="absolute left-3 top-2.5 text-slate-400 pointer-events-none" />

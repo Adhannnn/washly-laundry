@@ -240,12 +240,6 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                     </p>
                   </div>
                 </div>
-
-                {selectedOrder.isExpress && (
-                  <div className="p-1.5 bg-amber-50 rounded-lg border border-amber-200 text-amber-800 text-[11px] font-semibold flex items-center gap-1.5">
-                    <span>⚡ Layanan Kilat Express (Pengerjaan Prioritas)</span>
-                  </div>
-                )}
               </div>
 
               {/* Status Timeline Progress Bar */}
