@@ -253,7 +253,7 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
             Drop-Off Karyawan
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Pilih tanggal untuk melihat total drop-off dan hasil bagi 2.
+            Pilih tanggal untuk melihat total drop-off dan kelola pengambilan uang.
           </p>
         </div>
 
@@ -307,62 +307,39 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
         </div>
       </div>
 
-      {/* 2. LANGSUNG MUNCUL NOMINAL SALDO & HASIL BAGI 2 (2 FOKUS UTAMA) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* KARTU 1: TOTAL DROP-OFF (100%) */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
-          <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 block mb-1">
-              Total Drop-Off ({commission.periodText})
-            </span>
-            <div className="text-3xl font-extrabold text-slate-900 tracking-tight tabular-nums">
-              {formatRupiah(commission.totalPeriodDropOff)}
-            </div>
+      {/* 2. CARD RINGKASAN: TOTAL DROP-OFF & TOMBOL AMBIL UANG */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <span className="text-xs font-bold uppercase tracking-wider text-slate-500 block mb-1">
+            Total Drop-Off ({commission.periodText})
+          </span>
+          <div className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight tabular-nums">
+            {formatRupiah(commission.totalPeriodDropOff)}
           </div>
-          <div className="mt-3 text-xs text-slate-500">
+          <div className="mt-2 text-xs text-slate-500">
             Dihitung murni dari <strong>{commission.orderCount} pesanan</strong> drop-off.
           </div>
         </div>
 
-        {/* KARTU 2: HASIL BAGI 2 (UANG YANG DIAMBIL) & TOMBOL AMBIL UANG */}
-        <div className="bg-cyan-50/60 border-2 border-cyan-500/40 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-            <div>
-              <span className="text-xs font-bold uppercase tracking-wider text-cyan-900 block mb-1">
-                Hasil Bagi 2 (Hak Karyawan)
-              </span>
-              <div className="text-3xl font-extrabold text-cyan-700 tracking-tight tabular-nums">
-                {formatRupiah(commission.remainingEmployeeShare)}
-              </div>
-              <p className="text-xs text-cyan-800/80 mt-1">
-                {commission.alreadyWithdrawnAmount > 0
-                  ? `Sudah diambil: ${formatRupiah(commission.alreadyWithdrawnAmount)} | Sisa: ${formatRupiah(commission.remainingEmployeeShare)}`
-                  : 'Siap diambil / dibagikan'}
-              </p>
-            </div>
-
-            {/* Tombol Ambil Uang Langsung */}
-            <button
-              type="button"
-              onClick={handleOpenWithdrawModal}
-              disabled={commission.orderCount === 0 || commission.isFullyWithdrawn}
-              className={`px-5 py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 shadow-xs transition-all cursor-pointer shrink-0 ${
-                commission.orderCount === 0 || commission.isFullyWithdrawn
-                  ? 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none'
-                  : 'bg-cyan-600 hover:bg-cyan-700 text-white shadow-cyan-600/20 active:scale-[0.98]'
-              }`}
-            >
-              <Wallet size={18} />
-              <span>
-                {commission.isFullyWithdrawn
-                  ? 'Sudah Diambil'
-                  : 'Ambil Uang Drop-Off'}
-              </span>
-            </button>
-          </div>
-          <div className="mt-2 text-[11px] text-slate-500">
-            * 50% untuk karyawan ({formatRupiah(commission.employeeShare)}) dan 50% untuk kas operasional toko.
-          </div>
+        {/* Tombol Ambil Uang Drop-Off */}
+        <div className="shrink-0">
+          <button
+            type="button"
+            onClick={handleOpenWithdrawModal}
+            disabled={commission.orderCount === 0 || commission.isFullyWithdrawn}
+            className={`w-full sm:w-auto px-6 py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 shadow-xs transition-all cursor-pointer ${
+              commission.orderCount === 0 || commission.isFullyWithdrawn
+                ? 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none'
+                : 'bg-cyan-600 hover:bg-cyan-700 text-white shadow-cyan-600/20 active:scale-[0.98]'
+            }`}
+          >
+            <Wallet size={18} />
+            <span>
+              {commission.isFullyWithdrawn
+                ? 'Sudah Diambil'
+                : 'Ambil Uang Drop-Off'}
+            </span>
+          </button>
         </div>
       </div>
 
@@ -399,14 +376,12 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
                     <th className="py-2.5 px-4">Waktu</th>
                     <th className="py-2.5 px-4">Layanan</th>
                     <th className="py-2.5 px-4 text-right">Drop-Off</th>
-                    <th className="py-2.5 px-4 text-right text-cyan-700">Hasil Bagi 2</th>
                     <th className="py-2.5 px-4 text-center">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {commission.orders.map((ord) => {
                     const dropRevenue = getOrderDropOffRevenue(ord);
-                    const half = Math.round(dropRevenue / 2);
                     const withdrawn = isOrderWithdrawn(ord, withdrawals);
 
                     return (
@@ -423,9 +398,6 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
                         </td>
                         <td className="py-2.5 px-4 text-right font-bold text-slate-900 tabular-nums whitespace-nowrap">
                           {formatRupiah(dropRevenue)}
-                        </td>
-                        <td className="py-2.5 px-4 text-right font-extrabold text-cyan-700 tabular-nums whitespace-nowrap">
-                          {formatRupiah(half)}
                         </td>
                         <td className="py-2.5 px-4 text-center whitespace-nowrap">
                           {withdrawn ? (
@@ -579,10 +551,6 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
                 <div className="flex justify-between">
                   <span>Total Drop-Off:</span>
                   <span className="font-semibold text-slate-800">{formatRupiah(commission.totalPeriodDropOff)}</span>
-                </div>
-                <div className="flex justify-between text-cyan-800 font-bold pt-1 border-t border-slate-200">
-                  <span>Hasil Bagi 2 (50%):</span>
-                  <span>{formatRupiah(commission.remainingEmployeeShare)}</span>
                 </div>
               </div>
 
