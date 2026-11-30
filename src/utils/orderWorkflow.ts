@@ -6,18 +6,18 @@ export interface WorkflowAction {
 }
 
 /**
- * Pola regex komprehensif untuk mendeteksi variasi kata Drop-Off:
- * - "drop off", "drop-off", "dropoff", "drop_off", "drop"
+ * Pola regex komprehensif untuk mendeteksi variasi kata Drop-Off / Titip:
+ * - "drop off", "drop-off", "dropoff", "drop_off"
  * - "titip", "titipan"
  */
-export const DROPOFF_REGEX = /\b(drop[\s_-]?off|drop_off|dropoff|drop|titip(an)?)\b/i;
+export const DROPOFF_REGEX = /\b(drop[\s_-]?off|drop_off|dropoff|titip(an)?)\b/i;
 
 export const matchesDropOffText = (text?: string | null): boolean => {
   if (!text || typeof text !== 'string') return false;
   const clean = text.trim();
   if (!clean) return false;
   // Opsi default 'customer_drop' adalah penanda antar sendiri, bukan layanan drop-off
-  if (clean.toLowerCase() === 'customer_drop') return false;
+  if (clean.toLowerCase() === 'customer_drop' || clean.toLowerCase() === 'none') return false;
   return DROPOFF_REGEX.test(clean);
 };
 
@@ -69,162 +69,86 @@ export const needsWashing = (order: LaundryOrder): boolean => {
 };
 
 /**
- * Mendeteksi apakah pesanan bertipe Drop-Off (layanan titip/antar-jemput).
+ * Helper internal untuk parsing angka numerik secara aman dan presisi.
  */
-export const isDropOffOrder = (order: Partial<LaundryOrder> | any): boolean => {
-  if (!order) return false;
-
-  const ot = (order.orderType || order.order_type || '').toLowerCase();
-  if (ot === 'drop_off' || ot === 'dropoff' || matchesDropOffText(ot)) return true;
-
-  const st = (order.serviceType || order.service_type || '').toLowerCase();
-  const sn = (order.serviceName || order.service_name || '').toLowerCase();
-  const sc = (order.serviceCategory || order.service_category || '').toLowerCase();
-  const notes = (order.notes || '').toLowerCase();
-
-  if (
-    matchesDropOffText(st) ||
-    matchesDropOffText(sn) ||
-    matchesDropOffText(sc) ||
-    matchesDropOffText(notes)
-  ) {
-    return true;
-  }
-
-  // Cek breakdown selectedServices atau items pesanan
-  const items = order.selectedServices || order.items || [];
-  if (Array.isArray(items) && items.length > 0) {
-    const hasDropSvc = items.some((s: any) => {
-      const sId = (s.id || s.service_id || '').toLowerCase();
-      const sName = (s.name || s.item_name || '').toLowerCase();
-      const sCat = (s.category || '').toLowerCase();
-      const sCode = (s.code || '').toLowerCase();
-      const sNotes = (s.notes || '').toLowerCase();
-      return (
-        matchesDropOffText(sId) ||
-        matchesDropOffText(sName) ||
-        matchesDropOffText(sCat) ||
-        matchesDropOffText(sCode) ||
-        matchesDropOffText(sNotes)
-      );
-    });
-    if (hasDropSvc) return true;
-  }
-
-  // Lookup fallback ke data master layanan (services) jika ada service ID / code
-  try {
-    let serviceCache: any[] | null = null;
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const raw = window.localStorage.getItem('washly_services');
-      if (raw) {
-        try {
-          serviceCache = JSON.parse(raw);
-        } catch {}
-      }
-    }
-    if (Array.isArray(serviceCache) && serviceCache.length > 0) {
-      if (st) {
-        const foundSvc = serviceCache.find(
-          (svc) => svc.id === st || svc.code === st || svc.name.toLowerCase() === sn
-        );
-        if (
-          foundSvc &&
-          (matchesDropOffText(foundSvc.name) ||
-            matchesDropOffText(foundSvc.category) ||
-            matchesDropOffText(foundSvc.code))
-        ) {
-          return true;
-        }
-      }
-      if (Array.isArray(items) && items.length > 0) {
-        for (const item of items) {
-          const itId = item.id || item.service_id;
-          const foundSvc = serviceCache.find((svc) => svc.id === itId || svc.code === itId);
-          if (
-            foundSvc &&
-            (matchesDropOffText(foundSvc.name) ||
-              matchesDropOffText(foundSvc.category) ||
-              matchesDropOffText(foundSvc.code))
-          ) {
-            return true;
-          }
-        }
-      }
-    }
-  } catch {}
-
-  if (typeof order.dropOffFee === 'number' && order.dropOffFee > 0) return true;
-  if (order.dropOffType && order.dropOffType !== 'customer_drop' && order.dropOffType !== 'none') return true;
-
-  return false;
+const toSafeNum = (val: any, fallback = 0): number => {
+  if (val === null || val === undefined || val === '') return fallback;
+  const num = typeof val === 'number' ? val : parseFloat(String(val).replace(/[^0-9.-]+/g, ''));
+  return Number.isFinite(num) ? num : fallback;
 };
 
 /**
- * Menghitung nilai pendapatan jasa Drop-Off dari suatu pesanan laundry.
- * Selaras dengan rumus Omset (nilai jasa laundry di luar retail) untuk pesanan Drop-Off.
+ * Menghitung nilai nominal jasa Drop-Off dari suatu pesanan laundry secara presisi.
+ * HANYA menghitung nominal jasa Drop-Off yang valid:
+ * 1. Mengakumulasi subtotal item layanan Drop-Off (bukan produk retail) dari rincian selectedServices / items.
+ * 2. Atau mengambil nominal dropOffFee eksplisit pada pesanan.
+ * 3. Tidak pernah mengambil total tagihan laundry atau kuantitas layanan lain.
  */
 export const getOrderDropOffRevenue = (order: Partial<LaundryOrder> | any): number => {
   if (!order || order.status === 'canceled') return 0;
-  if (!isDropOffOrder(order)) return 0;
 
-  const total = Number(order.totalAmount ?? order.total_amount ?? 0);
-  const retail = Number(order.retailTotal ?? order.retail_total ?? 0);
-  const laundryRevenue = Math.max(0, total - retail);
-
-  // 1. Jika pesanan bertipe Drop-Off secara keseluruhan (layanan utama, kurir antar-jemput, order_type, atau notes)
-  const ot = (order.orderType || order.order_type || '').toLowerCase();
-  const st = (order.serviceType || order.service_type || '').toLowerCase();
-  const sn = (order.serviceName || order.service_name || '').toLowerCase();
-  const sc = (order.serviceCategory || order.service_category || '').toLowerCase();
-  const notes = (order.notes || '').toLowerCase();
-
-  const isOverallDropOff =
-    ot === 'drop_off' ||
-    ot === 'dropoff' ||
-    matchesDropOffText(ot) ||
-    matchesDropOffText(st) ||
-    matchesDropOffText(sn) ||
-    matchesDropOffText(sc) ||
-    matchesDropOffText(notes) ||
-    (order.dropOffType && order.dropOffType !== 'customer_drop' && order.dropOffType !== 'none');
-
-  if (isOverallDropOff) {
-    return laundryRevenue > 0 ? laundryRevenue : total;
-  }
-
-  // 2. Jika pesanan campuran yang memiliki rincian add-on layanan Drop-Off
-  const items = order.selectedServices || order.items || [];
+  // 1. Cek rincian selectedServices atau items pesanan
+  const items = order.selectedServices || (order as any).selected_services || (order as any).items || [];
   if (Array.isArray(items) && items.length > 0) {
     const dropServices = items.filter((s: any) => {
-      const sId = (s.id || s.service_id || '').toLowerCase();
-      const sName = (s.name || s.item_name || '').toLowerCase();
-      const sCat = (s.category || '').toLowerCase();
-      const sCode = (s.code || '').toLowerCase();
-      const sNotes = (s.notes || '').toLowerCase();
+      if (!s) return false;
+      // Retail products (sabun, deterjen, pewangi, minuman, snack) BUKAN jasa drop-off
+      if (s.item_type === 'product' || s.itemType === 'product') return false;
+
+      const sId = String(s.id || s.service_id || '').toLowerCase();
+      const sName = String(s.name || s.item_name || '').toLowerCase();
+      const sCat = String(s.category || '').toLowerCase();
+      const sCode = String(s.code || '').toLowerCase();
+
       return (
         matchesDropOffText(sId) ||
         matchesDropOffText(sName) ||
         matchesDropOffText(sCat) ||
-        matchesDropOffText(sCode) ||
-        matchesDropOffText(sNotes)
+        matchesDropOffText(sCode)
       );
     });
 
     if (dropServices.length > 0) {
-      const dropSum = dropServices.reduce(
-        (sum: number, s: any) => sum + (Number(s.amount) || Number(s.subtotal) || Number(s.price) || 0),
-        0
-      );
-      if (dropSum > 0) return dropSum;
+      return dropServices.reduce((sum: number, s: any) => {
+        const qty = Math.max(1, toSafeNum(s.quantity ?? s.qty, 1));
+        const price = Math.max(0, toSafeNum(s.price ?? s.unit_price ?? s.unitPrice, 0));
+        let amount = toSafeNum(s.amount ?? s.subtotal, NaN);
+        if (!Number.isFinite(amount) || amount <= 0) {
+          amount = qty * price;
+        }
+        return sum + (Number.isFinite(amount) && amount > 0 ? amount : 0);
+      }, 0);
     }
   }
 
-  // 3. Jika terdapat dropOffFee eksplisit
-  if (typeof order.dropOffFee === 'number' && order.dropOffFee > 0) {
-    return order.dropOffFee;
+  // 2. Jika terdapat dropOffFee eksplisit pada pesanan
+  const dropOffFee = toSafeNum(order.dropOffFee ?? (order as any).drop_off_fee, 0);
+  if (dropOffFee > 0) {
+    return dropOffFee;
   }
 
-  return laundryRevenue > 0 ? laundryRevenue : total;
+  // 3. Fallback jika items kosong (legacy record murni drop-off tanpa breakdown item)
+  if (!items || items.length === 0) {
+    const sn = String(order.serviceName || (order as any).service_name || '').toLowerCase();
+    const st = String(order.serviceType || (order as any).service_type || '').toLowerCase();
+    if (matchesDropOffText(sn) || matchesDropOffText(st)) {
+      const unitPrice = toSafeNum(order.unitPrice ?? (order as any).unit_price, 0);
+      if (unitPrice > 0) return unitPrice;
+      const baseAmount = toSafeNum(order.baseAmount ?? (order as any).base_amount, 0);
+      if (baseAmount > 0) return baseAmount;
+    }
+  }
+
+  return 0;
+};
+
+/**
+ * Mendeteksi apakah pesanan bertipe Drop-Off.
+ * Pesanan dianggap Drop-Off jika memiliki nominal jasa Drop-Off yang valid (> 0).
+ */
+export const isDropOffOrder = (order: Partial<LaundryOrder> | any): boolean => {
+  if (!order || order.status === 'canceled') return false;
+  return getOrderDropOffRevenue(order) > 0;
 };
 
 /**
@@ -232,7 +156,7 @@ export const getOrderDropOffRevenue = (order: Partial<LaundryOrder> | any): numb
  * Transaksi drop-off yang dibuat sebelum titik ini dianggap telah diselesaikan / diambil
  * secara manual sebelum fitur pencatatan otomatis diaktifkan.
  */
-export const DROPOFF_RESET_BASELINE_ISO = '2026-11-27T00:50:00+07:00';
+export const DROPOFF_RESET_BASELINE_ISO = '2026-11-28T00:00:00+07:00';
 export const DROPOFF_RESET_BASELINE_TS = new Date(DROPOFF_RESET_BASELINE_ISO).getTime();
 
 export const DROPOFF_STORAGE_KEYS = {
@@ -353,6 +277,60 @@ export const getActiveDropOffRevenue = (
     (sum, order) => sum + getOrderDropOffRevenue(order),
     0
   );
+};
+
+export interface DropOffPeriodInfo {
+  startTs: number;
+  startDate: Date;
+  endDate: Date;
+  startDateFormatted: string;
+  endDateFormatted: string;
+  periodText: string;
+}
+
+/**
+ * Format tanggal dalam format singkat Indonesia: "28 Nov 2026"
+ */
+export const formatDropOffDateShort = (dateInput: Date | number | string): string => {
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return '-';
+  return d.toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+};
+
+/**
+ * Mengembalikan informasi rentang periode aktif perhitungan Drop-Off:
+ * Mulai dari checkpoint / penarikan terakhir s.d. waktu saat ini / pesanan terbaru.
+ * Contoh: "28 Nov 2026 s.d. 30 Nov 2026"
+ */
+export const getActiveDropOffPeriod = (
+  withdrawals: DropOffWithdrawal[] = [],
+  customBaselineIso?: string,
+  endDateInput?: Date | number | string
+): DropOffPeriodInfo => {
+  const startTs = getLastDropOffWithdrawalTimestamp(withdrawals, customBaselineIso);
+  const startDate = new Date(startTs);
+  const endDate = endDateInput ? new Date(endDateInput) : new Date();
+
+  const startDateFormatted = formatDropOffDateShort(startDate);
+  const endDateFormatted = formatDropOffDateShort(endDate);
+
+  const periodText =
+    startDateFormatted === endDateFormatted
+      ? `${startDateFormatted}`
+      : `${startDateFormatted} s.d. ${endDateFormatted}`;
+
+  return {
+    startTs,
+    startDate,
+    endDate,
+    startDateFormatted,
+    endDateFormatted,
+    periodText,
+  };
 };
 
 /**

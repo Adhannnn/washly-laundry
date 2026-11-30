@@ -41,6 +41,7 @@ import {
   isDropOffOrder,
   getActiveDropOffOrders,
   getActiveDropOffRevenue,
+  getActiveDropOffPeriod,
 } from '../../utils/orderWorkflow';
 import { api } from '../../services/api';
 import { PaginationBar } from '../common/PaginationBar';
@@ -186,6 +187,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   // Satu sumber data & rumus yang sama persis dengan halaman Drop-Off Karyawan
   const activeDropOffOrders = getActiveDropOffOrders(orders, withdrawals);
   const activeDropOffRevClient = getActiveDropOffRevenue(orders, withdrawals);
+  const activeDropOffPeriod = React.useMemo(() => {
+    return getActiveDropOffPeriod(withdrawals);
+  }, [withdrawals]);
 
   const activeDropOffRevenue =
     orders.length > 0 || withdrawals.length > 0
@@ -437,6 +441,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           <div className="mt-3">
             <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
               {formatRupiah(activeDropOffRevenue)}
+            </div>
+            <div className="text-[11px] font-medium text-slate-500 mt-1 flex items-center gap-1.5">
+              <Calendar size={12} className="text-indigo-500 shrink-0" />
+              <span>{activeDropOffPeriod.periodText}</span>
             </div>
           </div>
         </div>
@@ -769,11 +777,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                     </div>
 
                     <div className="flex flex-wrap gap-1.5 mt-2.5">
-                      {order.isExpress && (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800">
-                          ⚡ EXPRESS
-                        </span>
-                      )}
                       <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-700">
                         {needsIroning(order) ? 'Gosok: Ya' : 'Gosok: Tidak'}
                       </span>
