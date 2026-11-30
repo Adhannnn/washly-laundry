@@ -37,14 +37,14 @@ func NewOrderHandler(db *database.DB, wa *services.WhatsAppService) *OrderHandle
 	}
 }
 
-var dropOffRegex = regexp.MustCompile(`(?i)(drop+[\s_-]?off|drop+off|drop+|titip(an)?)`)
+var dropOffRegex = regexp.MustCompile(`(?i)\b(drop[\s_-]?off|drop_off|dropoff|drop|titip(an)?)\b`)
 
 func isDropOffText(text string) bool {
-	clean := strings.TrimSpace(text)
-	if clean == "" || strings.EqualFold(clean, "customer_drop") || strings.EqualFold(clean, "none") {
+	clean := strings.ToLower(strings.TrimSpace(text))
+	if clean == "" || clean == "customer_drop" || clean == "none" {
 		return false
 	}
-	return dropOffRegex.MatchString(clean)
+	return dropOffRegex.MatchString(clean) || strings.Contains(clean, "drop_off") || strings.Contains(clean, "drop off")
 }
 
 func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {

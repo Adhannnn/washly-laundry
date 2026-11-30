@@ -98,11 +98,16 @@ export function mapOrderFromApi(o: any): LaundryOrder {
     }
     const unit = String(it.unit || (it.pricingModel === 'per_kg' ? 'kg' : 'mesin'));
 
+    const rawName = String(it.name || it.item_name || 'Layanan');
+    const cleanName = rawName.replace(/\bdropp\b/gi, 'Drop');
+    const rawCode = String(it.code || '');
+    const cleanCode = rawCode.replace(/\bdropp\b/gi, 'DROP');
+
     return {
       id: String(it.service_id || it.id || 'svc'),
-      name: String(it.name || it.item_name || 'Layanan'),
+      name: cleanName,
       category: String(it.category || ''),
-      code: String(it.code || ''),
+      code: cleanCode,
       price,
       amount: Number.isFinite(amount) ? amount : 0,
       quantity: qty,
@@ -155,7 +160,7 @@ export function mapOrderFromApi(o: any): LaundryOrder {
     orderType: String(o.order_type ?? o.orderType ?? 'laundry_only'),
     serviceType: String(o.service_type || o.serviceType || (selectedServices[0]?.id ?? '')),
     serviceName: (() => {
-      const explicitName = String(o.service_name || o.serviceName || '').trim();
+      const explicitName = String(o.service_name || o.serviceName || '').trim().replace(/\bdropp\b/gi, 'Drop');
       if (selectedServices.length > 1) {
         return selectedServices
           .map((s) => ((s.quantity ?? 1) > 1 ? `${s.quantity}x ${s.name}` : s.name))

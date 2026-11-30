@@ -7,12 +7,11 @@ export interface WorkflowAction {
 }
 
 /**
- * Pola regex komprehensif untuk mendeteksi variasi kata Drop-Off / Titip:
+ * Pola regex standar untuk mendeteksi variasi kata Drop-Off / Titip:
  * - "drop off", "drop-off", "dropoff", "drop_off", "drop"
- * - Variasi typo store seperti "dropp off", "dropp_off", "dropp" (2 atau lebih 'p')
  * - "titip", "titipan"
  */
-export const DROPOFF_REGEX = /(drop+[\s_-]?off|drop+off|drop+|titip(an)?)/i;
+export const DROPOFF_REGEX = /\b(drop[\s_-]?off|drop_off|dropoff|titip(an)?)\b/i;
 
 export const matchesDropOffText = (text?: string | null): boolean => {
   if (!text || typeof text !== 'string') return false;
@@ -21,7 +20,7 @@ export const matchesDropOffText = (text?: string | null): boolean => {
   const lower = clean.toLowerCase();
   // Opsi default 'customer_drop' adalah penanda antar sendiri, bukan layanan drop-off
   if (lower === 'customer_drop' || lower === 'none') return false;
-  return DROPOFF_REGEX.test(lower);
+  return DROPOFF_REGEX.test(clean) || lower.includes('drop_off') || lower.includes('drop off') || lower.includes('dropoff');
 };
 
 /**
