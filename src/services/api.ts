@@ -1244,6 +1244,7 @@ class ApiService {
           periodText: payload.periodText,
           totalPeriodDropOff: payload.totalPeriodDropOff,
           orderCount: payload.orderCount,
+          orderIds: payload.orderIds,
         }),
       });
       const created: DropOffWithdrawal = {
@@ -1268,33 +1269,12 @@ class ApiService {
       if (err instanceof ApiError && err.status && err.status !== 404) {
         throw err;
       }
-      // Offline / local fallback: catat penarikan drop-off & otomatis catat ke pengeluaran kas toko
-      const expenseNotes = payload.notes && payload.notes.trim()
-        ? `Penarikan uang drop-off oleh ${payload.recipientName} (${payload.notes.trim()})`
-        : `Penarikan uang drop-off oleh ${payload.recipientName}`;
-      const createdExpense = await this.addExpense({
-        date: payload.date,
-        category: 'salary',
-        categoryName: 'Uang Drop-Off Karyawan',
-        amount: payload.amount,
-        notes: expenseNotes,
-        recordedBy: payload.recordedBy || 'Kasir',
-      }).catch(() =>
-        storage.addExpense({
-          date: payload.date,
-          category: 'salary',
-          categoryName: 'Uang Drop-Off Karyawan',
-          amount: payload.amount,
-          notes: expenseNotes,
-          recordedBy: payload.recordedBy || 'Kasir',
-        })
-      );
+      // Offline / local fallback: catat penarikan drop-off (tidak mencampur ke pengeluaran kas toko)
       return storage.addDropOffWithdrawal({
         amount: payload.amount,
         recipientName: payload.recipientName,
         date: payload.date,
         notes: payload.notes,
-        expenseId: createdExpense.id,
         startDate: payload.startDate,
         endDate: payload.endDate,
         periodText: payload.periodText,

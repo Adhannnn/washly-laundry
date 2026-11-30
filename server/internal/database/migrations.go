@@ -333,6 +333,7 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		ALTER TABLE drop_off_withdrawals ADD COLUMN IF NOT EXISTS period_text VARCHAR(100);
 		ALTER TABLE drop_off_withdrawals ADD COLUMN IF NOT EXISTS total_dropoff NUMERIC(12, 2) DEFAULT 0;
 		ALTER TABLE drop_off_withdrawals ADD COLUMN IF NOT EXISTS order_count INT DEFAULT 0;
+		ALTER TABLE drop_off_withdrawals ADD COLUMN IF NOT EXISTS order_ids TEXT[];
 		-- Auto-clean all customer phone numbers (strip hyphens and spaces to pure digits)
 		UPDATE customers SET phone = REPLACE(REPLACE(phone, '-', ''), ' ', '') WHERE phone LIKE '%-%' OR phone LIKE '% %';
 	`)

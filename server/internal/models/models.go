@@ -332,5 +332,6 @@ type DropOffWithdrawal struct {
 	PeriodText    string    `json:"periodText,omitempty"`
 	TotalDropOff  float64   `json:"totalDropOff,omitempty"`
 	OrderCount    int       `json:"orderCount,omitempty"`
+	OrderIDs      []string  `json:"orderIds,omitempty"`
 	CreatedAt     time.Time `json:"createdAt"`
 }

@@ -2,13 +2,11 @@ package handlers
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/Adhannnn/washly-laundry/server/internal/database"
-	"github.com/Adhannnn/washly-laundry/server/internal/middleware"
 	"github.com/Adhannnn/washly-laundry/server/internal/models"
 	"github.com/Adhannnn/washly-laundry/server/internal/utils"
 	"github.com/go-chi/chi/v5"
@@ -25,21 +23,23 @@ func NewDropOffHandler(db *database.DB) *DropOffHandler {
 }
 
 type createWithdrawalPayload struct {
-	Amount             float64 `json:"amount"`
-	RecipientName      string  `json:"recipientName"`
-	RecipientNameSnake string  `json:"recipient_name"`
-	Date               string  `json:"date"`
-	Notes              string  `json:"notes"`
-	StartDate          string  `json:"startDate"`
-	StartDateSnake     string  `json:"start_date"`
-	EndDate            string  `json:"endDate"`
-	EndDateSnake       string  `json:"end_date"`
-	PeriodText         string  `json:"periodText"`
-	PeriodTextSnake    string  `json:"period_text"`
-	TotalDropOff       float64 `json:"totalDropOff"`
-	TotalDropOffSnake  float64 `json:"total_dropoff"`
-	OrderCount         int     `json:"orderCount"`
-	OrderCountSnake    int     `json:"order_count"`
+	Amount             float64  `json:"amount"`
+	RecipientName      string   `json:"recipientName"`
+	RecipientNameSnake string   `json:"recipient_name"`
+	Date               string   `json:"date"`
+	Notes              string   `json:"notes"`
+	StartDate          string   `json:"startDate"`
+	StartDateSnake     string   `json:"start_date"`
+	EndDate            string   `json:"endDate"`
+	EndDateSnake       string   `json:"end_date"`
+	PeriodText         string   `json:"periodText"`
+	PeriodTextSnake    string   `json:"period_text"`
+	TotalDropOff       float64  `json:"totalDropOff"`
+	TotalDropOffSnake  float64  `json:"total_dropoff"`
+	OrderCount         int      `json:"orderCount"`
+	OrderCountSnake    int      `json:"order_count"`
+	OrderIDs           []string `json:"orderIds"`
+	OrderIDsSnake      []string `json:"order_ids"`
 }
 
 func (p *createWithdrawalPayload) resolveRecipientName() string {
@@ -50,12 +50,20 @@ func (p *createWithdrawalPayload) resolveRecipientName() string {
 	return name
 }
 
+func (p *createWithdrawalPayload) resolveOrderIDs() []string {
+	if len(p.OrderIDs) > 0 {
+		return p.OrderIDs
+	}
+	return p.OrderIDsSnake
+}
+
 // GetWithdrawals returns all employee drop-off withdrawal records ordered newest first
 func (h *DropOffHandler) GetWithdrawals(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.DB.Pool.Query(r.Context(), `
 		SELECT id, amount, recipient_name, TO_CHAR(date, 'YYYY-MM-DD') AS date_str, COALESCE(notes, ''), COALESCE(expense_id, ''),
 		       COALESCE(TO_CHAR(start_date, 'YYYY-MM-DD'), ''), COALESCE(TO_CHAR(end_date, 'YYYY-MM-DD'), ''),
-		       COALESCE(period_text, ''), COALESCE(total_dropoff, 0), COALESCE(order_count, 0), created_at
+		       COALESCE(period_text, ''), COALESCE(total_dropoff, 0), COALESCE(order_count, 0),
+		       COALESCE(order_ids, '{}'), created_at
 		FROM drop_off_withdrawals
 		ORDER BY created_at DESC
 		LIMIT 500
@@ -81,6 +89,7 @@ func (h *DropOffHandler) GetWithdrawals(w http.ResponseWriter, r *http.Request) 
 			&item.PeriodText,
 			&item.TotalDropOff,
 			&item.OrderCount,
+			&item.OrderIDs,
 			&item.CreatedAt,
 		); err == nil {
 			list = append(list, item)
@@ -120,19 +129,6 @@ func (h *DropOffHandler) CreateWithdrawal(w http.ResponseWriter, r *http.Request
 	}
 
 	notes := strings.TrimSpace(req.Notes)
-	expenseNotes := fmt.Sprintf("Penarikan uang drop-off oleh %s", recipientName)
-	if notes != "" {
-		expenseNotes = fmt.Sprintf("%s (%s)", expenseNotes, notes)
-	}
-
-	recordedBy := "Kasir"
-	if claims := middleware.GetUserFromContext(r.Context()); claims != nil {
-		if claims.Name != "" {
-			recordedBy = claims.Name
-		} else if claims.Username != "" {
-			recordedBy = claims.Username
-		}
-	}
 
 	startDate := strings.TrimSpace(req.StartDate)
 	if startDate == "" {
@@ -170,25 +166,21 @@ func (h *DropOffHandler) CreateWithdrawal(w http.ResponseWriter, r *http.Request
 	}
 	defer tx.Rollback(r.Context())
 
-	expenseID := "exp-" + uuid.New().String()[:8]
-	_, err = tx.Exec(r.Context(), `
-		INSERT INTO expenses (id, date, category, amount, notes, recorded_by, created_at, updated_at)
-		VALUES ($1, $2::date, 'salary', $3, $4, $5, NOW(), NOW())
-	`, expenseID, dateStr, req.Amount, expenseNotes, recordedBy)
-	if err != nil {
-		utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat pengeluaran kas toko.")
-		return
+	orderIDs := req.resolveOrderIDs()
+	if orderIDs == nil {
+		orderIDs = []string{}
 	}
 
 	withdrawalID := "wdr-" + uuid.New().String()[:8]
 	var created models.DropOffWithdrawal
 	err = tx.QueryRow(r.Context(), `
-		INSERT INTO drop_off_withdrawals (id, amount, recipient_name, date, notes, expense_id, start_date, end_date, period_text, total_dropoff, order_count, created_at)
-		VALUES ($1, $2, $3, $4::date, $5, $6, $7::date, $8::date, $9, $10, $11, NOW())
+		INSERT INTO drop_off_withdrawals (id, amount, recipient_name, date, notes, expense_id, start_date, end_date, period_text, total_dropoff, order_count, order_ids, created_at)
+		VALUES ($1, $2, $3, $4::date, $5, NULL, $6::date, $7::date, $8, $9, $10, $11, NOW())
 		RETURNING id, amount, recipient_name, TO_CHAR(date, 'YYYY-MM-DD'), COALESCE(notes, ''), COALESCE(expense_id, ''),
 		          COALESCE(TO_CHAR(start_date, 'YYYY-MM-DD'), ''), COALESCE(TO_CHAR(end_date, 'YYYY-MM-DD'), ''),
-		          COALESCE(period_text, ''), COALESCE(total_dropoff, 0), COALESCE(order_count, 0), created_at
-	`, withdrawalID, req.Amount, recipientName, dateStr, notes, expenseID, startDateVal, endDateVal, periodText, totalDropOff, orderCount).Scan(
+		          COALESCE(period_text, ''), COALESCE(total_dropoff, 0), COALESCE(order_count, 0),
+		          COALESCE(order_ids, '{}'), created_at
+	`, withdrawalID, req.Amount, recipientName, dateStr, notes, startDateVal, endDateVal, periodText, totalDropOff, orderCount, orderIDs).Scan(
 		&created.ID,
 		&created.Amount,
 		&created.RecipientName,
@@ -200,10 +192,11 @@ func (h *DropOffHandler) CreateWithdrawal(w http.ResponseWriter, r *http.Request
 		&created.PeriodText,
 		&created.TotalDropOff,
 		&created.OrderCount,
+		&created.OrderIDs,
 		&created.CreatedAt,
 	)
 	if err != nil {
-		utils.RespondError(w, http.StatusInternalServerError, "Gagal menyimpan catatan pengambilan uang drop-off.")
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal menyimpan catatan pengambilan uang drop-off: "+err.Error())
 		return
 	}
 

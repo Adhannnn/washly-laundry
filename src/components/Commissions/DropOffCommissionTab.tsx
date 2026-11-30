@@ -28,6 +28,7 @@ import {
   calculatePeriodDropOffCommission,
   isOrderWithdrawn,
   getDropOffResetCheckpoint,
+  getLastDropOffWithdrawalTimestamp,
 } from '../../utils/orderWorkflow';
 import { CurrencyInput } from '../common/CurrencyInput';
 
@@ -114,10 +115,17 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
   // Tanggal default: Hari ini
   const todayStr = useMemo(() => toLocalDateString(), []);
   const defaultStartStr = useMemo(() => {
+    // Jika ada penarikan sebelumnya, mulai dari cutoff penarikan terakhir atau hari ini
+    if (withdrawals.length > 0) {
+      const lastTs = getLastDropOffWithdrawalTimestamp(withdrawals);
+      if (!isNaN(lastTs) && lastTs > 0) {
+        return toLocalDateString(new Date(lastTs));
+      }
+    }
     const cp = getDropOffResetCheckpoint();
     const d = new Date(cp);
     return !isNaN(d.getTime()) ? toLocalDateString(d) : '2026-11-28';
-  }, []);
+  }, [withdrawals]);
 
   // State Tanggal
   const [startDate, setStartDate] = useState<string>(defaultStartStr);
@@ -314,10 +322,22 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
             Total Drop-Off ({commission.periodText})
           </span>
           <div className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight tabular-nums">
-            {formatRupiah(commission.totalPeriodDropOff)}
+            {formatRupiah(commission.isFullyWithdrawn ? 0 : commission.remainingDropOff)}
           </div>
           <div className="mt-2 text-xs text-slate-500">
-            Dihitung murni dari <strong>{commission.orderCount} pesanan</strong> drop-off.
+            {commission.isFullyWithdrawn ? (
+              <span className="text-emerald-600 font-semibold">
+                Seluruh uang drop-off pada periode ini sudah diambil ({commission.orderCount} pesanan).
+              </span>
+            ) : commission.withdrawnCount > 0 ? (
+              <span>
+                Sisa belum diambil dari <strong>{commission.unwithdrawnCount} pesanan</strong> (total periode: {formatRupiah(commission.totalPeriodDropOff)}).
+              </span>
+            ) : (
+              <span>
+                Dihitung murni dari <strong>{commission.orderCount} pesanan</strong> drop-off.
+              </span>
+            )}
           </div>
         </div>
 
