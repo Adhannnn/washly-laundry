@@ -1269,12 +1269,23 @@ class ApiService {
       if (err instanceof ApiError && err.status && err.status !== 404) {
         throw err;
       }
-      // Offline / local fallback: catat penarikan drop-off (tidak mencampur ke pengeluaran kas toko)
+      // Offline / local fallback: catat penarikan drop-off & sinkronkan ke pengeluaran kas toko
+      const periodLabel = payload.periodText ? `periode ${payload.periodText}` : payload.date;
+      const expenseNotes = `Penarikan uang drop-off oleh ${payload.recipientName} (${periodLabel})`;
+      const createdExpense = storage.addExpense({
+        date: payload.date,
+        category: 'Penarikan Drop-Off Karyawan',
+        categoryName: 'Penarikan Drop-Off Karyawan',
+        amount: payload.amount,
+        notes: expenseNotes,
+        recordedBy: payload.recordedBy || 'Kasir',
+      });
       return storage.addDropOffWithdrawal({
         amount: payload.amount,
         recipientName: payload.recipientName,
         date: payload.date,
         notes: payload.notes,
+        expenseId: createdExpense.id,
         startDate: payload.startDate,
         endDate: payload.endDate,
         periodText: payload.periodText,

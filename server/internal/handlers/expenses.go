@@ -42,9 +42,17 @@ func GetExpenseCategoryName(category string) string {
 		return "Servis Mesin / Perawatan"
 	case "packaging":
 		return "Plastik & Kresek / Hanger"
+	case "retail_stock":
+		return "Belanja / Restock Stok Retail"
+	case "drop_off_withdrawal", "Penarikan Drop-Off Karyawan":
+		return "Penarikan Drop-Off Karyawan"
 	case "other":
 		return "Lain-lain"
 	default:
+		trimmed := strings.TrimSpace(category)
+		if trimmed != "" && trimmed != "[object Object]" {
+			return trimmed
+		}
 		return "Lain-lain"
 	}
 }

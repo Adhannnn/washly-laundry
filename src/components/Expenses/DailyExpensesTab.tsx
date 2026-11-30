@@ -71,14 +71,27 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
 
   // Helper untuk menampilkan teks jenis pengeluaran (mendukung teks bebas dan legacy enum)
   const getExpenseLabel = (expense: DailyExpense): string => {
-    if (expense.categoryName && expense.categoryName.trim()) {
-      return expense.categoryName;
+    const rawName = expense.categoryName?.trim() || '';
+    const rawCat = expense.category?.trim() || '';
+
+    // Bersihkan jika ada data legacy yang terkena bug [object Object]
+    const cleanName = rawName === '[object Object]' ? '' : rawName;
+    const cleanCat = rawCat === '[object Object]' ? '' : rawCat;
+
+    if (cleanName && cleanName !== 'Lain-lain') {
+      return cleanName;
     }
-    const legacyFound = EXPENSE_CATEGORIES.find((c) => c.id === expense.category);
-    if (legacyFound) {
-      return legacyFound.name;
+    if (cleanCat && cleanCat !== 'other' && cleanCat !== 'Lain-lain') {
+      const legacyFound = EXPENSE_CATEGORIES.find((c) => c.id === cleanCat);
+      if (legacyFound) {
+        return legacyFound.name;
+      }
+      return cleanCat;
     }
-    return expense.category || 'Pengeluaran Kas';
+    if (expense.notes && expense.notes.trim() && expense.notes !== '[object Object]') {
+      return expense.notes.trim();
+    }
+    return cleanName || cleanCat || 'Pengeluaran Kas';
   };
 
   // Filtered expenses list
@@ -255,7 +268,7 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
         </div>
 
         <button
-          onClick={onOpenAddModal}
+          onClick={() => onOpenAddModal()}
           className="flex items-center justify-center gap-2 bg-cyan-600 hover:bg-cyan-700 text-white font-bold h-11 px-5 rounded-xl shadow-md transition-all active:scale-95 text-xs sm:text-sm cursor-pointer shrink-0 self-start sm:self-auto"
         >
           <Plus size={18} />
@@ -454,7 +467,6 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
               <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
                 <th className="py-3.5 px-4">Tanggal & Jam</th>
                 <th className="py-3.5 px-4">Jenis Pengeluaran</th>
-                <th className="py-3.5 px-4">Catatan Tambahan</th>
                 <th className="py-3.5 px-4 text-right">Nominal (Rp)</th>
                 <th className="py-3.5 px-4">Dicatat Oleh</th>
                 <th className="py-3.5 px-4 text-center">Aksi</th>
@@ -463,7 +475,7 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
             <tbody className="divide-y divide-slate-100">
               {filteredExpenses.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-400">
+                  <td colSpan={5} className="py-12 text-center text-slate-400">
                     <div className="w-12 h-12 mx-auto rounded-2xl bg-slate-50 border border-dashed border-slate-200 flex items-center justify-center text-slate-400 mb-3">
                       <Wallet size={22} />
                     </div>
@@ -472,7 +484,7 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
                       Belum ada biaya operasional yang dicatat untuk periode ini.
                     </p>
                     <button
-                      onClick={onOpenAddModal}
+                      onClick={() => onOpenAddModal()}
                       className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs"
                     >
                       <Plus size={15} />
@@ -492,15 +504,9 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
                       </div>
                     </td>
 
-                    <td className="py-3.5 px-4 max-w-[220px] break-words">
+                    <td className="py-3.5 px-4 max-w-[280px] break-words">
                       <div className="font-bold text-slate-900 text-xs sm:text-sm break-words whitespace-normal">
                         {getExpenseLabel(expense)}
-                      </div>
-                    </td>
-
-                    <td className="py-3.5 px-4 max-w-md break-words">
-                      <div className="font-normal text-slate-600 text-xs break-words whitespace-normal">
-                        {expense.notes || <span className="text-slate-300 italic">-</span>}
                       </div>
                     </td>
 

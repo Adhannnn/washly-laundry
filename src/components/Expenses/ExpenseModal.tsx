@@ -5,7 +5,6 @@ import {
   Calendar,
   Tag,
   DollarSign,
-  FileText,
   AlertCircle,
   Save,
 } from 'lucide-react';
@@ -107,14 +106,15 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
     if (initialData) {
       setDate(initialData.date || toLocalDateString(initialData.createdAt));
       const legacyCategory = EXPENSE_CATEGORIES.find((c) => c.id === initialData.category);
-      setCategory(initialData.categoryName || legacyCategory?.name || initialData.category || '');
-      setAmount(initialData.amount || 0);
-      setNotes(initialData.notes || '');
+      const catVal = initialData.categoryName || legacyCategory?.name || initialData.category || '';
+      setCategory(typeof catVal === 'string' && catVal !== '[object Object]' ? catVal : '');
+      setAmount(typeof initialData.amount === 'number' ? initialData.amount : 0);
+      setNotes(typeof initialData.notes === 'string' && initialData.notes !== '[object Object]' ? initialData.notes : '');
     } else {
       setDate(toLocalDateString());
-      setCategory(defaultCategory || '');
-      setAmount(defaultAmount || 0);
-      setNotes(defaultNotes || '');
+      setCategory(typeof defaultCategory === 'string' && defaultCategory !== '[object Object]' ? defaultCategory : '');
+      setAmount(typeof defaultAmount === 'number' ? defaultAmount : 0);
+      setNotes(typeof defaultNotes === 'string' && defaultNotes !== '[object Object]' ? defaultNotes : '');
     }
     setError(null);
     setIsSubmitting(false);
@@ -232,9 +232,6 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
               onChange={(e) => setDate(e.target.value)}
               className="w-full h-11 px-3.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-cyan-600 transition-all"
             />
-            <p className="text-[11px] text-slate-400 mt-1">
-              Secara default terisi tanggal hari ini, bisa disesuaikan jika mencatat nota susulan.
-            </p>
           </div>
 
           {/* 2. Jenis / Keterangan Pengeluaran (Teks Bebas) */}
@@ -259,9 +256,6 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
               placeholder="Misal: Beli kopi sachet, Tambal ban motor kurir, Token listrik..."
               className="w-full h-11 px-3.5 bg-slate-50 border border-slate-300 rounded-xl text-xs sm:text-sm font-semibold text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-cyan-600 transition-all"
             />
-            <p className="text-[11px] text-slate-400 mt-1">
-              Ketik bebas jenis atau keperluan pengeluaran kas tanpa batasan kategori kaku.
-            </p>
 
             {/* Quick Category Chips */}
             <div className="flex flex-wrap items-center gap-1.5 mt-2">
@@ -329,21 +323,6 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                 </button>
               ))}
             </div>
-          </div>
-
-          {/* 4. Catatan Tambahan (Opsional) */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5 text-cyan-600" />
-              <span>Catatan Tambahan (Opsional)</span>
-            </label>
-            <textarea
-              rows={2}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Contoh: Beli di warung sebelah, nota nomor 123, dll."
-              className="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-cyan-600 transition-all"
-            />
           </div>
 
           {/* Form Actions */}

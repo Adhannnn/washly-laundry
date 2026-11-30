@@ -2,11 +2,13 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/Adhannnn/washly-laundry/server/internal/database"
+	"github.com/Adhannnn/washly-laundry/server/internal/middleware"
 	"github.com/Adhannnn/washly-laundry/server/internal/models"
 	"github.com/Adhannnn/washly-laundry/server/internal/utils"
 	"github.com/go-chi/chi/v5"
@@ -166,6 +168,34 @@ func (h *DropOffHandler) CreateWithdrawal(w http.ResponseWriter, r *http.Request
 	}
 	defer tx.Rollback(r.Context())
 
+	recordedBy := "Kasir"
+	if claims := middleware.GetUserFromContext(r.Context()); claims != nil {
+		if claims.Name != "" {
+			recordedBy = claims.Name
+		} else if claims.Username != "" {
+			recordedBy = claims.Username
+		}
+	}
+
+	expenseID := "exp-" + uuid.New().String()[:8]
+	periodLabel := periodText
+	if periodLabel == "" {
+		periodLabel = dateStr
+	}
+	expenseNotes := fmt.Sprintf("Penarikan uang drop-off oleh %s (periode %s)", recipientName, periodLabel)
+	if notes != "" {
+		expenseNotes = fmt.Sprintf("%s - %s", expenseNotes, notes)
+	}
+
+	_, err = tx.Exec(r.Context(), `
+		INSERT INTO expenses (id, date, category, amount, notes, recorded_by, created_at, updated_at)
+		VALUES ($1, $2::date, 'Penarikan Drop-Off Karyawan', $3, $4, $5, NOW(), NOW())
+	`, expenseID, dateStr, req.Amount, expenseNotes, recordedBy)
+	if err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat pengeluaran kas toko: "+err.Error())
+		return
+	}
+
 	orderIDs := req.resolveOrderIDs()
 	if orderIDs == nil {
 		orderIDs = []string{}
@@ -175,12 +205,12 @@ func (h *DropOffHandler) CreateWithdrawal(w http.ResponseWriter, r *http.Request
 	var created models.DropOffWithdrawal
 	err = tx.QueryRow(r.Context(), `
 		INSERT INTO drop_off_withdrawals (id, amount, recipient_name, date, notes, expense_id, start_date, end_date, period_text, total_dropoff, order_count, order_ids, created_at)
-		VALUES ($1, $2, $3, $4::date, $5, NULL, $6::date, $7::date, $8, $9, $10, $11, NOW())
+		VALUES ($1, $2, $3, $4::date, $5, $6, $7::date, $8::date, $9, $10, $11, $12, NOW())
 		RETURNING id, amount, recipient_name, TO_CHAR(date, 'YYYY-MM-DD'), COALESCE(notes, ''), COALESCE(expense_id, ''),
 		          COALESCE(TO_CHAR(start_date, 'YYYY-MM-DD'), ''), COALESCE(TO_CHAR(end_date, 'YYYY-MM-DD'), ''),
 		          COALESCE(period_text, ''), COALESCE(total_dropoff, 0), COALESCE(order_count, 0),
 		          COALESCE(order_ids, '{}'), created_at
-	`, withdrawalID, req.Amount, recipientName, dateStr, notes, startDateVal, endDateVal, periodText, totalDropOff, orderCount, orderIDs).Scan(
+	`, withdrawalID, req.Amount, recipientName, dateStr, notes, expenseID, startDateVal, endDateVal, periodText, totalDropOff, orderCount, orderIDs).Scan(
 		&created.ID,
 		&created.Amount,
 		&created.RecipientName,
