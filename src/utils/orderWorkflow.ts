@@ -8,18 +8,20 @@ export interface WorkflowAction {
 
 /**
  * Pola regex komprehensif untuk mendeteksi variasi kata Drop-Off / Titip:
- * - "drop off", "drop-off", "dropoff", "drop_off"
+ * - "drop off", "drop-off", "dropoff", "drop_off", "drop"
+ * - Variasi typo store seperti "dropp off", "dropp_off", "dropp" (2 atau lebih 'p')
  * - "titip", "titipan"
  */
-export const DROPOFF_REGEX = /\b(drop[\s_-]?off|drop_off|dropoff|titip(an)?)\b/i;
+export const DROPOFF_REGEX = /(drop+[\s_-]?off|drop+off|drop+|titip(an)?)/i;
 
 export const matchesDropOffText = (text?: string | null): boolean => {
   if (!text || typeof text !== 'string') return false;
   const clean = text.trim();
   if (!clean) return false;
+  const lower = clean.toLowerCase();
   // Opsi default 'customer_drop' adalah penanda antar sendiri, bukan layanan drop-off
-  if (clean.toLowerCase() === 'customer_drop' || clean.toLowerCase() === 'none') return false;
-  return DROPOFF_REGEX.test(clean);
+  if (lower === 'customer_drop' || lower === 'none') return false;
+  return DROPOFF_REGEX.test(lower);
 };
 
 /**
@@ -59,7 +61,7 @@ export const needsWashing = (order: LaundryOrder): boolean => {
     return false;
   }
 
-  const isDropOff = st.includes('drop_off') || st.includes('dropoff') || sn.includes('drop off') || sn.includes('drop-off') || sn.includes('dropoff');
+  const isDropOff = matchesDropOffText(st) || matchesDropOffText(sn);
 
   return (
     ['wash_wet', 'wash_dry', 'wash_iron', 'drop_off_wash', 'drop_off_wash_dry', 'bedcover_small', 'bedcover_large', 'blanket'].includes(st) ||
@@ -128,19 +130,45 @@ export const getOrderDropOffRevenue = (order: Partial<LaundryOrder> | any): numb
     return dropOffFee;
   }
 
-  // 3. Fallback jika items kosong (legacy record murni drop-off tanpa breakdown item)
-  if (!items || items.length === 0) {
-    const sn = String(order.serviceName || (order as any).service_name || '').toLowerCase();
-    const st = String(order.serviceType || (order as any).service_type || '').toLowerCase();
-    if (matchesDropOffText(sn) || matchesDropOffText(st)) {
-      const unitPrice = toSafeNum(order.unitPrice ?? (order as any).unit_price, 0);
-      if (unitPrice > 0) return unitPrice;
-      const baseAmount = toSafeNum(order.baseAmount ?? (order as any).base_amount, 0);
-      if (baseAmount > 0) return baseAmount;
-    }
+  // 3. Fallback jika tidak ada item drop-off terpisah namun header pesanan menandai Drop-Off
+  const sn = String(order.serviceName || (order as any).service_name || '').toLowerCase();
+  const st = String(order.serviceType || (order as any).service_type || '').toLowerCase();
+  if (matchesDropOffText(sn) || matchesDropOffText(st)) {
+    const unitPrice = toSafeNum(order.unitPrice ?? (order as any).unit_price, 0);
+    if (unitPrice > 0) return unitPrice;
+    const baseAmount = toSafeNum(order.baseAmount ?? (order as any).base_amount, 0);
+    if (baseAmount > 0) return baseAmount;
   }
 
   return 0;
+};
+
+/**
+ * Menampilkan ringkasan seluruh paket layanan pesanan secara lengkap dan detail.
+ * Menggabungkan seluruh item layanan aktif (selain produk retail seperti sabun & pewangi),
+ * mencegah nama layanan terpukul rata menjadi Cuci Basah jika pesanan sebenarnya mencakup Cuci Kering atau multi-paket.
+ */
+export const getOrderDropOffServiceDisplay = (order: Partial<LaundryOrder> | any): string => {
+  if (!order) return '-';
+
+  const rawServices = (order.selectedServices || (order as any).selected_services || (order as any).items || []);
+  if (Array.isArray(rawServices) && rawServices.length > 0) {
+    const serviceItems = rawServices.filter((s: any) => {
+      if (!s) return false;
+      const itemType = s.item_type || s.itemType;
+      return itemType !== 'product';
+    });
+
+    if (serviceItems.length > 0) {
+      return serviceItems.map((s: any) => {
+        const name = String(s.name || s.item_name || '').trim();
+        const qty = toSafeNum(s.quantity ?? s.qty, 1);
+        return qty > 1 ? `${qty}x ${name}` : name;
+      }).filter(Boolean).join(' + ');
+    }
+  }
+
+  return order.serviceName || (order as any).service_name || 'Layanan Laundry';
 };
 
 /**
@@ -635,7 +663,7 @@ export const needsDrying = (order: LaundryOrder): boolean => {
     return false;
   }
 
-  const isDropOff = st.includes('drop_off') || st.includes('dropoff') || sn.includes('drop off') || sn.includes('drop-off') || sn.includes('dropoff');
+  const isDropOff = matchesDropOffText(st) || matchesDropOffText(sn);
 
   return (
     ['wash_dry', 'wash_iron', 'dry_only', 'drop_off_dry', 'drop_off_wash_dry', 'bedcover_small', 'bedcover_large', 'blanket'].includes(st) ||

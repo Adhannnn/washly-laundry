@@ -153,8 +153,22 @@ export function mapOrderFromApi(o: any): LaundryOrder {
     customerPhone: String(o.customer_phone || o.customerPhone || ''),
     customerAddress: String(o.customer_address || o.customerAddress || ''),
     orderType: String(o.order_type ?? o.orderType ?? 'laundry_only'),
-    serviceType: String(o.service_type || o.serviceType || ''),
-    serviceName: String(o.service_name || o.serviceName || ''),
+    serviceType: String(o.service_type || o.serviceType || (selectedServices[0]?.id ?? '')),
+    serviceName: (() => {
+      const explicitName = String(o.service_name || o.serviceName || '').trim();
+      if (selectedServices.length > 1) {
+        return selectedServices
+          .map((s) => ((s.quantity ?? 1) > 1 ? `${s.quantity}x ${s.name}` : s.name))
+          .filter(Boolean)
+          .join(' + ');
+      }
+      if (explicitName) return explicitName;
+      if (selectedServices.length === 1) {
+        const s = selectedServices[0];
+        return (s.quantity ?? 1) > 1 ? `${s.quantity}x ${s.name}` : s.name;
+      }
+      return 'Layanan Laundry';
+    })(),
     selectedServices,
     weightKg: parseSafeNumber(o.weight_kg ?? o.weightKg, 0),
     weight_kg: parseSafeNumber(o.weight_kg ?? o.weightKg, 0),

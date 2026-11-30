@@ -43,6 +43,7 @@ import { NON_RETAIL_CATEGORIES } from '../../utils/constants';
 import {
   sortRetailProductsWithSoapAndPerfumePriority,
   isIronServiceItem,
+  matchesDropOffText,
 } from '../../utils/orderWorkflow';
 
 interface LaundryPOSTabProps {
@@ -689,19 +690,15 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     // Default tidak ada sabun (bawa sendiri), kecuali jika beli sabun dari retail
     const determinedSoapOption: 'shop_soap' | 'bring_own' = hasSoapFromRetail ? 'shop_soap' : 'bring_own';
 
-    // Deteksi apakah pesanan bertipe Drop-Off / Titip dari nama paket, kategori, atau kode
-    const dropOffPattern = /\b(drop[\s_-]?off|drop_off|dropoff|titip(an)?)\b/i;
+    // Deteksi apakah pesanan bertipe Drop-Off / Titip dari nama paket, kategori, kode, atau id
     const isDropOffOrder =
       selectedServices.some((s) => {
-        const sName = (s.name || '').toLowerCase();
-        const sCat = (s.category || '').toLowerCase();
-        const sCode = (s.code || '').toLowerCase();
-        const sDesc = (s.description || '').toLowerCase();
         return (
-          dropOffPattern.test(sName) ||
-          dropOffPattern.test(sCat) ||
-          dropOffPattern.test(sCode) ||
-          dropOffPattern.test(sDesc)
+          matchesDropOffText(s.name) ||
+          matchesDropOffText(s.category) ||
+          matchesDropOffText(s.code) ||
+          matchesDropOffText(s.description) ||
+          matchesDropOffText(s.id)
         );
       });
 
