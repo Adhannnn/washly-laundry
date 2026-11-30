@@ -98,11 +98,16 @@ export function mapOrderFromApi(o: any): LaundryOrder {
     }
     const unit = String(it.unit || (it.pricingModel === 'per_kg' ? 'kg' : 'mesin'));
 
+    const rawName = String(it.name || it.item_name || 'Layanan');
+    const cleanName = rawName.replace(/\bdropp\b/gi, 'Drop');
+    const rawCode = String(it.code || '');
+    const cleanCode = rawCode.replace(/\bdropp\b/gi, 'DROP');
+
     return {
       id: String(it.service_id || it.id || 'svc'),
-      name: String(it.name || it.item_name || 'Layanan'),
+      name: cleanName,
       category: String(it.category || ''),
-      code: String(it.code || ''),
+      code: cleanCode,
       price,
       amount: Number.isFinite(amount) ? amount : 0,
       quantity: qty,
@@ -153,8 +158,22 @@ export function mapOrderFromApi(o: any): LaundryOrder {
     customerPhone: String(o.customer_phone || o.customerPhone || ''),
     customerAddress: String(o.customer_address || o.customerAddress || ''),
     orderType: String(o.order_type ?? o.orderType ?? 'laundry_only'),
-    serviceType: String(o.service_type || o.serviceType || ''),
-    serviceName: String(o.service_name || o.serviceName || ''),
+    serviceType: String(o.service_type || o.serviceType || (selectedServices[0]?.id ?? '')),
+    serviceName: (() => {
+      const explicitName = String(o.service_name || o.serviceName || '').trim().replace(/\bdropp\b/gi, 'Drop');
+      if (selectedServices.length > 1) {
+        return selectedServices
+          .map((s) => ((s.quantity ?? 1) > 1 ? `${s.quantity}x ${s.name}` : s.name))
+          .filter(Boolean)
+          .join(' + ');
+      }
+      if (explicitName) return explicitName;
+      if (selectedServices.length === 1) {
+        const s = selectedServices[0];
+        return (s.quantity ?? 1) > 1 ? `${s.quantity}x ${s.name}` : s.name;
+      }
+      return 'Layanan Laundry';
+    })(),
     selectedServices,
     weightKg: parseSafeNumber(o.weight_kg ?? o.weightKg, 0),
     weight_kg: parseSafeNumber(o.weight_kg ?? o.weightKg, 0),

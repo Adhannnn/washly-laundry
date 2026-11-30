@@ -141,6 +141,8 @@ class StorageService {
           .filter((s: LaundryService) => !s.deleted_at)
           .map((s: LaundryService) => ({
             ...s,
+            name: s.name ? s.name.replace(/\bdropp\b/gi, 'Drop') : s.name,
+            code: s.code ? s.code.replace(/\bdropp\b/gi, 'DROP') : s.code,
             est_duration_minutes:
               s.est_duration_minutes ||
               (s.est_duration_hours ? s.est_duration_hours * 60 : 1440),
@@ -443,10 +445,34 @@ class StorageService {
       const parsed: LaundryOrder[] = JSON.parse(data);
       // Automatically purge legacy mock dummy orders (Ahmad Fauzi, Siti Rahmawati, etc.)
       const cleaned = parsed.filter(o => !o.id.startsWith('ord-10'));
-      if (cleaned.length !== parsed.length) {
-        this.saveOrders(cleaned);
+      let hasChanges = false;
+      const normalized = cleaned.map((o) => {
+        let changed = false;
+        let sName = o.serviceName;
+        if (sName && /\bdropp\b/i.test(sName)) {
+          sName = sName.replace(/\bdropp\b/gi, 'Drop');
+          changed = true;
+        }
+        let selServices = o.selectedServices;
+        if (Array.isArray(selServices)) {
+          selServices = selServices.map((s) => {
+            if (s.name && /\bdropp\b/i.test(s.name)) {
+              changed = true;
+              return { ...s, name: s.name.replace(/\bdropp\b/gi, 'Drop') };
+            }
+            return s;
+          });
+        }
+        if (changed) {
+          hasChanges = true;
+          return { ...o, serviceName: sName, selectedServices: selServices };
+        }
+        return o;
+      });
+      if (cleaned.length !== parsed.length || hasChanges) {
+        this.saveOrders(normalized);
       }
-      return cleaned;
+      return normalized;
     } catch {
       return defaultOrders;
     }

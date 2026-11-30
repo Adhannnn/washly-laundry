@@ -32,6 +32,7 @@ import { api } from '../../services/api';
 import {
   sortRetailProductsWithSoapAndPerfumePriority,
   isIronServiceItem,
+  matchesDropOffText,
 } from '../../utils/orderWorkflow';
 
 interface EditOrderModalProps {
@@ -355,13 +356,14 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
     }
 
     // Check if Drop-Off from services catalog
-    const dropOffPattern = /\b(drop[\s_-]?off|drop_off|dropoff|titip(an)?)\b/i;
     const isDropOff =
       recalculatedServices.some((s) => {
-        const sName = (s.name || '').toLowerCase();
-        const sCat = (s.category || '').toLowerCase();
-        const sCode = (s.code || '').toLowerCase();
-        return dropOffPattern.test(sName) || dropOffPattern.test(sCat) || dropOffPattern.test(sCode);
+        return (
+          matchesDropOffText(s.name) ||
+          matchesDropOffText(s.category) ||
+          matchesDropOffText(s.code) ||
+          matchesDropOffText(s.id)
+        );
       });
 
     setIsSubmitting(true);
