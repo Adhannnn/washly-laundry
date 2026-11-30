@@ -442,9 +442,14 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
               {formatRupiah(activeDropOffRevenue)}
             </div>
-            <div className="text-[11px] font-medium text-slate-500 mt-1 flex items-center gap-1.5">
-              <Calendar size={12} className="text-indigo-500 shrink-0" />
-              <span>{activeDropOffPeriod.periodText}</span>
+            <div className="text-[11px] font-medium text-slate-500 mt-1 flex flex-wrap items-center justify-between gap-1">
+              <span className="flex items-center gap-1 truncate">
+                <Calendar size={12} className="text-indigo-500 shrink-0" />
+                <span className="truncate">{activeDropOffPeriod.periodText}</span>
+              </span>
+              <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded-md border border-indigo-100 shrink-0">
+                Bagi 2: {formatRupiah(Math.round(activeDropOffRevenue / 2))}
+              </span>
             </div>
           </div>
         </div>

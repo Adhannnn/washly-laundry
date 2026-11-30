@@ -30,6 +30,16 @@ type createWithdrawalPayload struct {
 	RecipientNameSnake string  `json:"recipient_name"`
 	Date               string  `json:"date"`
 	Notes              string  `json:"notes"`
+	StartDate          string  `json:"startDate"`
+	StartDateSnake     string  `json:"start_date"`
+	EndDate            string  `json:"endDate"`
+	EndDateSnake       string  `json:"end_date"`
+	PeriodText         string  `json:"periodText"`
+	PeriodTextSnake    string  `json:"period_text"`
+	TotalDropOff       float64 `json:"totalDropOff"`
+	TotalDropOffSnake  float64 `json:"total_dropoff"`
+	OrderCount         int     `json:"orderCount"`
+	OrderCountSnake    int     `json:"order_count"`
 }
 
 func (p *createWithdrawalPayload) resolveRecipientName() string {
@@ -43,7 +53,9 @@ func (p *createWithdrawalPayload) resolveRecipientName() string {
 // GetWithdrawals returns all employee drop-off withdrawal records ordered newest first
 func (h *DropOffHandler) GetWithdrawals(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.DB.Pool.Query(r.Context(), `
-		SELECT id, amount, recipient_name, TO_CHAR(date, 'YYYY-MM-DD') AS date_str, COALESCE(notes, ''), COALESCE(expense_id, ''), created_at
+		SELECT id, amount, recipient_name, TO_CHAR(date, 'YYYY-MM-DD') AS date_str, COALESCE(notes, ''), COALESCE(expense_id, ''),
+		       COALESCE(TO_CHAR(start_date, 'YYYY-MM-DD'), ''), COALESCE(TO_CHAR(end_date, 'YYYY-MM-DD'), ''),
+		       COALESCE(period_text, ''), COALESCE(total_dropoff, 0), COALESCE(order_count, 0), created_at
 		FROM drop_off_withdrawals
 		ORDER BY created_at DESC
 		LIMIT 500
@@ -64,6 +76,11 @@ func (h *DropOffHandler) GetWithdrawals(w http.ResponseWriter, r *http.Request) 
 			&item.Date,
 			&item.Notes,
 			&item.ExpenseID,
+			&item.StartDate,
+			&item.EndDate,
+			&item.PeriodText,
+			&item.TotalDropOff,
+			&item.OrderCount,
 			&item.CreatedAt,
 		); err == nil {
 			list = append(list, item)
@@ -117,6 +134,35 @@ func (h *DropOffHandler) CreateWithdrawal(w http.ResponseWriter, r *http.Request
 		}
 	}
 
+	startDate := strings.TrimSpace(req.StartDate)
+	if startDate == "" {
+		startDate = strings.TrimSpace(req.StartDateSnake)
+	}
+	endDate := strings.TrimSpace(req.EndDate)
+	if endDate == "" {
+		endDate = strings.TrimSpace(req.EndDateSnake)
+	}
+	periodText := strings.TrimSpace(req.PeriodText)
+	if periodText == "" {
+		periodText = strings.TrimSpace(req.PeriodTextSnake)
+	}
+	totalDropOff := req.TotalDropOff
+	if totalDropOff == 0 {
+		totalDropOff = req.TotalDropOffSnake
+	}
+	orderCount := req.OrderCount
+	if orderCount == 0 {
+		orderCount = req.OrderCountSnake
+	}
+
+	var startDateVal, endDateVal *string
+	if startDate != "" {
+		startDateVal = &startDate
+	}
+	if endDate != "" {
+		endDateVal = &endDate
+	}
+
 	tx, err := h.DB.Pool.Begin(r.Context())
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal memulai transaksi database.")
@@ -137,16 +183,23 @@ func (h *DropOffHandler) CreateWithdrawal(w http.ResponseWriter, r *http.Request
 	withdrawalID := "wdr-" + uuid.New().String()[:8]
 	var created models.DropOffWithdrawal
 	err = tx.QueryRow(r.Context(), `
-		INSERT INTO drop_off_withdrawals (id, amount, recipient_name, date, notes, expense_id, created_at)
-		VALUES ($1, $2, $3, $4::date, $5, $6, NOW())
-		RETURNING id, amount, recipient_name, TO_CHAR(date, 'YYYY-MM-DD'), COALESCE(notes, ''), COALESCE(expense_id, ''), created_at
-	`, withdrawalID, req.Amount, recipientName, dateStr, notes, expenseID).Scan(
+		INSERT INTO drop_off_withdrawals (id, amount, recipient_name, date, notes, expense_id, start_date, end_date, period_text, total_dropoff, order_count, created_at)
+		VALUES ($1, $2, $3, $4::date, $5, $6, $7::date, $8::date, $9, $10, $11, NOW())
+		RETURNING id, amount, recipient_name, TO_CHAR(date, 'YYYY-MM-DD'), COALESCE(notes, ''), COALESCE(expense_id, ''),
+		          COALESCE(TO_CHAR(start_date, 'YYYY-MM-DD'), ''), COALESCE(TO_CHAR(end_date, 'YYYY-MM-DD'), ''),
+		          COALESCE(period_text, ''), COALESCE(total_dropoff, 0), COALESCE(order_count, 0), created_at
+	`, withdrawalID, req.Amount, recipientName, dateStr, notes, expenseID, startDateVal, endDateVal, periodText, totalDropOff, orderCount).Scan(
 		&created.ID,
 		&created.Amount,
 		&created.RecipientName,
 		&created.Date,
 		&created.Notes,
 		&created.ExpenseID,
+		&created.StartDate,
+		&created.EndDate,
+		&created.PeriodText,
+		&created.TotalDropOff,
+		&created.OrderCount,
 		&created.CreatedAt,
 	)
 	if err != nil {
