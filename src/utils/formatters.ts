@@ -138,17 +138,20 @@ export const generateWhatsAppReceiptUrl = (
     ).join('');
   }
 
-  const orderWeight = Number(order.weightKg ?? (order as any).weight_kg ?? 0);
+  const rawWeight = order.weightKg ?? (order as any).weight_kg;
+  const numWeight = Number(rawWeight);
+  const orderWeight = !isNaN(numWeight) && numWeight > 0 ? numWeight : 0;
+  const weightText = orderWeight > 0 ? `${orderWeight} kg` : '-';
   const isMachine = ['wash_wet', 'dry_only', 'wash_dry'].includes(order.serviceType) || (order.serviceName || '').toLowerCase().includes('mesin');
   const isPcs = ['bedcover_small', 'bedcover_large', 'blanket'].includes(order.serviceType);
   const machineCount = Math.max(1, Math.ceil((orderWeight || 0) / 10));
   const qtyLabel = isMachine
     ? `${orderWeight > 0 ? `${orderWeight} kg • ` : ''}${machineCount} Mesin (Kapasitas maks. ${machineCount * 10} kg) @ ${formatRupiah(order.unitPrice)}/mesin`
     : isPcs
-    ? `${orderWeight} potong @ ${formatRupiah(order.unitPrice)}/potong`
-    : `${orderWeight} kg @ ${formatRupiah(order.unitPrice)}/kg`;
+    ? `${orderWeight > 0 ? `${orderWeight} potong` : '-'} @ ${formatRupiah(order.unitPrice)}/potong`
+    : `${weightText} @ ${formatRupiah(order.unitPrice)}/kg`;
 
-  let serviceDetails = `• Layanan: ${order.serviceName}\n• Timbangan / Kuantitas: ${qtyLabel}`;
+  let serviceDetails = `• Layanan: ${order.serviceName}\n• Timbangan / Kuantitas: ${qtyLabel}\n• Berat Timbangan: ${weightText}`;
   if (order.selectedServices && order.selectedServices.length > 0) {
     serviceDetails = '*LAYANAN DIPILIH:*' + order.selectedServices.map(
       s => {
@@ -159,7 +162,7 @@ export const generateWhatsAppReceiptUrl = (
         );
         return `\n- ${s.name} (${displayQty}): ${formatRupiah(s.amount || s.price * (s.quantity || 1))}`;
       }
-    ).join('') + (orderWeight > 0 ? `\n• Berat Timbangan: ${orderWeight} kg` : '');
+    ).join('') + `\n• Berat Timbangan: ${weightText}`;
   }
 
   const message = `*NOTA TRANSAKSI - ${store.storeName.toUpperCase()}*
@@ -181,7 +184,6 @@ ${serviceDetails}
       ? 'Jemput Toko'
       : 'Antar ke Rumah'
   }
-• Express: ${order.isExpress ? 'Ya (Kilat)' : 'Reguler'}
 ${retailDetails}
 ----------------------------------------
 *RINCIAN BIAYA:*

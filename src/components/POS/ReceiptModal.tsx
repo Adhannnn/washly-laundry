@@ -293,24 +293,17 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
 
           {/* Options summary */}
           {(() => {
-            const displayWeight = Number(order.weightKg ?? (order as any).weight_kg ?? 0);
-            const hasOptions = displayWeight > 0 || order.isExpress || order.ironOption;
-            if (!hasOptions) return null;
+            const rawWeight = order.weightKg ?? (order as any).weight_kg;
+            const numWeight = Number(rawWeight);
+            const hasValidWeight = rawWeight !== undefined && rawWeight !== null && !isNaN(numWeight) && numWeight > 0;
+            const displayWeightText = hasValidWeight ? `${numWeight} kg` : '-';
 
             return (
               <div className="border-t border-dashed border-slate-300 py-1.5 space-y-1 text-[11px] text-slate-600">
-                {displayWeight > 0 && (
-                  <div className="flex justify-between items-center bg-cyan-50/70 px-2 py-1 rounded border border-cyan-100">
-                    <span className="font-semibold text-cyan-950">Berat Timbangan:</span>
-                    <span className="font-black text-cyan-800 text-xs tabular-nums">{displayWeight} kg</span>
-                  </div>
-                )}
-                {order.isExpress && (
-                  <div className="flex justify-between text-amber-700 font-bold">
-                    <span>Layanan:</span>
-                    <span>Prioritas Kilat (Express)</span>
-                  </div>
-                )}
+                <div className="flex justify-between items-center bg-cyan-50/70 px-2 py-1 rounded border border-cyan-100">
+                  <span className="font-semibold text-cyan-950">Berat Timbangan:</span>
+                  <span className="font-black text-cyan-800 text-xs tabular-nums">{displayWeightText}</span>
+                </div>
                 {order.ironOption && (
                   <div className="flex justify-between">
                     <span>Setrika:</span>

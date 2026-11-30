@@ -305,13 +305,11 @@ class PrinterService {
       b.twoColumns(`  ${qtyText}`, priceText);
     }
 
-    if (orderWeight > 0) {
-      b.twoColumns('  Berat Timbangan', `${orderWeight} kg`);
-    }
+    const rawWeight = order.weightKg ?? (order as any).weight_kg;
+    const numWeight = Number(rawWeight);
+    const weightText = !isNaN(numWeight) && numWeight > 0 ? `${numWeight} kg` : '-';
+    b.twoColumns('  Berat Timbangan', weightText);
 
-    if (order.isExpress) {
-      b.twoColumns('  Prioritas', 'KILAT / EXPRESS');
-    }
     if (order.ironOption) {
       b.twoColumns('  Finishing', 'Setrika Rapi');
     }

@@ -29,6 +29,7 @@ import { formatRupiah, formatNumber } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
 import { storage } from '../../services/storage';
 import { api } from '../../services/api';
+import { sortRetailProductsWithSoapAndPerfumePriority } from '../../utils/orderWorkflow';
 
 interface EditOrderModalProps {
   order: LaundryOrder;
@@ -58,7 +59,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
   const [customerAddress, setCustomerAddress] = useState<string>(order.customerAddress || '');
 
   // 2. Weight & Services State
-  const initialWeight = order.weightKg || order.weight_kg || 1;
+  const initialWeight = Number(order.weightKg ?? (order as any).weight_kg ?? 0);
   const [weightKg, setWeightKg] = useState<number>(initialWeight);
 
   // 3. Live Services Catalog
@@ -107,7 +108,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
 
   // Available inventory retail products (all items in Stok section)
   const storeInventory = useMemo<InventoryItem[]>(() => {
-    return liveInventory.filter((item) => item.name && item.name.trim() !== '');
+    const valid = liveInventory.filter((item) => item.name && item.name.trim() !== '');
+    return sortRetailProductsWithSoapAndPerfumePriority(valid);
   }, [liveInventory]);
 
   // Parse existing services on order
@@ -188,12 +190,12 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
     }
 
     if (s.pricingModel === 'per_mesin') {
-      const effectiveMachines = Math.max(q, Math.ceil(weightKg / 10));
+      const effectiveMachines = Math.max(q, weightKg > 0 ? Math.ceil(weightKg / 10) : 0);
       amount = effectiveMachines * unitP;
-      qtyText = `${effectiveMachines} Mesin • ${weightKg} kg`;
+      qtyText = weightKg > 0 ? `${effectiveMachines} Mesin • ${weightKg} kg` : `${effectiveMachines} Mesin`;
     } else if (s.pricingModel === 'per_kg') {
       amount = Math.round(weightKg * unitP);
-      qtyText = `${weightKg} kg @ ${formatRupiah(unitP)}/kg`;
+      qtyText = weightKg > 0 ? `${weightKg} kg @ ${formatRupiah(unitP)}/kg` : `- kg @ ${formatRupiah(unitP)}/kg`;
     } else {
       amount = q * unitP;
       qtyText = `${q} potong`;
@@ -355,8 +357,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
         customerAddress: customerAddress.trim() || undefined,
-        weightKg,
-        weight_kg: weightKg,
+        weightKg: weightKg > 0 ? weightKg : 0,
+        weight_kg: weightKg > 0 ? weightKg : 0,
         selectedServices: recalculatedServices,
         serviceName: recalculatedServices.map((s) => `${s.quantity || 1}x ${s.name}`).join(' + '),
         serviceType: recalculatedServices[0]?.id || order.serviceType,
@@ -500,11 +502,12 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   <input
                     type="number"
                     step="0.1"
-                    min="0.1"
-                    value={weightKg}
+                    min="0"
+                    placeholder="-"
+                    value={weightKg > 0 ? weightKg : ''}
                     onChange={(e) => {
                       const val = parseFloat(e.target.value);
-                      setWeightKg(!isNaN(val) && val > 0 ? val : 0.1);
+                      setWeightKg(!isNaN(val) && val > 0 ? val : 0);
                     }}
                     className="w-16 font-mono font-bold text-slate-900 text-xs text-center focus:outline-none"
                   />

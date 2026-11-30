@@ -35,6 +35,7 @@ import {
 import { formatRupiah, formatNumber, formatDateTime, toLocalDateString } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
 import { NON_RETAIL_CATEGORIES } from '../../utils/constants';
+import { sortRetailProductsWithSoapAndPerfumePriority } from '../../utils/orderWorkflow';
 
 interface RetailPOSTabProps {
   inventory: InventoryItem[];
@@ -250,15 +251,18 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
     (item) => item.sellingPrice > 0 || !NON_RETAIL_CATEGORIES.includes((item.category || '').toLowerCase())
   );
 
-  const filteredItems = sellableItems.filter((item) => {
-    const matchCategory =
-      selectedCategory === 'all' ||
-      (item.category || '').toLowerCase() === selectedCategory.toLowerCase();
-    const matchSearch =
-      (item.name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (item.sku || '').toLowerCase().includes(searchQuery.toLowerCase());
-    return matchCategory && matchSearch;
-  });
+  const filteredItems = React.useMemo(() => {
+    const list = sellableItems.filter((item) => {
+      const matchCategory =
+        selectedCategory === 'all' ||
+        (item.category || '').toLowerCase() === selectedCategory.toLowerCase();
+      const matchSearch =
+        (item.name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (item.sku || '').toLowerCase().includes(searchQuery.toLowerCase());
+      return matchCategory && matchSearch;
+    });
+    return sortRetailProductsWithSoapAndPerfumePriority(list);
+  }, [sellableItems, selectedCategory, searchQuery]);
 
   const cartTotal = cart.reduce((acc, curr) => acc + curr.totalPrice, 0);
   const cartItemCount = cart.reduce((acc, curr) => acc + curr.quantity, 0);
