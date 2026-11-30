@@ -250,19 +250,27 @@ export const getLastDropOffWithdrawalTimestamp = (
 /**
  * Mengembalikan daftar pesanan Drop-Off aktif (belum ditarik oleh karyawan).
  * Tidak reset otomatis tiap pergantian hari; hanya reset setelah penarikan dilakukan.
- * Pesanan sebelum titik reset baseline tidak dihitung (saldo awal bersih Rp 0).
+ * Pesanan sebelum titik reset baseline atau pesanan yang sudah ditarik tidak dihitung.
  */
 export const getActiveDropOffOrders = (
   orders: LaundryOrder[],
   withdrawals: DropOffWithdrawal[] = [],
   customBaselineIso?: string
 ): LaundryOrder[] => {
-  const lastWithdrawalTs = getLastDropOffWithdrawalTimestamp(withdrawals, customBaselineIso);
+  const baselineIso = customBaselineIso || getDropOffResetCheckpoint();
+  let baselineTs = parseSafeTimestamp(baselineIso);
+  if (Number.isNaN(baselineTs) || baselineTs <= 0) {
+    baselineTs = DROPOFF_RESET_BASELINE_TS;
+  }
+
   return orders.filter((order) => {
-    if (order.status === 'canceled' || !isDropOffOrder(order)) return false;
+    if (!order || order.status === 'canceled' || !isDropOffOrder(order)) return false;
     const orderTs = parseSafeTimestamp(order.createdAt);
-    if (Number.isNaN(orderTs)) return false;
-    return orderTs > lastWithdrawalTs;
+    if (Number.isNaN(orderTs) || orderTs <= 0) return false;
+    if (orderTs < baselineTs) return false;
+    // Jika pesanan sudah pernah ditarik / dicairkan, jangan dimasukkan ke pesanan aktif
+    if (isOrderWithdrawn(order, withdrawals)) return false;
+    return true;
   });
 };
 
@@ -304,32 +312,95 @@ export const formatDropOffDateShort = (dateInput: Date | number | string): strin
 
 /**
  * Mengembalikan informasi rentang periode aktif perhitungan Drop-Off:
- * Mulai dari checkpoint / penarikan terakhir s.d. waktu saat ini / pesanan terbaru.
- * Contoh: "28 Nov 2026 s.d. 30 Nov 2026"
+ * 1. Jika ada transaksi drop-off aktif belum ditarik: mengikuti tanggal transaksi aktif tersebut (misal "30 Nov 2026").
+ * 2. Jika seluruh transaksi sudah ditarik (saldo Rp 0): otomatis berganti ke tanggal penarikan terakhir / hari ini.
  */
 export const getActiveDropOffPeriod = (
   withdrawals: DropOffWithdrawal[] = [],
+  activeOrdersInput?: LaundryOrder[] | string,
   customBaselineIso?: string,
   endDateInput?: Date | number | string
 ): DropOffPeriodInfo => {
-  const startTs = getLastDropOffWithdrawalTimestamp(withdrawals, customBaselineIso);
+  let activeOrders: LaundryOrder[] = [];
+  let baseline = customBaselineIso;
+  let endInput = endDateInput;
+
+  if (Array.isArray(activeOrdersInput)) {
+    activeOrders = activeOrdersInput;
+  } else if (typeof activeOrdersInput === 'string') {
+    baseline = activeOrdersInput;
+  }
+
+  // 1. Jika ada transaksi aktif yang belum dicairkan, tampilkan rentang transaksi aktif tersebut
+  if (activeOrders.length > 0) {
+    const orderTimestamps = activeOrders
+      .map((o) => parseSafeTimestamp(o.createdAt))
+      .filter((ts) => !Number.isNaN(ts) && ts > 0);
+
+    if (orderTimestamps.length > 0) {
+      const minTs = Math.min(...orderTimestamps);
+      const maxTs = Math.max(...orderTimestamps);
+      const minDate = new Date(minTs);
+      const maxDate = new Date(maxTs);
+
+      const startDateFormatted = formatDropOffDateShort(minDate);
+      const endDateFormatted = formatDropOffDateShort(maxDate);
+
+      const periodText =
+        startDateFormatted === endDateFormatted
+          ? startDateFormatted
+          : `${startDateFormatted} s.d. ${endDateFormatted}`;
+
+      return {
+        startTs: minTs,
+        startDate: minDate,
+        endDate: maxDate,
+        startDateFormatted,
+        endDateFormatted,
+        periodText,
+      };
+    }
+  }
+
+  // 2. Jika tidak ada transaksi aktif (saldo Rp 0 / baru saja diambil):
+  // Periode otomatis bergeser ke cutoff penarikan terakhir atau hari ini (bukan mengunci ke tanggal lama sebelum penarikan)
+  const now = endInput ? new Date(endInput) : new Date();
+  const nowFmt = formatDropOffDateShort(now);
+
+  if (withdrawals.length > 0) {
+    const lastWithdrawalTs = getLastDropOffWithdrawalTimestamp(withdrawals, baseline);
+    const lastDate =
+      !Number.isNaN(lastWithdrawalTs) && lastWithdrawalTs > 0
+        ? new Date(lastWithdrawalTs)
+        : now;
+    const lastDateFmt = formatDropOffDateShort(lastDate);
+    const periodText = lastDateFmt === nowFmt ? nowFmt : `${lastDateFmt} s.d. ${nowFmt}`;
+
+    return {
+      startTs: lastDate.getTime(),
+      startDate: lastDate,
+      endDate: now,
+      startDateFormatted: lastDateFmt,
+      endDateFormatted: nowFmt,
+      periodText,
+    };
+  }
+
+  // 3. Fallback jika belum pernah ada penarikan sama sekali
+  const startTs = getLastDropOffWithdrawalTimestamp(withdrawals, baseline);
   const startDate = new Date(startTs);
-  const endDate = endDateInput ? new Date(endDateInput) : new Date();
-
   const startDateFormatted = formatDropOffDateShort(startDate);
-  const endDateFormatted = formatDropOffDateShort(endDate);
-
   const periodText =
-    startDateFormatted === endDateFormatted
-      ? `${startDateFormatted}`
-      : `${startDateFormatted} s.d. ${endDateFormatted}`;
+    startDateFormatted === nowFmt
+      ? nowFmt
+      : `${startDateFormatted} s.d. ${nowFmt}`;
 
   return {
     startTs,
     startDate,
-    endDate,
+    endDate: now,
     startDateFormatted,
-    endDateFormatted,
+    endDateFormatted: nowFmt,
     periodText,
   };
 };
@@ -453,6 +524,7 @@ export const isOrderWithdrawn = (
 
 export interface PeriodDropOffCommissionResult {
   totalPeriodDropOff: number;      // 100% total omset drop-off pada rentang tanggal
+  remainingDropOff: number;        // Sisa omset drop-off yang belum ditarik (menjadi 0 saat sudah diambil)
   employeeShare: number;           // 50% hasil bagi 2 untuk hak karyawan
   outletShare: number;             // 50% untuk kas operasional toko
   orderCount: number;              // Jumlah seluruh pesanan drop-off dalam periode
@@ -501,6 +573,7 @@ export const calculatePeriodDropOffCommission = (
 
   return {
     totalPeriodDropOff,
+    remainingDropOff: isFullyWithdrawn ? 0 : unwithdrawnGross,
     employeeShare,
     outletShare,
     orderCount: periodOrders.length,

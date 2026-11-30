@@ -1044,7 +1044,7 @@ export function App() {
     }
   ) => {
     try {
-      // Catat penarikan uang drop-off karyawan (otomatis masuk ke pengeluaran kas toko)
+      // Catat penarikan uang drop-off karyawan (disimpan ke riwayat drop-off tanpa mencampur ke pengeluaran kas toko)
       await api.createDropOffWithdrawal({
         amount,
         recipientName,
@@ -1060,12 +1060,10 @@ export function App() {
       });
 
       setDropOffWithdrawals(storage.getDropOffWithdrawals());
-      setExpenses(storage.getExpenses());
 
-      // Refresh riwayat penarikan, pengeluaran kas toko, ringkasan, dan pesanan secara real-time
+      // Refresh riwayat penarikan, ringkasan, dan pesanan secara real-time
       await Promise.all([
         refreshDropOffWithdrawals(true),
-        refreshExpenses(true),
         refreshSummary(true),
         refreshOrders(true),
       ]);
@@ -1082,7 +1080,7 @@ export function App() {
       notify(
         'success',
         'Pengambilan Berhasil',
-        `Uang Drop-Off sebesar ${formatRupiah(amount)} berhasil dicatat ke pengeluaran kas toko.`
+        `Uang Drop-Off sebesar ${formatRupiah(amount)} berhasil diambil.`
       );
     } catch (err: any) {
       console.error('[Withdraw Drop-Off Error]:', err);
