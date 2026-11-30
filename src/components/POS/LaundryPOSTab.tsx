@@ -17,7 +17,6 @@ import {
   Loader2,
   Search,
   Trash2,
-  Sparkles,
   Package,
   UserCheck,
   UserPlus,
@@ -41,6 +40,10 @@ import { api } from '../../services/api';
 import { formatRupiah, formatNumber } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
 import { NON_RETAIL_CATEGORIES } from '../../utils/constants';
+import {
+  sortRetailProductsWithSoapAndPerfumePriority,
+  isIronServiceItem,
+} from '../../utils/orderWorkflow';
 
 interface LaundryPOSTabProps {
   services?: LaundryService[];
@@ -134,10 +137,12 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   const [serviceCategory, setServiceCategory] = useState<string>('all');
   // Stepper Quantity Counter per service (keyed by service id, default 0)
   const [serviceQuantities, setServiceQuantities] = useState<Record<string, number>>({});
-  const [weightKg, setWeightKg] = useState<number>(3.0);
-  const [weightInput, setWeightInput] = useState<string>('3.0');
-  const [machineWeights, setMachineWeights] = useState<number[]>([3.0]);
-  const [machineWeightInputs, setMachineWeightInputs] = useState<string[]>(['3.0']);
+  const [weightKg, setWeightKg] = useState<number>(0);
+  const [weightInput, setWeightInput] = useState<string>('');
+  const [machineWeights, setMachineWeights] = useState<number[]>([0]);
+  const [machineWeightInputs, setMachineWeightInputs] = useState<string[]>(['']);
+  const [ironWeightKg, setIronWeightKg] = useState<number>(0);
+  const [ironWeightInput, setIronWeightInput] = useState<string>('');
   const [notes, setNotes] = useState('');
   const [discount] = useState<number>(0);
 
@@ -196,9 +201,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
       }
     }
 
-    return list.filter(
-      (c) => c.id.toLowerCase() !== 'soap' && !c.name.toLowerCase().includes('soap')
-    );
+    return list;
   }, [productCategoriesProp, inventory]);
 
   const serviceOptions = React.useMemo(() => {
@@ -246,15 +249,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   const totalSelectedCount = selectedServices.reduce((acc, s) => acc + s.quantity, 0);
 
   // Setrika / gosok terdeteksi otomatis dari layanan yang dipilih (setrika adalah bagian dari katalog layanan)
-  const hasIronService = selectedServices.some(
-    (s) =>
-      s.name.toLowerCase().includes('gosok') ||
-      s.name.toLowerCase().includes('setrika') ||
-      s.category.toLowerCase().includes('gosok') ||
-      s.category.toLowerCase().includes('setrika') ||
-      s.description.toLowerCase().includes('gosok') ||
-      s.description.toLowerCase().includes('setrika')
-  );
+  const hasIronService = selectedServices.some((s) => isIronServiceItem(s));
 
   // Machine capacity & count calculations (10 kg max capacity per machine)
   const maxMachineServiceQty = selectedServices
@@ -290,10 +285,10 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
       const sumExceptLast = perMachine * (machinesCount - 1);
       updated[machinesCount - 1] = Math.max(0, Math.round((total - sumExceptLast) * 10) / 10);
       setMachineWeights(updated);
-      setMachineWeightInputs(updated.map((w) => w.toString()));
+      setMachineWeightInputs(updated.map((w) => (w > 0 ? w.toString() : '')));
     } else {
       setMachineWeights([total]);
-      setMachineWeightInputs([total.toString()]);
+      setMachineWeightInputs([total > 0 ? total.toString() : '']);
     }
   };
 
@@ -369,24 +364,36 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     const normalized = raw.replace(',', '.');
     if (normalized === '' || /^[0-9]*\.?[0-9]*$/.test(normalized)) {
       setWeightInput(raw);
-      const parsed = parseFloat(normalized);
-      if (!isNaN(parsed) && parsed > 0) {
-        const rounded = Math.round(parsed * 10) / 10;
-        setWeightKg(rounded);
-        updateMachineWeightsFromTotal(rounded, totalMachines);
+      if (normalized === '' || normalized === '.') {
+        setWeightKg(0);
+        updateMachineWeightsFromTotal(0, totalMachines);
+      } else {
+        const parsed = parseFloat(normalized);
+        if (!isNaN(parsed) && parsed >= 0) {
+          const rounded = Math.round(parsed * 10) / 10;
+          setWeightKg(rounded);
+          updateMachineWeightsFromTotal(rounded, totalMachines);
+        }
       }
     }
   };
 
   const handleWeightInputBlur = () => {
-    const normalized = weightInput.replace(',', '.');
+    const trimmed = weightInput.trim();
+    if (!trimmed) {
+      setWeightKg(0);
+      setWeightInput('');
+      updateMachineWeightsFromTotal(0, totalMachines);
+      return;
+    }
+    const normalized = trimmed.replace(',', '.');
     const parsed = parseFloat(normalized);
     if (isNaN(parsed) || parsed <= 0) {
-      setWeightKg(1.0);
-      setWeightInput('1.0');
-      updateMachineWeightsFromTotal(1.0, totalMachines);
+      setWeightKg(0);
+      setWeightInput('');
+      updateMachineWeightsFromTotal(0, totalMachines);
     } else {
-      const clamped = Math.max(0.1, Math.round(parsed * 10) / 10);
+      const clamped = Math.round(parsed * 10) / 10;
       setWeightKg(clamped);
       setWeightInput(clamped.toString());
       updateMachineWeightsFromTotal(clamped, totalMachines);
@@ -395,8 +402,9 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
 
   const handleAddWeight = (delta: number) => {
     setWeightKg((prev) => {
-      const val = Math.max(0.1, Math.round((prev + delta) * 10) / 10);
-      setWeightInput(val.toString());
+      const current = prev > 0 ? prev : 0;
+      const val = Math.max(0, Math.round((current + delta) * 10) / 10);
+      setWeightInput(val > 0 ? val.toString() : '');
       updateMachineWeightsFromTotal(val, totalMachines);
       return val;
     });
@@ -407,6 +415,55 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     setWeightInput(kg.toString());
     const targetMachines = Math.max(maxMachineServiceQty, Math.max(1, Math.ceil(kg / 10)));
     updateMachineWeightsFromTotal(kg, targetMachines);
+  };
+
+  const handleIronWeightInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    const normalized = raw.replace(',', '.');
+    if (normalized === '' || /^[0-9]*\.?[0-9]*$/.test(normalized)) {
+      setIronWeightInput(raw);
+      if (normalized === '' || normalized === '.') {
+        setIronWeightKg(0);
+      } else {
+        const parsed = parseFloat(normalized);
+        if (!isNaN(parsed) && parsed >= 0) {
+          setIronWeightKg(Math.round(parsed * 10) / 10);
+        }
+      }
+    }
+  };
+
+  const handleIronWeightInputBlur = () => {
+    const trimmed = ironWeightInput.trim();
+    if (!trimmed) {
+      setIronWeightKg(0);
+      setIronWeightInput('');
+      return;
+    }
+    const normalized = trimmed.replace(',', '.');
+    const parsed = parseFloat(normalized);
+    if (isNaN(parsed) || parsed <= 0) {
+      setIronWeightKg(0);
+      setIronWeightInput('');
+    } else {
+      const clamped = Math.round(parsed * 10) / 10;
+      setIronWeightKg(clamped);
+      setIronWeightInput(clamped.toString());
+    }
+  };
+
+  const handleAddIronWeight = (delta: number) => {
+    setIronWeightKg((prev) => {
+      const current = prev > 0 ? prev : 0;
+      const val = Math.max(0, Math.round((current + delta) * 10) / 10);
+      setIronWeightInput(val > 0 ? val.toString() : '');
+      return val;
+    });
+  };
+
+  const handleSelectPresetIronKg = (kg: number) => {
+    setIronWeightKg(kg);
+    setIronWeightInput(kg.toString());
   };
 
   const handleAddRetailItem = (item: InventoryItem) => {
@@ -479,10 +536,12 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     setIsManualCustomerMode(false);
     setServiceQuantities({});
     setServiceCategory('all');
-    setWeightKg(3.0);
-    setWeightInput('3.0');
-    setMachineWeights([3.0]);
-    setMachineWeightInputs(['3.0']);
+    setWeightKg(0);
+    setWeightInput('');
+    setMachineWeights([0]);
+    setMachineWeightInputs(['']);
+    setIronWeightKg(0);
+    setIronWeightInput('');
     setNotes('');
     setRetailItems([]);
     setPaymentStatus('paid');
@@ -505,16 +564,25 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     let qtyText = '';
 
     if (svc.pricingModel === 'per_mesin') {
-      const effectiveMachines = Math.max(svc.quantity, Math.ceil(weightKg / 10));
+      const effectiveMachines = Math.max(svc.quantity, weightKg > 0 ? Math.ceil(weightKg / 10) : 0);
       amount = effectiveMachines * svc.price;
       const machineDetail =
-        effectiveMachines > 1 && machineWeights.length >= effectiveMachines
-          ? ` (${machineWeights.slice(0, effectiveMachines).map((w, idx) => `M${idx + 1}: ${w}kg`).join(', ')})`
+        effectiveMachines > 1 && machineWeights.length >= effectiveMachines && weightKg > 0
+          ? ` (${machineWeights.slice(0, effectiveMachines).map((w, idx) => `M${idx + 1}: ${w > 0 ? `${w}kg` : '-'}`).join(', ')})`
           : '';
-      qtyText = `${effectiveMachines} Mesin • ${weightKg} kg (Maks. ${effectiveMachines * 10} kg)${machineDetail}`;
+      qtyText = weightKg > 0
+        ? `${effectiveMachines} Mesin • ${weightKg} kg (Maks. ${effectiveMachines * 10} kg)${machineDetail}`
+        : `${effectiveMachines} Mesin (Maks. ${effectiveMachines * 10} kg)`;
     } else if (svc.pricingModel === 'per_kg') {
-      amount = Math.round(svc.quantity * weightKg * svc.price);
-      qtyText = `${weightKg} kg @ ${formatRupiah(svc.price)}/kg`;
+      const isIron = isIronServiceItem(svc);
+      const effectiveWeight = isIron
+        ? (ironWeightKg > 0 ? ironWeightKg : (weightKg > 0 ? weightKg : 0))
+        : (weightKg > 0 ? weightKg : 0);
+
+      amount = Math.round(svc.quantity * effectiveWeight * svc.price);
+      qtyText = effectiveWeight > 0
+        ? `${effectiveWeight} kg @ ${formatRupiah(svc.price)}/kg`
+        : `- @ ${formatRupiah(svc.price)}/kg`;
     } else {
       amount = svc.quantity * svc.price;
       qtyText = `${svc.quantity} potong`;
@@ -590,7 +658,14 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     const estimatedCompletionAt = new Date(now.getTime() + maxEstMinutes * 60000).toISOString();
 
     const parsedInput = parseFloat(weightInput.replace(',', '.'));
-    const orderWeight = !isNaN(parsedInput) && parsedInput > 0 ? Math.round(parsedInput * 10) / 10 : weightKg;
+    const orderWeight = !isNaN(parsedInput) && parsedInput > 0 ? Math.round(parsedInput * 10) / 10 : (weightKg > 0 ? weightKg : 0);
+
+    const parsedIronInput = parseFloat(ironWeightInput.replace(',', '.'));
+    const resolvedIronWeight = !isNaN(parsedIronInput) && parsedIronInput > 0 ? Math.round(parsedIronInput * 10) / 10 : (ironWeightKg > 0 ? ironWeightKg : 0);
+
+    const effectiveMainWeight = orderWeight > 0
+      ? orderWeight
+      : (hasIronService && resolvedIronWeight > 0 ? resolvedIronWeight : 0);
     const combinedServiceName = selectedServices.map((s) => `${s.quantity}x ${s.name}`).join(' + ');
     const primaryServiceType = selectedServices[0]?.id || 'custom';
 
@@ -639,19 +714,29 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
         serviceType: primaryServiceType,
         serviceName: combinedServiceName,
         orderType: isDropOffOrder ? 'drop_off' : 'laundry_only',
-        selectedServices: serviceBreakdown.map((s) => ({
-          id: s.id,
-          name: s.name,
-          category: s.category,
-          code: s.code,
-          price: s.price,
-          amount: s.amount,
-          quantity: s.pricingModel === 'per_kg' ? orderWeight : s.quantity,
-          qtyText: s.qtyText,
-          pricingModel: s.pricingModel,
-        })),
-        weightKg: orderWeight,
-        weight_kg: orderWeight,
+        selectedServices: serviceBreakdown.map((s) => {
+          const isIron = isIronServiceItem(s);
+          const svcWeight = isIron
+            ? (resolvedIronWeight > 0 ? resolvedIronWeight : (effectiveMainWeight > 0 ? effectiveMainWeight : 0))
+            : (effectiveMainWeight > 0 ? effectiveMainWeight : 0);
+
+          return {
+            id: s.id,
+            name: s.name,
+            category: s.category,
+            code: s.code,
+            price: s.price,
+            amount: s.amount,
+            quantity: s.pricingModel === 'per_kg' ? svcWeight : s.quantity,
+            qtyText: s.qtyText,
+            pricingModel: s.pricingModel,
+            weightKg: svcWeight,
+          };
+        }),
+        weightKg: effectiveMainWeight,
+        weight_kg: effectiveMainWeight,
+        ironWeightKg: hasIronService ? resolvedIronWeight : 0,
+        iron_weight_kg: hasIronService ? resolvedIronWeight : 0,
         unitPrice: primaryUnitPrice,
         baseAmount,
         isExpress: isExpressOrder,
@@ -698,21 +783,25 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     (item) => item.sellingPrice > 0 || !NON_RETAIL_CATEGORIES.includes((item.category || '').toLowerCase())
   );
 
-  const filteredRetailProducts = retailProducts.filter((item) => {
-    // Dynamic Category Filter
-    if (retailCategory !== 'all' && (item.category || '').toLowerCase() !== retailCategory.toLowerCase()) {
-      return false;
-    }
+  const filteredRetailProducts = React.useMemo(() => {
+    const list = retailProducts.filter((item) => {
+      // Dynamic Category Filter
+      if (retailCategory !== 'all' && (item.category || '').toLowerCase() !== retailCategory.toLowerCase()) {
+        return false;
+      }
 
-    // Search Query Filter
-    if (retailSearchQuery.trim()) {
-      const q = retailSearchQuery.toLowerCase().trim();
-      const matchName = (item.name || '').toLowerCase().includes(q);
-      const matchSku = (item.sku || '').toLowerCase().includes(q);
-      return matchName || matchSku;
-    }
-    return true;
-  });
+      // Search Query Filter
+      if (retailSearchQuery.trim()) {
+        const q = retailSearchQuery.toLowerCase().trim();
+        const matchName = (item.name || '').toLowerCase().includes(q);
+        const matchSku = (item.sku || '').toLowerCase().includes(q);
+        return matchName || matchSku;
+      }
+      return true;
+    });
+
+    return sortRetailProductsWithSoapAndPerfumePriority(list);
+  }, [retailProducts, retailCategory, retailSearchQuery]);
 
   return (
     <div className="space-y-4 pb-24 lg:pb-8">
@@ -1120,8 +1209,13 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                           {totalSelectedCount} Layanan Dipilih
                         </span>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-                          ⚖️ {weightKg} kg
+                          ⚖️ {weightKg > 0 ? `${weightKg} kg` : '-'}
                         </span>
+                        {hasIronService && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                            ✨ Gosok: {ironWeightKg > 0 ? `${ironWeightKg} kg` : '-'}
+                          </span>
+                        )}
                       </>
                     )}
                   </div>
@@ -1307,7 +1401,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                 </div>
 
                 {/* Peringatan kapasitas mesin jika berat melebihi mesin yang dipilih */}
-                {maxMachineServiceQty > 0 && weightKg > maxMachineServiceQty * 10 && (
+                {maxMachineServiceQty > 0 && weightKg > 0 && weightKg > maxMachineServiceQty * 10 && (
                   <span className="text-[11px] font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-xl border border-amber-200 flex items-center gap-1 self-start sm:self-auto">
                     <span>⚠️ {weightKg} kg &gt; {maxMachineServiceQty * 10} kg (Otomatis dihitung {requiredMachines} mesin)</span>
                   </span>
@@ -1396,7 +1490,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                         <span>⚙️ Alokasi Berat Per Mesin ({totalMachines} Mesin):</span>
                       </span>
                       <span className="text-[10px] text-slate-500">
-                        Total: <strong className="text-cyan-700">{weightKg} kg</strong> (Kapasitas {totalMachines * 10} kg)
+                        Total: <strong className="text-cyan-700">{weightKg > 0 ? `${weightKg} kg` : '-'}</strong> (Kapasitas {totalMachines * 10} kg)
                       </span>
                     </div>
 
@@ -1425,6 +1519,110 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                             <span className="text-[10px] text-slate-500 font-mono">kg</span>
                           </div>
                         </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Berat Timbangan Khusus Gosok (Kondisional: Muncul saat layanan Gosok/Setrika dipilih) */}
+                {hasIronService && (
+                  <div className="mt-3 p-3 sm:p-3.5 bg-amber-50/70 rounded-xl border border-amber-200/80 space-y-2.5 animate-in fade-in duration-200">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-amber-200/60">
+                      <div className="flex items-center gap-2">
+                        <span className="text-base select-none">✨</span>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h3 className="text-xs sm:text-sm font-bold text-amber-950">
+                              Berat Timbangan Khusus Gosok
+                            </h3>
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
+                              Khusus Gosok
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-amber-800/80">
+                            Timbang khusus pakaian yang disetrika (bisa sebagian atau seluruh cucian).
+                          </p>
+                        </div>
+                      </div>
+
+                      {ironWeightKg > 0 && (
+                        <span className="text-xs font-black text-amber-900 bg-amber-100/90 px-2.5 py-1 rounded-lg border border-amber-300 self-start sm:self-auto tabular-nums">
+                          Timbangan Gosok: {ironWeightKg} kg
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      {/* Input Digital Manual Khusus Gosok */}
+                      <div className="flex items-center gap-3">
+                        <div className="relative inline-flex items-center bg-white border border-amber-300 hover:border-amber-400 focus-within:border-amber-600 focus-within:ring-2 focus-within:ring-amber-500/20 rounded-xl px-3 py-1 transition-all shadow-xs group">
+                          <span className="w-2 h-2 rounded-full bg-amber-600 mr-2" />
+                          <input
+                            id="manual-iron-weight-scale-input"
+                            type="text"
+                            inputMode="decimal"
+                            value={ironWeightInput}
+                            onChange={handleIronWeightInputChange}
+                            onBlur={handleIronWeightInputBlur}
+                            placeholder="0.0"
+                            className="w-20 sm:w-24 text-2xl font-bold font-mono tracking-tight text-slate-900 bg-transparent text-left focus:outline-none tabular-nums placeholder:text-slate-300"
+                            aria-label="Isi berat timbangan khusus gosok manual dalam kilogram"
+                          />
+                          <span className="text-base font-bold font-mono text-amber-700 ml-1 select-none">
+                            KG
+                          </span>
+                        </div>
+
+                        <div className="text-[11px] leading-tight text-amber-950">
+                          <span className="font-bold text-slate-800">Timbangan Gosok Manual</span>
+                          <p className="text-[10px] text-amber-800/70">Ketik angka langsung (misal: 2.5)</p>
+                        </div>
+                      </div>
+
+                      {/* Stepper Khusus Gosok */}
+                      <div className="flex items-center gap-1.5 self-start sm:self-auto">
+                        <button
+                          type="button"
+                          onClick={() => handleAddIronWeight(-0.5)}
+                          className="w-9 h-9 rounded-lg bg-white hover:bg-amber-100 active:scale-95 border border-amber-300 text-slate-700 font-bold flex items-center justify-center transition-all cursor-pointer shadow-xs"
+                          title="-0.5 kg gosok"
+                          aria-label="Kurangi 0.5 kg timbangan gosok"
+                        >
+                          <Minus size={16} strokeWidth={2.5} />
+                        </button>
+
+                        <div className="bg-white px-2.5 py-1 rounded-lg border border-amber-200 text-center min-w-[56px] shadow-2xs">
+                          <span className="font-mono font-bold text-xs text-amber-900">±0.5 kg</span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleAddIronWeight(0.5)}
+                          className="w-9 h-9 rounded-lg bg-amber-600 hover:bg-amber-700 active:scale-95 text-white font-bold flex items-center justify-center transition-all cursor-pointer shadow-xs"
+                          title="+0.5 kg gosok"
+                          aria-label="Tambah 0.5 kg timbangan gosok"
+                        >
+                          <Plus size={16} strokeWidth={2.5} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Quick Presets Khusus Gosok */}
+                    <div className="pt-2 border-t border-amber-200/60 flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] uppercase font-bold text-amber-800/80 mr-1">Preset Gosok:</span>
+                      {[1, 2, 3, 4, 5, 7, 8, 10].map((kg) => (
+                        <button
+                          key={kg}
+                          type="button"
+                          onClick={() => handleSelectPresetIronKg(kg)}
+                          className={`px-2.5 py-0.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                            ironWeightKg === kg
+                              ? 'bg-amber-600 text-white shadow-xs font-bold'
+                              : 'bg-white hover:bg-amber-50 text-slate-700 border border-amber-200 shadow-2xs'
+                          }`}
+                        >
+                          {kg} kg
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -1803,10 +2001,16 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                 )}
               </div>
 
-              {showWeightSection && weightKg > 0 && (
+              {showWeightSection && (
                 <div className="flex justify-between items-center text-slate-600 pb-1">
                   <span>Timbangan Cucian</span>
-                  <span className="font-bold tabular-nums text-slate-800">{weightKg} kg</span>
+                  <span className="font-bold tabular-nums text-slate-800">{weightKg > 0 ? `${weightKg} kg` : '-'}</span>
+                </div>
+              )}
+              {hasIronService && (
+                <div className="flex justify-between items-center text-amber-800 pb-1">
+                  <span>Timbangan Gosok</span>
+                  <span className="font-bold tabular-nums text-amber-900">{ironWeightKg > 0 ? `${ironWeightKg} kg` : '-'}</span>
                 </div>
               )}
 
@@ -2081,10 +2285,16 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                 )}
               </div>
 
-              {showWeightSection && weightKg > 0 && (
+              {showWeightSection && (
                 <div className="flex justify-between items-center text-slate-600 pb-1">
                   <span>Timbangan Cucian</span>
-                  <span className="font-bold tabular-nums text-slate-800">{weightKg} kg</span>
+                  <span className="font-bold tabular-nums text-slate-800">{weightKg > 0 ? `${weightKg} kg` : '-'}</span>
+                </div>
+              )}
+              {hasIronService && (
+                <div className="flex justify-between items-center text-amber-800 pb-1">
+                  <span>Timbangan Gosok</span>
+                  <span className="font-bold tabular-nums text-amber-900">{ironWeightKg > 0 ? `${ironWeightKg} kg` : '-'}</span>
                 </div>
               )}
 

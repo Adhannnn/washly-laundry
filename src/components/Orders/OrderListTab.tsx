@@ -545,7 +545,13 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                     <td className="py-3 px-3.5 max-w-[240px] break-words">
                       <div className="font-medium text-slate-800 break-words whitespace-normal">{order.serviceName}</div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
-                        <strong className="text-slate-700">{order.weightKg} kg</strong> &bull;{' '}
+                        <strong className="text-slate-700">
+                          {order.weightKg && Number(order.weightKg) > 0 ? `${order.weightKg} kg` : '-'}
+                        </strong>
+                        {Number(order.ironWeightKg ?? (order as any).iron_weight_kg ?? 0) > 0 && (
+                          <span className="text-amber-800 font-semibold"> (Gosok: {Number(order.ironWeightKg ?? (order as any).iron_weight_kg)} kg)</span>
+                        )}
+                        {' '}&bull;{' '}
                         {needsIroning(order) ? 'Setrika' : 'Lipat'} &bull;{' '}
                         {order.soapOption === 'shop_soap' ? 'Sabun Toko' : 'Sabun Sendiri'}
                       </div>

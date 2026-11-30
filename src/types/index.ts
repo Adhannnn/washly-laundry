@@ -182,6 +182,7 @@ export interface SelectedServiceItem {
   qtyText: string;
   pricingModel?: 'per_mesin' | 'per_kg' | 'per_pcs';
   unit?: string;
+  weightKg?: number;
 }
 
 export interface LaundryOrder {
@@ -199,6 +200,8 @@ export interface LaundryOrder {
   selectedServices?: SelectedServiceItem[];
   weightKg: number;
   weight_kg?: number;
+  ironWeightKg?: number;
+  iron_weight_kg?: number;
   unitPrice: number;         // Harga per kg saat transaksi
   baseAmount: number;        // weightKg * unitPrice
 

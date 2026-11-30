@@ -1,5 +1,6 @@
 import { LaundryOrder, StoreProfile } from '../types';
 import { formatRupiah, formatDateTime } from '../utils/formatters';
+import { isIronServiceItem } from '../utils/orderWorkflow';
 
 export interface PrinterState {
   connected: boolean;
@@ -282,13 +283,19 @@ class PrinterService {
 
     // 3. Rincian Cucian / Layanan Utama
     const orderWeight = Number(order.weightKg ?? (order as any).weight_kg ?? 0);
+    const rawIronWeight = order.ironWeightKg ?? (order as any).iron_weight_kg;
+    const numIronWeight = Number(rawIronWeight);
+    const hasIronWeight = rawIronWeight !== undefined && rawIronWeight !== null && !isNaN(numIronWeight) && numIronWeight > 0;
+
     b.bold(true).text('RINCIAN CUCIAN:').feed().bold(false);
     if (order.selectedServices && order.selectedServices.length > 0) {
       for (const svc of order.selectedServices) {
         b.text(svc.name).feed();
+        const isIron = isIronServiceItem(svc);
+        const svcWeight = isIron && hasIronWeight ? numIronWeight : (svc.weightKg || orderWeight);
         const displayQty = svc.qtyText || (
           svc.pricingModel === 'per_kg' || (svc.unit && svc.unit.toLowerCase() === 'kg')
-            ? `${orderWeight > 0 ? orderWeight : (svc.quantity || 1)} kg`
+            ? `${svcWeight > 0 ? svcWeight : (svc.quantity || 1)} kg`
             : `${svc.quantity || 1}x`
         );
         b.twoColumns(
@@ -305,14 +312,18 @@ class PrinterService {
       b.twoColumns(`  ${qtyText}`, priceText);
     }
 
-    if (orderWeight > 0) {
-      b.twoColumns('  Berat Timbangan', `${orderWeight} kg`);
+    const rawWeight = order.weightKg ?? (order as any).weight_kg;
+    const numWeight = Number(rawWeight);
+    const weightText = !isNaN(numWeight) && numWeight > 0 ? `${numWeight} kg` : '-';
+    b.twoColumns('  Berat Timbangan', weightText);
+
+    const hasIronSvc = order.ironOption || (order.selectedServices && order.selectedServices.some(s => isIronServiceItem(s)));
+    if (hasIronSvc) {
+      const ironWeightText = hasIronWeight ? `${numIronWeight} kg` : (weightText !== '-' ? weightText : '-');
+      b.twoColumns('  Timbangan Gosok', ironWeightText);
     }
 
-    if (order.isExpress) {
-      b.twoColumns('  Prioritas', 'KILAT / EXPRESS');
-    }
-    if (order.ironOption) {
+    if (order.ironOption && !hasIronWeight) {
       b.twoColumns('  Finishing', 'Setrika Rapi');
     }
 

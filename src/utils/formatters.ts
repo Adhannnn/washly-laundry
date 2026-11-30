@@ -1,6 +1,7 @@
 // Utility functions for formatting currency, dates, and WhatsApp messages
 
 import { LaundryOrder, StoreProfile } from '../types';
+import { isIronServiceItem } from './orderWorkflow';
 
 export const formatRupiah = (amount: number): string => {
   return new Intl.NumberFormat('id-ID', {
@@ -138,28 +139,41 @@ export const generateWhatsAppReceiptUrl = (
     ).join('');
   }
 
-  const orderWeight = Number(order.weightKg ?? (order as any).weight_kg ?? 0);
+  const rawWeight = order.weightKg ?? (order as any).weight_kg;
+  const numWeight = Number(rawWeight);
+  const orderWeight = !isNaN(numWeight) && numWeight > 0 ? numWeight : 0;
+  const weightText = orderWeight > 0 ? `${orderWeight} kg` : '-';
+
+  const rawIronWeight = order.ironWeightKg ?? (order as any).iron_weight_kg;
+  const numIronWeight = Number(rawIronWeight);
+  const hasIronWeight = rawIronWeight !== undefined && rawIronWeight !== null && !isNaN(numIronWeight) && numIronWeight > 0;
+  const hasIronSvc = order.ironOption || (order.selectedServices && order.selectedServices.some(s => isIronServiceItem(s)));
+  const ironWeightText = hasIronWeight ? `${numIronWeight} kg` : (weightText !== '-' ? weightText : '-');
+  const ironWeightLine = hasIronSvc ? `\n• Timbangan Gosok: ${ironWeightText}` : '';
+
   const isMachine = ['wash_wet', 'dry_only', 'wash_dry'].includes(order.serviceType) || (order.serviceName || '').toLowerCase().includes('mesin');
   const isPcs = ['bedcover_small', 'bedcover_large', 'blanket'].includes(order.serviceType);
   const machineCount = Math.max(1, Math.ceil((orderWeight || 0) / 10));
   const qtyLabel = isMachine
     ? `${orderWeight > 0 ? `${orderWeight} kg • ` : ''}${machineCount} Mesin (Kapasitas maks. ${machineCount * 10} kg) @ ${formatRupiah(order.unitPrice)}/mesin`
     : isPcs
-    ? `${orderWeight} potong @ ${formatRupiah(order.unitPrice)}/potong`
-    : `${orderWeight} kg @ ${formatRupiah(order.unitPrice)}/kg`;
+    ? `${orderWeight > 0 ? `${orderWeight} potong` : '-'} @ ${formatRupiah(order.unitPrice)}/potong`
+    : `${weightText} @ ${formatRupiah(order.unitPrice)}/kg`;
 
-  let serviceDetails = `• Layanan: ${order.serviceName}\n• Timbangan / Kuantitas: ${qtyLabel}`;
+  let serviceDetails = `• Layanan: ${order.serviceName}\n• Timbangan / Kuantitas: ${qtyLabel}\n• Berat Timbangan: ${weightText}${ironWeightLine}`;
   if (order.selectedServices && order.selectedServices.length > 0) {
     serviceDetails = '*LAYANAN DIPILIH:*' + order.selectedServices.map(
       s => {
+        const isIron = isIronServiceItem(s);
+        const svcWeight = isIron && hasIronWeight ? numIronWeight : (s.weightKg || orderWeight);
         const displayQty = s.qtyText || (
           s.pricingModel === 'per_kg' || (s.unit && s.unit.toLowerCase() === 'kg')
-            ? `${orderWeight > 0 ? orderWeight : (s.quantity || 1)} kg`
+            ? `${svcWeight > 0 ? svcWeight : (s.quantity || 1)} kg`
             : `${s.quantity || 1}x`
         );
         return `\n- ${s.name} (${displayQty}): ${formatRupiah(s.amount || s.price * (s.quantity || 1))}`;
       }
-    ).join('') + (orderWeight > 0 ? `\n• Berat Timbangan: ${orderWeight} kg` : '');
+    ).join('') + `\n• Berat Timbangan: ${weightText}${ironWeightLine}`;
   }
 
   const message = `*NOTA TRANSAKSI - ${store.storeName.toUpperCase()}*
@@ -172,7 +186,7 @@ ${store.tagline ? `_${store.tagline}_\n` : ''}📍 ${store.address}
 ----------------------------------------
 *DETAIL CUCIAN:*
 ${serviceDetails}
-• Gosok/Setrika: ${order.ironOption ? 'Ya' : 'Tidak (Hanya Cuci/Lipat)'}
+• Gosok/Setrika: ${hasIronSvc ? (hasIronWeight ? `Ya (${numIronWeight} kg)` : 'Ya') : (order.ironOption ? 'Ya' : 'Tidak (Hanya Cuci/Lipat)')}
 • Sabun: ${order.soapOption === 'shop_soap' ? 'Sabun Toko (Beli Retail)' : 'Bawa Sendiri / Tanpa Sabun'}
 • Drop-off / Kirim: ${
     order.dropOffType === 'customer_drop'
@@ -181,7 +195,6 @@ ${serviceDetails}
       ? 'Jemput Toko'
       : 'Antar ke Rumah'
   }
-• Express: ${order.isExpress ? 'Ya (Kilat)' : 'Reguler'}
 ${retailDetails}
 ----------------------------------------
 *RINCIAN BIAYA:*

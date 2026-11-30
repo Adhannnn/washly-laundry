@@ -520,3 +520,91 @@ export const getNextOrderStatus = (order: LaundryOrder): WorkflowAction => {
 
   return { nextStatus, actionLabel };
 };
+
+/**
+ * Helper untuk mendeteksi apakah item retail termasuk kategori Sabun / Deterjen
+ */
+export const isSoapItem = (item?: { name?: string; category?: string } | null): boolean => {
+  if (!item) return false;
+  const c = (item.category || '').toLowerCase();
+  const n = (item.name || '').toLowerCase();
+  return (
+    c === 'soap' || c === 'sabun' || c === 'detergent' || c === 'deterjen' ||
+    n.includes('sabun') || n.includes('deterjen') || n.includes('detergent') ||
+    n.includes('rinso') || n.includes('daia') || n.includes('boom') ||
+    n.includes('attack') || n.includes('softergent') || n.includes('vanish') ||
+    n.includes('soklin') || n.includes('bukrim')
+  );
+};
+
+/**
+ * Helper untuk mendeteksi apakah item retail termasuk kategori Pewangi / Parfum / Softener
+ */
+export const isPerfumeItem = (item?: { name?: string; category?: string } | null): boolean => {
+  if (!item) return false;
+  if (isSoapItem(item)) return false;
+  const c = (item.category || '').toLowerCase();
+  const n = (item.name || '').toLowerCase();
+  return (
+    c === 'perfume' || c === 'parfum' || c === 'pewangi' || c === 'softener' || c === 'pelicin' ||
+    n.includes('parfum') || n.includes('pewangi') || n.includes('pelicin') ||
+    n.includes('downy') || n.includes('molto') || n.includes('kispray') ||
+    n.includes('softener') || n.includes('trika') || n.includes('rapika') ||
+    n.includes('comfort')
+  );
+};
+
+/**
+ * Mengurutkan produk retail dengan prioritas mutlak:
+ * 1. Sabun / Deterjen paling depan (diurutkan A-Z)
+ * 2. Pewangi / Parfum posisi kedua (diurutkan A-Z)
+ * 3. Produk lainnya (Minuman, Snack, dll) di belakangnya diurutkan abjad (A-Z)
+ */
+export const sortRetailProductsWithSoapAndPerfumePriority = <T extends { name?: string; category?: string }>(
+  items: T[]
+): T[] => {
+  return [...items].sort((a, b) => {
+    const aSoap = isSoapItem(a);
+    const bSoap = isSoapItem(b);
+    if (aSoap && !bSoap) return -1;
+    if (!aSoap && bSoap) return 1;
+
+    const aPerfume = isPerfumeItem(a);
+    const bPerfume = isPerfumeItem(b);
+    if (aPerfume && !bPerfume) return -1;
+    if (!aPerfume && bPerfume) return 1;
+
+    return (a.name || '').localeCompare(b.name || '', 'id', { sensitivity: 'base' });
+  });
+};
+
+/**
+ * Helper untuk mendeteksi apakah suatu layanan adalah layanan Gosok / Setrika
+ * (misalnya Gosok Reguler, Gosok Express, Setrika Saja, dll)
+ */
+export const isIronServiceItem = (
+  s?: { id?: string; name?: string; category?: string; code?: string; description?: string } | null
+): boolean => {
+  if (!s) return false;
+  const id = (s.id || '').toLowerCase();
+  const name = (s.name || '').toLowerCase();
+  const category = (s.category || '').toLowerCase();
+  const code = (s.code || '').toLowerCase();
+  const description = (s.description || '').toLowerCase();
+
+  return (
+    id === 'iron_regular' ||
+    id === 'iron_express' ||
+    id === 'iron_only' ||
+    name.includes('gosok') ||
+    name.includes('setrika') ||
+    category.includes('gosok') ||
+    category.includes('setrika') ||
+    code.includes('gosok') ||
+    code.includes('setrika') ||
+    description.includes('gosok') ||
+    description.includes('setrika')
+  );
+};
+
+
