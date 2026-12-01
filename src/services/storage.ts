@@ -892,7 +892,7 @@ class StorageService {
       }
 
       // Active vs Ready (exclude pure retail orders from active laundry queue)
-      if (['received', 'washing', 'drying', 'ironing'].includes(order.status) && !isPureRetailOrder(order)) {
+      if (['received', 'washing', 'drying', 'ironing'].includes(order.status) && !isPureRetailOrder(order, inventory)) {
         activeOrdersCount++;
       } else if (order.status === 'ready') {
         readyOrdersCount++;
@@ -913,7 +913,7 @@ class StorageService {
       }
     });
 
-    const retailMetrics = calculateRetailMetrics(orders, currentExpenses);
+    const retailMetrics = calculateRetailMetrics(orders, currentExpenses, undefined, inventory);
 
     const todayNetProfit = todayRevenue - todayExpense;
     const monthNetProfit = monthRevenue - monthExpense;

@@ -25,6 +25,8 @@ import {
 import { storage } from './storage';
 import { toLocalDateString } from '../utils/formatters';
 import {
+  getOrderRetailSummary,
+  isMisclassifiedRetailServiceName,
   isPureRetailServiceName,
   normalizeOrderRetailItems,
   normalizeStockMovementType,
@@ -88,7 +90,14 @@ function parseSafeNumber(val: any, fallback = 0): number {
 }
 
 export function mapOrderFromApi(o: any): LaundryOrder {
-  const retailItems: OrderItemRetail[] = normalizeOrderRetailItems(o);
+  const cachedInventory = storage.getInventory();
+  const isCanceled = o?.status === 'canceled' || o?.production_status === 'canceled';
+  const normalizedRetailItems: OrderItemRetail[] = normalizeOrderRetailItems(o, cachedInventory);
+  const retailSummary = isCanceled ? null : getOrderRetailSummary(o, cachedInventory);
+  const retailItems: OrderItemRetail[] =
+    normalizedRetailItems.length > 0
+      ? normalizedRetailItems
+      : (retailSummary?.items || []);
   const weightKg = parseSafeNumber(o.weight_kg ?? o.weightKg, 0);
 
   const rawServices = Array.isArray(o.selectedServices) && o.selectedServices.length > 0
@@ -125,9 +134,12 @@ export function mapOrderFromApi(o: any): LaundryOrder {
     };
   });
 
-  // Buang placeholder service lama ("Penjualan Retail / Minuman") pada transaksi retail murni
-  // agar tidak tertukar dengan jasa laundry maupun terhitung ganda saat Edit Nota.
+  // Buang placeholder service lama ("Penjualan Retail / Minuman") serta item retail yang salah
+  // tercatat sebagai service agar tidak tertukar dengan jasa laundry maupun terhitung ganda.
   const selectedServices: SelectedServiceItem[] = mappedServices.filter((s) => {
+    if (isMisclassifiedRetailServiceName(s.name, cachedInventory)) {
+      return false;
+    }
     if (retailItems.length > 0 && weightKg <= 0 && isPureRetailServiceName(s.name)) {
       return false;
     }
@@ -135,13 +147,9 @@ export function mapOrderFromApi(o: any): LaundryOrder {
   });
 
   const calculatedRetailTotal = retailItems.reduce((sum, item) => sum + item.totalPrice, 0);
-  const rawRetailTotal = parseSafeNumber(o.retail_total ?? o.retailTotal, NaN);
-  const retailTotal =
-    retailItems.length > 0
-      ? calculatedRetailTotal
-      : Number.isFinite(rawRetailTotal) && rawRetailTotal > 0
-        ? rawRetailTotal
-        : 0;
+  const retailTotal = isCanceled
+    ? calculatedRetailTotal
+    : (retailSummary?.revenue ?? calculatedRetailTotal);
 
   const explicitServiceName = String(o.service_name || o.serviceName || '').trim().replace(/\bdropp\b/gi, 'Drop');
   const rawOrderType = String(o.order_type ?? o.orderType ?? 'laundry_only').trim();

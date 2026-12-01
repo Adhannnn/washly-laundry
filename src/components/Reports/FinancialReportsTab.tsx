@@ -214,8 +214,8 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
       }
 
       // Filter Service Type (laundry vs retail-containing/pure retail)
-      const isRetailPure = isPureRetailOrder(order);
-      const hasRetailItems = getOrderRetailSummary(order).revenue > 0;
+      const isRetailPure = isPureRetailOrder(order, inventory);
+      const hasRetailItems = getOrderRetailSummary(order, inventory).revenue > 0;
       if (filterServiceType === 'laundry' && isRetailPure) return false;
       if (filterServiceType === 'retail' && !isRetailPure && !hasRetailItems) return false;
 
@@ -240,6 +240,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
     filterPaymentMethod,
     filterServiceType,
     searchQuery,
+    inventory,
   ]);
 
   const totalPages = Math.max(1, Math.ceil(filteredOrders.length / itemsPerPage));
@@ -331,7 +332,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
         }
       }
 
-      const retailSummary = getOrderRetailSummary(order);
+      const retailSummary = getOrderRetailSummary(order, inventory);
 
       // Weight & Laundry vs Retail
       totalLaundryKg += order.weightKg || 0;
@@ -606,7 +607,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
     };
 
     const rows = filteredOrders.map((ord) => {
-      const retailSummary = getOrderRetailSummary(ord);
+      const retailSummary = getOrderRetailSummary(ord, inventory);
       const retailDetails = retailSummary.items
         .map((it) => `${it.name} (${it.quantity}x)`)
         .join('; ');
@@ -1582,7 +1583,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
                     <td className="py-3 px-4 max-w-[260px] break-words">
                       <p className="font-medium text-slate-800 break-words whitespace-normal">{order.serviceName}</p>
                       {(() => {
-                        const rSum = getOrderRetailSummary(order);
+                        const rSum = getOrderRetailSummary(order, inventory);
                         if (rSum.items.length === 0 && rSum.revenue <= 0) return null;
                         return (
                           <p className="text-[10px] text-teal-700 mt-0.5 break-words whitespace-normal">
