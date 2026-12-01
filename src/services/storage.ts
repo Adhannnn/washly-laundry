@@ -28,6 +28,11 @@ import {
   setDropOffResetCheckpoint,
 } from '../utils/orderWorkflow';
 import {
+  calculateRetailMetrics,
+  isPureRetailOrder,
+  normalizeOrderRetailItems,
+} from '../utils/retailMetrics';
+import {
   defaultStoreProfile,
   defaultPricingConfig,
   defaultInventory,
@@ -408,7 +413,7 @@ class StorageService {
         return defaultStockMovements;
       }
       const parsed: StockMovement[] = JSON.parse(data);
-      const cleaned = parsed.filter(m => !m.id.startsWith('mov-1') && !m.id.startsWith('mov-2'));
+      const cleaned = parsed.filter(m => m.id !== 'mov-1' && m.id !== 'mov-2');
       if (cleaned.length !== parsed.length) {
         this.saveStockMovements(cleaned);
       }
@@ -426,7 +431,7 @@ class StorageService {
     const movements = this.getStockMovements();
     const newMovement: StockMovement = {
       ...mov,
-      id: 'mov-' + Date.now(),
+      id: `mov-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       createdAt: new Date().toISOString(),
     };
     movements.unshift(newMovement);
@@ -535,14 +540,47 @@ class StorageService {
     const idx = orders.findIndex(o => o.id === orderId);
     if (idx === -1) return null;
 
+    const existing = orders[idx];
+    const prevStatus = existing.status;
+
     const updated: LaundryOrder = {
-      ...orders[idx],
+      ...existing,
       status,
-      completedAt: status === 'completed' ? new Date().toISOString() : orders[idx].completedAt,
+      completedAt: status === 'completed' ? new Date().toISOString() : existing.completedAt,
     };
 
     orders[idx] = updated;
     this.saveOrders(orders);
+
+    const retailItems = normalizeOrderRetailItems(existing);
+    if (retailItems.length > 0) {
+      if (prevStatus !== 'canceled' && status === 'canceled') {
+        retailItems.forEach((item) => {
+          if (item.itemId && item.quantity > 0) {
+            this.adjustStock(
+              item.itemId,
+              item.quantity,
+              'in',
+              `Pengembalian stok (pembatalan nota ${existing.invoiceNo})`,
+              existing.id
+            );
+          }
+        });
+      } else if (prevStatus === 'canceled' && status !== 'canceled') {
+        retailItems.forEach((item) => {
+          if (item.itemId && item.quantity > 0) {
+            this.adjustStock(
+              item.itemId,
+              -item.quantity,
+              'out_sale',
+              `Pengurangan stok (aktivasi ulang nota ${existing.invoiceNo})`,
+              existing.id
+            );
+          }
+        });
+      }
+    }
+
     return updated;
   }
 
@@ -553,41 +591,41 @@ class StorageService {
 
     const existing = orders[idx];
 
-    // Reconcile local storage inventory stock if retail items changed
-    if (updatedData.retailItems) {
-      const oldRetail = existing.retailItems || [];
-      const newRetail = updatedData.retailItems || [];
-      const inventory = this.getInventory();
+    // Reconcile local storage inventory stock & movements if retail items changed on active order
+    if (updatedData.retailItems && existing.status !== 'canceled') {
+      const oldRetail = normalizeOrderRetailItems(existing);
+      const newRetail = normalizeOrderRetailItems({ retailItems: updatedData.retailItems });
 
       const oldMap = new Map<string, number>();
-      oldRetail.forEach((r) => oldMap.set(r.itemId, (oldMap.get(r.itemId) || 0) + (r.quantity || 0)));
+      oldRetail.forEach((r) => oldMap.set(r.itemId, (oldMap.get(r.itemId) || 0) + r.quantity));
 
       const newMap = new Map<string, number>();
-      newRetail.forEach((r) => newMap.set(r.itemId, (newMap.get(r.itemId) || 0) + (r.quantity || 0)));
+      newRetail.forEach((r) => newMap.set(r.itemId, (newMap.get(r.itemId) || 0) + r.quantity));
 
       const allIds = new Set([...oldMap.keys(), ...newMap.keys()]);
-      let invChanged = false;
-
       allIds.forEach((itemId) => {
+        if (!itemId) return;
         const oldQ = oldMap.get(itemId) || 0;
         const newQ = newMap.get(itemId) || 0;
         const diff = newQ - oldQ;
-        if (diff !== 0) {
-          const invIdx = inventory.findIndex((i) => i.id === itemId);
-          if (invIdx >= 0) {
-            inventory[invIdx] = {
-              ...inventory[invIdx],
-              stockQuantity: Math.max(0, (inventory[invIdx].stockQuantity || 0) - diff),
-              updatedAt: new Date().toISOString(),
-            };
-            invChanged = true;
-          }
+        if (diff > 0) {
+          this.adjustStock(
+            itemId,
+            -diff,
+            'out_sale',
+            `Penambahan item retail via Edit Nota ${existing.invoiceNo}`,
+            existing.id
+          );
+        } else if (diff < 0) {
+          this.adjustStock(
+            itemId,
+            -diff,
+            'in',
+            `Pengembalian item retail via Edit Nota ${existing.invoiceNo}`,
+            existing.id
+          );
         }
       });
-
-      if (invChanged) {
-        this.saveInventory(inventory);
-      }
     }
 
     const updated: LaundryOrder = {
@@ -629,9 +667,24 @@ class StorageService {
 
   deleteOrder(orderId: string): boolean {
     const orders = this.getOrders();
+    const target = orders.find(o => o.id === orderId);
     const filtered = orders.filter(o => o.id !== orderId);
     if (filtered.length !== orders.length) {
       this.saveOrders(filtered);
+      if (target && target.status !== 'canceled') {
+        const retailItems = normalizeOrderRetailItems(target);
+        retailItems.forEach((item) => {
+          if (item.itemId && item.quantity > 0) {
+            this.adjustStock(
+              item.itemId,
+              item.quantity,
+              'in',
+              `Pengembalian stok (hapus nota ${target.invoiceNo})`,
+              target.id
+            );
+          }
+        });
+      }
       return true;
     }
     return false;
@@ -788,10 +841,6 @@ class StorageService {
     let todayDropOffRevenue = 0;
     let monthDropOffOrdersCount = 0;
     let monthDropOffRevenue = 0;
-    let todayRetailRevenue = 0;
-    let todayRetailQty = 0;
-    let monthRetailRevenue = 0;
-    let monthRetailQty = 0;
 
     orders.forEach(order => {
       if (order.status === 'canceled') return;
@@ -808,16 +857,6 @@ class StorageService {
         if (isDropOff) {
           todayDropOffOrdersCount++;
           todayDropOffRevenue += getOrderDropOffRevenue(order);
-        }
-
-        // Retail breakdown for today
-        if (order.retailTotal && order.retailTotal > 0) {
-          todayRetailRevenue += order.retailTotal;
-        }
-        if (order.retailItems && order.retailItems.length > 0) {
-          todayRetailQty += order.retailItems.reduce((sum, item) => sum + (item.quantity || 1), 0);
-        } else if ((order.retailTotal || 0) > 0) {
-          todayRetailQty += 1;
         }
 
         // Real collected payment breakdown & unpaid portion for today's orders (1:1 identical to Go backend query)
@@ -844,15 +883,6 @@ class StorageService {
           monthDropOffOrdersCount++;
           monthDropOffRevenue += getOrderDropOffRevenue(order);
         }
-
-        if (order.retailTotal && order.retailTotal > 0) {
-          monthRetailRevenue += order.retailTotal;
-        }
-        if (order.retailItems && order.retailItems.length > 0) {
-          monthRetailQty += order.retailItems.reduce((sum, item) => sum + (item.quantity || 1), 0);
-        } else if ((order.retailTotal || 0) > 0) {
-          monthRetailQty += 1;
-        }
       }
 
       // Receivables tracking (All active unpaid / partial orders across outlet history)
@@ -861,8 +891,8 @@ class StorageService {
         unpaidTotalAmount += Math.max(0, order.totalAmount - (order.amountPaid || 0));
       }
 
-      // Active vs Ready
-      if (['received', 'washing', 'drying', 'ironing'].includes(order.status)) {
+      // Active vs Ready (exclude pure retail orders from active laundry queue)
+      if (['received', 'washing', 'drying', 'ironing'].includes(order.status) && !isPureRetailOrder(order)) {
         activeOrdersCount++;
       } else if (order.status === 'ready') {
         readyOrdersCount++;
@@ -873,7 +903,7 @@ class StorageService {
     let monthExpense = 0;
     const currentExpenses = this.getExpenses();
     currentExpenses.forEach(exp => {
-      const expDate = exp.date || exp.createdAt.slice(0, 10);
+      const expDate = toLocalDateString(exp.date || exp.createdAt);
       const expMonth = expDate.slice(0, 7);
       if (expDate === todayStr) {
         todayExpense += exp.amount;
@@ -882,6 +912,8 @@ class StorageService {
         monthExpense += exp.amount;
       }
     });
+
+    const retailMetrics = calculateRetailMetrics(orders, currentExpenses);
 
     const todayNetProfit = todayRevenue - todayExpense;
     const monthNetProfit = monthRevenue - monthExpense;
@@ -918,10 +950,14 @@ class StorageService {
       monthDropOffRevenue,
       activeDropOffOrdersCount,
       activeDropOffRevenue,
-      todayRetailRevenue,
-      todayRetailQty,
-      monthRetailRevenue,
-      monthRetailQty,
+      todayRetailRevenue: retailMetrics.todayRetailRevenue,
+      todayRetailQty: retailMetrics.todayRetailItemsCount,
+      monthRetailRevenue: retailMetrics.monthRetailRevenue,
+      monthRetailQty: retailMetrics.monthRetailItemsCount,
+      totalRetailRevenue: retailMetrics.totalRetailRevenue,
+      totalRetailQty: retailMetrics.totalRetailItemsCount,
+      todayRetailExpense: retailMetrics.todayRetailExpense,
+      totalRetailExpense: retailMetrics.totalRetailExpense,
     };
   }
 

@@ -36,6 +36,12 @@ import { formatRupiah, formatNumber, formatDateTime, toLocalDateString } from '.
 import { CurrencyInput } from '../common/CurrencyInput';
 import { NON_RETAIL_CATEGORIES } from '../../utils/constants';
 import { sortRetailProductsWithSoapAndPerfumePriority } from '../../utils/orderWorkflow';
+import {
+  calculateRetailMetrics,
+  classifyRetailHistoryCategory,
+  getOrderRetailSummary,
+  RetailHistoryCategoryType,
+} from '../../utils/retailMetrics';
 
 interface RetailPOSTabProps {
   inventory: InventoryItem[];
@@ -56,52 +62,6 @@ interface RetailPOSTabProps {
   onUpdateItem?: (itemId: string, updates: Partial<InventoryItem>) => Promise<void> | void;
   onSelectOrder?: (order: LaundryOrder) => void;
 }
-
-// Helper to identify special items (Soap, Perfume, Beverage) for purchase history
-const getSpecialCategory = (
-  name: string,
-  category?: string
-): { type: 'soap' | 'perfume' | 'beverage'; label: string; icon: string } | null => {
-  const n = (name || '').toLowerCase();
-  const c = (category || '').toLowerCase();
-
-  // 1. Minuman
-  if (
-    c === 'beverage' || c === 'minuman' || c === 'drink' ||
-    n.includes('aqua') || n.includes('le minerale') || n.includes('minerale') ||
-    n.includes('teh') || n.includes('kopi') || n.includes('larutan') ||
-    n.includes('pocari') || n.includes('cola') || n.includes('fanta') ||
-    n.includes('sprite') || n.includes('air mineral') || n.includes('jus') ||
-    n.includes('nutrisari') || n.includes('nescafe') || n.includes('susu') ||
-    n.includes('frestea') || n.includes('pucuk') || n.includes('cleo') ||
-    n.includes('oasis') || n.includes('ades') || n.includes('minuman') || n.includes('drink')
-  ) {
-    return { type: 'beverage', label: 'Minuman', icon: '🥤' };
-  }
-
-  // 2. Pewangi & Parfum
-  if (
-    c === 'perfume' || c === 'parfum' || c === 'pewangi' ||
-    n.includes('parfum') || n.includes('pewangi') || n.includes('pelicin') ||
-    n.includes('downy') || n.includes('molto') || n.includes('kispray') ||
-    n.includes('softener') || n.includes('trika')
-  ) {
-    return { type: 'perfume', label: 'Pewangi & Parfum', icon: '🌸' };
-  }
-
-  // 3. Sabun & Deterjen
-  if (
-    c === 'soap' || c === 'sabun' || c === 'detergent' ||
-    n.includes('sabun') || n.includes('deterjen') || n.includes('detergent') ||
-    n.includes('rinso') || n.includes('daia') || n.includes('boom') ||
-    n.includes('attack') || n.includes('softergent') || n.includes('vanish') ||
-    n.includes('soklin')
-  ) {
-    return { type: 'soap', label: 'Sabun & Deterjen', icon: '🧼' };
-  }
-
-  return null;
-};
 
 export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
   inventory,
@@ -124,7 +84,7 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
   const [activeSubView, setActiveSubView] = useState<'catalog' | 'history'>('catalog');
 
   // History sub-filters & pagination
-  const [historyCategoryFilter, setHistoryCategoryFilter] = useState<'all' | 'soap' | 'perfume' | 'beverage'>('all');
+  const [historyCategoryFilter, setHistoryCategoryFilter] = useState<'all' | RetailHistoryCategoryType>('all');
   const [historySearchQuery, setHistorySearchQuery] = useState<string>('');
   const [historyPage, setHistoryPage] = useState<number>(1);
   const historyPerPage = 10;
@@ -371,6 +331,10 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
       alert('Keranjang belanja masih kosong! Pilih produk terlebih dahulu.');
       return;
     }
+    if (paymentMethod === 'cash' && amountPaid > 0 && amountPaid < cartTotal) {
+      alert(`Nominal uang diterima (${formatRupiah(amountPaid)}) kurang dari total belanja (${formatRupiah(cartTotal)}).`);
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -422,70 +386,12 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
 
   const todayStr = toLocalDateString();
 
-  // Financial calculations for Retail POS
+  // Single source of truth for Retail POS financial metrics (WIB 00:00:00 - 23:59:59)
   const retailFinancials = useMemo(() => {
-    const validOrders = orders.filter((o) => o.status !== 'canceled');
-
-    let totalRetailRevenue = 0;
-    let todayRetailRevenue = 0;
-    let totalRetailItemsCount = 0;
-    let todayRetailItemsCount = 0;
-
-    validOrders.forEach((order) => {
-      const orderDateStr = toLocalDateString(order.createdAt);
-      const isToday = orderDateStr === todayStr;
-      const isPureRetail = (order.serviceName || '').toLowerCase().includes('retail');
-
-      const retailRev = order.retailTotal || (isPureRetail ? order.totalAmount : 0) || 0;
-
-      if (retailRev > 0) {
-        totalRetailRevenue += retailRev;
-        if (isToday) todayRetailRevenue += retailRev;
-
-        const count = order.retailItems && order.retailItems.length > 0
-          ? order.retailItems.reduce((acc, i) => acc + (i.quantity || 1), 0)
-          : 1;
-
-        totalRetailItemsCount += count;
-        if (isToday) todayRetailItemsCount += count;
-      }
-    });
-
-    const retailExpensesList = expenses.filter((e) => {
-      const cat = (e.category || '').toLowerCase();
-      const notes = (e.notes || '').toLowerCase();
-      const catName = (e.categoryName || '').toLowerCase();
-      return cat === 'retail_stock' || notes.includes('retail') || catName.includes('retail');
-    });
-
-    let totalRetailExpense = 0;
-    let todayRetailExpense = 0;
-
-    retailExpensesList.forEach((e) => {
-      const expDate = e.date || toLocalDateString(e.createdAt);
-      const isToday = expDate === todayStr;
-
-      totalRetailExpense += e.amount;
-      if (isToday) todayRetailExpense += e.amount;
-    });
-
-    const todayRetailNetProfit = todayRetailRevenue - todayRetailExpense;
-    const totalRetailNetProfit = totalRetailRevenue - totalRetailExpense;
-
-    return {
-      totalRetailRevenue,
-      todayRetailRevenue,
-      totalRetailItemsCount,
-      todayRetailItemsCount,
-      totalRetailExpense,
-      todayRetailExpense,
-      todayRetailNetProfit,
-      totalRetailNetProfit,
-      retailExpensesCount: retailExpensesList.length,
-    };
+    return calculateRetailMetrics(orders, expenses, todayStr);
   }, [orders, expenses, todayStr]);
 
-  // Special Purchase History for Soap, Perfume, & Beverages
+  // Complete Retail Purchase History (Sabun, Pewangi, Minuman & Retail Lainnya) - 100% synced with Total Akumulasi
   const specialPurchaseHistory = useMemo(() => {
     const list: Array<{
       id: string;
@@ -493,7 +399,7 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
       invoiceNo: string;
       customerName: string;
       itemName: string;
-      categoryType: 'soap' | 'perfume' | 'beverage';
+      categoryType: RetailHistoryCategoryType;
       categoryLabel: string;
       categoryIcon: string;
       quantity: number;
@@ -504,72 +410,56 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
       rawOrder?: LaundryOrder;
     }> = [];
 
-    const invMap = new Map<string, InventoryItem>();
-    inventory.forEach((i) => invMap.set(i.id, i));
+    const invById = new Map<string, InventoryItem>();
+    const invBySku = new Map<string, InventoryItem>();
+    const invByName = new Map<string, InventoryItem>();
+    inventory.forEach((i) => {
+      if (i.id) invById.set(i.id, i);
+      if (i.sku) invBySku.set(i.sku.toLowerCase(), i);
+      if (i.name) invByName.set(i.name.toLowerCase().trim(), i);
+    });
 
     orders.forEach((order) => {
       if (order.status === 'canceled') return;
 
-      // Check retail items
-      if (order.retailItems && order.retailItems.length > 0) {
-        order.retailItems.forEach((ritem, idx) => {
-          const inv = invMap.get(ritem.itemId);
-          const cat = getSpecialCategory(ritem.name, inv?.category);
-          if (cat) {
-            list.push({
-              id: `${order.id}-ritem-${idx}-${ritem.itemId}`,
-              orderId: order.id,
-              invoiceNo: order.invoiceNo,
-              customerName: order.customerName,
-              itemName: ritem.name,
-              categoryType: cat.type,
-              categoryLabel: cat.label,
-              categoryIcon: cat.icon,
-              quantity: ritem.quantity || 1,
-              unitPrice: ritem.unitPrice || 0,
-              totalPrice: ritem.totalPrice || ((ritem.quantity || 1) * (ritem.unitPrice || 0)),
-              createdAt: order.createdAt,
-              paymentMethod: order.paymentMethod,
-              rawOrder: order,
-            });
-          }
+      const retailSummary = getOrderRetailSummary(order);
+      if (retailSummary.items.length > 0) {
+        retailSummary.items.forEach((ritem, idx) => {
+          const inv =
+            invById.get(ritem.itemId) ||
+            invBySku.get(ritem.itemId.toLowerCase()) ||
+            invByName.get(ritem.name.toLowerCase().trim());
+          const cat = classifyRetailHistoryCategory(ritem.name, inv?.category, productCategories);
+          list.push({
+            id: `${order.id}-ritem-${idx}-${ritem.itemId || ritem.name}`,
+            orderId: order.id,
+            invoiceNo: order.invoiceNo,
+            customerName: order.customerName,
+            itemName: ritem.name,
+            categoryType: cat.type,
+            categoryLabel: cat.label,
+            categoryIcon: cat.icon,
+            quantity: ritem.quantity,
+            unitPrice: ritem.unitPrice,
+            totalPrice: ritem.totalPrice,
+            createdAt: order.createdAt,
+            paymentMethod: order.paymentMethod,
+            rawOrder: order,
+          });
         });
-      }
-
-      // Check soapFee in order
-      if ((order.soapFee || 0) > 0) {
+      } else if (retailSummary.revenue > 0) {
         list.push({
-          id: `${order.id}-soap-fee`,
+          id: `${order.id}-retail-fallback`,
           orderId: order.id,
           invoiceNo: order.invoiceNo,
           customerName: order.customerName,
-          itemName: 'Sabun Toko (Tambahan Cuci)',
-          categoryType: 'soap',
-          categoryLabel: 'Sabun & Deterjen',
-          categoryIcon: '🧼',
-          quantity: 1,
-          unitPrice: order.soapFee || 0,
-          totalPrice: order.soapFee || 0,
-          createdAt: order.createdAt,
-          paymentMethod: order.paymentMethod,
-          rawOrder: order,
-        });
-      }
-
-      // Check perfumeFee in order
-      if ((order.perfumeFee || 0) > 0) {
-        list.push({
-          id: `${order.id}-perfume-fee`,
-          orderId: order.id,
-          invoiceNo: order.invoiceNo,
-          customerName: order.customerName,
-          itemName: 'Parfum Ekstra Premium',
-          categoryType: 'perfume',
-          categoryLabel: 'Pewangi & Parfum',
-          categoryIcon: '🌸',
-          quantity: 1,
-          unitPrice: order.perfumeFee || 0,
-          totalPrice: order.perfumeFee || 0,
+          itemName: order.serviceName || 'Penjualan Retail',
+          categoryType: 'other',
+          categoryLabel: 'Retail Lainnya',
+          categoryIcon: '📦',
+          quantity: retailSummary.itemCount,
+          unitPrice: retailSummary.itemCount > 0 ? retailSummary.revenue / retailSummary.itemCount : retailSummary.revenue,
+          totalPrice: retailSummary.revenue,
           createdAt: order.createdAt,
           paymentMethod: order.paymentMethod,
           rawOrder: order,
@@ -578,11 +468,12 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
     });
 
     return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [orders, inventory]);
+  }, [orders, inventory, productCategories]);
 
   const soapCount = useMemo(() => specialPurchaseHistory.filter((i) => i.categoryType === 'soap').length, [specialPurchaseHistory]);
   const perfumeCount = useMemo(() => specialPurchaseHistory.filter((i) => i.categoryType === 'perfume').length, [specialPurchaseHistory]);
   const beverageCount = useMemo(() => specialPurchaseHistory.filter((i) => i.categoryType === 'beverage').length, [specialPurchaseHistory]);
+  const otherCount = useMemo(() => specialPurchaseHistory.filter((i) => i.categoryType === 'other').length, [specialPurchaseHistory]);
 
   const filteredHistory = useMemo(() => {
     return specialPurchaseHistory.filter((item) => {
@@ -599,6 +490,10 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
 
   const totalHistoryNominal = useMemo(() => {
     return filteredHistory.reduce((sum, i) => sum + i.totalPrice, 0);
+  }, [filteredHistory]);
+
+  const totalHistoryQty = useMemo(() => {
+    return filteredHistory.reduce((sum, i) => sum + i.quantity, 0);
   }, [filteredHistory]);
 
   const totalHistoryPages = Math.max(1, Math.ceil(filteredHistory.length / historyPerPage));
@@ -727,7 +622,7 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
               type="button"
               onClick={() => {
                 if (onOpenExpenseModal) {
-                  onOpenExpenseModal('retail_stock', 'Belanja stok barang retail');
+                  onOpenExpenseModal('Belanja / Restock Stok Retail', 'Belanja stok barang retail');
                 }
               }}
               className="mt-2.5 w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold border border-rose-200 transition-colors cursor-pointer shadow-2xs"
@@ -1391,7 +1286,7 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
             {/* Quick Stats Badges */}
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold px-3 py-1 bg-cyan-50 text-cyan-800 rounded-full border border-cyan-200">
-                Total: {filteredHistory.length} transaksi
+                Total: {filteredHistory.length} transaksi ({totalHistoryQty} item)
               </span>
               <span className="text-xs font-bold px-3 py-1 bg-emerald-50 text-emerald-800 rounded-full border border-emerald-200">
                 Nominal: {formatRupiah(totalHistoryNominal)}
@@ -1459,6 +1354,22 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
               >
                 <span>🥤 Minuman ({beverageCount})</span>
               </button>
+              {otherCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHistoryCategoryFilter('other');
+                    setHistoryPage(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all border flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                    historyCategoryFilter === 'other'
+                      ? 'bg-slate-700 text-white border-slate-700 shadow-xs'
+                      : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  <span>📦 Lainnya ({otherCount})</span>
+                </button>
+              )}
             </div>
 
             {/* History Search Input */}
@@ -1533,7 +1444,9 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
                                   ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                                   : item.categoryType === 'perfume'
                                   ? 'bg-purple-50 text-purple-800 border-purple-200'
-                                  : 'bg-cyan-50 text-cyan-800 border-cyan-200'
+                                  : item.categoryType === 'beverage'
+                                  ? 'bg-cyan-50 text-cyan-800 border-cyan-200'
+                                  : 'bg-slate-100 text-slate-700 border-slate-200'
                               }`}
                             >
                               {item.categoryLabel}

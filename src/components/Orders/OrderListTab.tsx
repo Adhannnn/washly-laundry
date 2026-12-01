@@ -33,6 +33,7 @@ import {
   generateReadyWhatsAppUrl,
 } from '../../utils/formatters';
 import { getNextOrderStatus, needsIroning } from '../../utils/orderWorkflow';
+import { getOrderRetailSummary } from '../../utils/retailMetrics';
 import { PaginationBar } from '../common/PaginationBar';
 import { EditOrderModal } from './EditOrderModal';
 
@@ -321,8 +322,9 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
           }
         }
         totalLaundryKg += o.weightKg || 0;
-        totalRetailRevenue += o.retailTotal || 0;
-        totalLaundryRevenue += o.totalAmount - (o.retailTotal || 0);
+        const retailRev = getOrderRetailSummary(o).revenue;
+        totalRetailRevenue += retailRev;
+        totalLaundryRevenue += Math.max(0, o.totalAmount - retailRev);
       });
 
       const totalPeriodExpenses = (expenses || []).reduce((acc, e) => acc + e.amount, 0);

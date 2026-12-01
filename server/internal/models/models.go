@@ -264,6 +264,14 @@ type DashboardSummary struct {
 	MonthRetailRevSnake     float64 `json:"month_retail_revenue"`
 	MonthRetailQty          float64 `json:"monthRetailQty"`
 	MonthRetailQtySnake     float64 `json:"month_retail_qty"`
+	TotalRetailRevenue      float64 `json:"totalRetailRevenue"`
+	TotalRetailRevSnake     float64 `json:"total_retail_revenue"`
+	TotalRetailQty          float64 `json:"totalRetailQty"`
+	TotalRetailQtySnake     float64 `json:"total_retail_qty"`
+	TodayRetailExpense      float64 `json:"todayRetailExpense"`
+	TodayRetailExpSnake     float64 `json:"today_retail_expense"`
+	TotalRetailExpense      float64 `json:"totalRetailExpense"`
+	TotalRetailExpSnake     float64 `json:"total_retail_expense"`
 	TransferRevenue         float64 `json:"transferRevenue"`
 	TransferRevSnake        float64 `json:"transfer_revenue"`
 	TodayUnpaidRevenue      float64 `json:"todayUnpaidRevenue"`

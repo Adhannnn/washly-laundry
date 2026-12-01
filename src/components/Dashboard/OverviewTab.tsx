@@ -34,6 +34,7 @@ import {
   generateReadyWhatsAppUrl,
   generateWhatsAppReceiptUrl,
   toLocalDateString,
+  WIB_TIME_ZONE,
 } from '../../utils/formatters';
 import {
   getNextOrderStatus,
@@ -43,6 +44,10 @@ import {
   getActiveDropOffRevenue,
   getActiveDropOffPeriod,
 } from '../../utils/orderWorkflow';
+import {
+  calculateRetailMetrics,
+  isPureRetailOrder,
+} from '../../utils/retailMetrics';
 import { api } from '../../services/api';
 import { PaginationBar } from '../common/PaginationBar';
 
@@ -75,7 +80,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string>(() => {
     const now = new Date();
-    return now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
+    return now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: WIB_TIME_ZONE }) + ' WIB';
   });
 
   // Real Server-Side Pagination for Recent Transactions in Overview
@@ -120,17 +125,17 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
     }
   };
 
-  // Filter active and ready orders for pipeline
-  const activeOrders = orders.filter((o) =>
-    ['received', 'washing', 'drying', 'ironing'].includes(o.status)
+  // Filter active and ready orders for pipeline (exclude pure retail orders)
+  const activeOrders = orders.filter(
+    (o) => ['received', 'washing', 'drying', 'ironing'].includes(o.status) && !isPureRetailOrder(o)
   );
-  const readyOrders = orders.filter((o) => o.status === 'ready');
+  const readyOrders = orders.filter((o) => o.status === 'ready' && !isPureRetailOrder(o));
   const displayedOrders = paginatedOrders.length > 0 ? paginatedOrders : orders.slice(0, recentOrdersPerPage);
 
-  // Filter today's expenses
+  // Filter today's expenses (WIB)
   const todayDateStr = toLocalDateString();
   const todayExpenses = expenses.filter(
-    (e) => (e.date || toLocalDateString(e.createdAt)) === todayDateStr
+    (e) => toLocalDateString(e.date || e.createdAt) === todayDateStr
   );
 
   const getStatusBadge = (status: OrderStatus) => {
@@ -157,8 +162,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   const netProfitToday =
     summary?.todayNetProfit ?? ((summary?.todayRevenue || 0) - (summary?.todayExpense || 0));
 
-  const currentMonthStr = todayDateStr.slice(0, 7);
-
   const handleManualRefresh = async () => {
     if (isRefreshing) return;
     setIsRefreshing(true);
@@ -168,7 +171,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       }
       await fetchRecentOrders(recentOrdersPage);
       const now = new Date();
-      setLastRefreshedAt(now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB');
+      setLastRefreshedAt(
+        now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: WIB_TIME_ZONE }) + ' WIB'
+      );
     } finally {
       setIsRefreshing(false);
     }
@@ -181,6 +186,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       day: 'numeric',
       month: 'long',
       year: 'numeric',
+      timeZone: WIB_TIME_ZONE,
     });
   };
 
@@ -196,23 +202,21 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       ? activeDropOffRevClient
       : (summary?.activeDropOffRevenue ?? 0);
 
-  // Filter today's & this month's retail sales
-  const todayOrders = orders.filter(
-    (o) => o.status !== 'canceled' && toLocalDateString(o.createdAt) === todayDateStr
-  );
-  const monthOrders = orders.filter(
-    (o) => o.status !== 'canceled' && toLocalDateString(o.createdAt).slice(0, 7) === currentMonthStr
+  // Satu sumber data & rumus yang sama persis dengan Kasir Retail Toko & Laporan Keuangan (WIB)
+  const retailMetrics = React.useMemo(
+    () => calculateRetailMetrics(orders, expenses),
+    [orders, expenses]
   );
 
   const todayRetailRevenue =
-    summary?.todayRetailRevenue !== undefined
-      ? summary.todayRetailRevenue
-      : todayOrders.reduce((sum, o) => sum + (o.retailTotal || 0), 0);
+    orders.length > 0
+      ? retailMetrics.todayRetailRevenue
+      : (summary?.todayRetailRevenue ?? 0);
 
   const monthRetailRevenue =
-    summary?.monthRetailRevenue !== undefined
-      ? summary.monthRetailRevenue
-      : monthOrders.reduce((sum, o) => sum + (o.retailTotal || 0), 0);
+    orders.length > 0
+      ? retailMetrics.monthRetailRevenue
+      : (summary?.monthRetailRevenue ?? 0);
 
   return (
     <div className="space-y-6">

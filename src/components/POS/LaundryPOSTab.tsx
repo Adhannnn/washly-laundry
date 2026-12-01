@@ -476,9 +476,15 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
       alert(`Stok produk "${item.name}" saat ini habis.`);
       return;
     }
+    const existing = retailItems.find((i) => i.itemId === item.id);
+    if (existing && existing.quantity >= item.stockQuantity) {
+      alert(`Stok produk "${item.name}" hanya tersisa ${item.stockQuantity} ${item.unit || 'pcs'}.`);
+      return;
+    }
     setRetailItems((prev) => {
-      const existing = prev.find((i) => i.itemId === item.id);
-      if (existing) {
+      const found = prev.find((i) => i.itemId === item.id);
+      if (found) {
+        if (found.quantity >= item.stockQuantity) return prev;
         return prev.map((i) =>
           i.itemId === item.id
             ? {
@@ -503,6 +509,14 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   };
 
   const handleUpdateRetailQty = (itemId: string, delta: number) => {
+    if (delta > 0) {
+      const invItem = inventory.find((p) => p.id === itemId);
+      const current = retailItems.find((i) => i.itemId === itemId);
+      if (invItem && current && current.quantity + delta > invItem.stockQuantity) {
+        alert(`Stok produk "${invItem.name}" hanya tersisa ${invItem.stockQuantity} ${invItem.unit || 'pcs'}.`);
+        return;
+      }
+    }
     setRetailItems((prev) => {
       return prev
         .map((i) => {

@@ -283,6 +283,10 @@ export interface DashboardSummary {
   todayRetailQty?: number;
   monthRetailRevenue?: number;
   monthRetailQty?: number;
+  totalRetailRevenue?: number;
+  totalRetailQty?: number;
+  todayRetailExpense?: number;
+  totalRetailExpense?: number;
 }
 
 export interface CustomerSummary {

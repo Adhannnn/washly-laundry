@@ -86,7 +86,7 @@ func (h *ExpenseHandler) GetExpenses(w http.ResponseWriter, r *http.Request) {
 
 	isPaginated := pageStr != "" || limitStr != ""
 	page := 1
-	limit := 500
+	limit := 2000
 	if isPaginated {
 		limit = 25
 		if p, err := strconv.Atoi(pageStr); err == nil && p > 0 {
@@ -145,7 +145,7 @@ func (h *ExpenseHandler) GetExpenses(w http.ResponseWriter, r *http.Request) {
 		query += fmt.Sprintf(" LIMIT $%d OFFSET $%d", argIdx, argIdx+1)
 		args = append(args, limit, offset)
 	} else {
-		query += " LIMIT 500"
+		query += " LIMIT 2000"
 	}
 
 	rows, err := h.DB.Pool.Query(r.Context(), query, args...)
@@ -231,7 +231,7 @@ func (h *ExpenseHandler) CreateExpense(w http.ResponseWriter, r *http.Request) {
 
 	dateStr := strings.TrimSpace(req.Date)
 	if dateStr == "" {
-		dateStr = time.Now().Format("2006-01-02")
+		dateStr = time.Now().In(wibLocation).Format("2006-01-02")
 	}
 
 	recordedBy := strings.TrimSpace(req.RecordedBy)

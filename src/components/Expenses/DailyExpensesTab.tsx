@@ -18,7 +18,15 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { DailyExpense, ExpenseCategory, StoreProfile, UserSession } from '../../types';
-import { formatRupiah, formatDate, formatDateTime, toLocalDateString, toLocalMonthString } from '../../utils/formatters';
+import {
+  formatRupiah,
+  formatDate,
+  formatDateTime,
+  toLocalDateString,
+  toLocalMonthString,
+  shiftWibDateString,
+  getWibMonthBounds,
+} from '../../utils/formatters';
 import { EXPENSE_CATEGORIES } from './ExpenseModal';
 import { PaginationBar } from '../common/PaginationBar';
 import { api } from '../../services/api';
@@ -63,11 +71,7 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
   const todayStr = useMemo(() => toLocalDateString(), []);
   const monthStr = useMemo(() => toLocalMonthString(), []);
 
-  const yesterdayStr = useMemo(() => {
-    const y = new Date();
-    y.setDate(y.getDate() - 1);
-    return toLocalDateString(y);
-  }, []);
+  const yesterdayStr = useMemo(() => shiftWibDateString(todayStr, -1), [todayStr]);
 
   // Helper untuk menampilkan teks jenis pengeluaran (mendukung teks bebas dan legacy enum)
   const getExpenseLabel = (expense: DailyExpense): string => {
@@ -97,7 +101,7 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
   // Filtered expenses list
   const filteredExpenses = useMemo(() => {
     return expenses.filter((exp) => {
-      const expDate = exp.date || toLocalDateString(exp.createdAt);
+      const expDate = toLocalDateString(exp.date || exp.createdAt);
 
       // Period filter
       if (periodFilter === 'today' && expDate !== todayStr) return false;
@@ -156,8 +160,9 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
       startDate = yesterdayStr;
       endDate = yesterdayStr;
     } else if (periodFilter === 'thisMonth') {
-      startDate = `${monthStr}-01`;
-      endDate = `${monthStr}-31`;
+      const bounds = getWibMonthBounds(monthStr);
+      startDate = bounds.startDateStr;
+      endDate = bounds.endDateStr;
     } else if (periodFilter === 'custom') {
       startDate = customDate;
       endDate = customDate;
@@ -199,7 +204,7 @@ export const DailyExpensesTab: React.FC<DailyExpensesTabProps> = ({
     const categoryMap = new Map<string, number>();
 
     expenses.forEach((exp) => {
-      const expDate = exp.date || exp.createdAt.slice(0, 10);
+      const expDate = toLocalDateString(exp.date || exp.createdAt);
       if (expDate === todayStr) {
         todayTotal += exp.amount;
       }
