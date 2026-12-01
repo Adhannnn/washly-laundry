@@ -43,6 +43,7 @@ import { NON_RETAIL_CATEGORIES } from '../../utils/constants';
 import {
   sortRetailProductsWithSoapAndPerfumePriority,
   isIronServiceItem,
+  isSoapItem,
   matchesDropOffText,
 } from '../../utils/orderWorkflow';
 
@@ -691,15 +692,10 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
         (s.estDurationMinutes && s.estDurationMinutes <= 720)
     );
 
-    // Deteksi apakah pelanggan membeli sabun cuci / deterjen dari retail
+    // Deteksi apakah pelanggan membeli sabun cuci / deterjen dari retail (termasuk Rinso, Daia, SoKlin, kategori kustom)
     const hasSoapFromRetail = retailItems.some((r) => {
       const inv = inventory.find((i) => i.id === r.itemId);
-      const name = r.name.toLowerCase();
-      return (
-        inv?.category === 'soap' ||
-        name.includes('sabun') ||
-        name.includes('deterjen')
-      );
+      return isSoapItem({ name: r.name, category: inv?.category });
     });
     // Default tidak ada sabun (bawa sendiri), kecuali jika beli sabun dari retail
     const determinedSoapOption: 'shop_soap' | 'bring_own' = hasSoapFromRetail ? 'shop_soap' : 'bring_own';

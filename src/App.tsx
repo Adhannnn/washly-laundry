@@ -346,6 +346,7 @@ export function App() {
         refreshSummary(true);
         refreshOrders(true);
         refreshExpenses(true);
+        refreshInventory(true);
         refreshDropOffWithdrawals(true);
         break;
 
@@ -1255,6 +1256,7 @@ export function App() {
               <OverviewTab
                 summary={summary}
                 orders={orders}
+                inventory={inventory}
                 storeProfile={storeProfile}
                 onNavigateTab={setActiveTab}
                 onUpdateOrderStatus={handleUpdateOrderStatus}

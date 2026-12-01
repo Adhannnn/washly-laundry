@@ -322,7 +322,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
           }
         }
         totalLaundryKg += o.weightKg || 0;
-        const retailRev = getOrderRetailSummary(o).revenue;
+        const retailRev = getOrderRetailSummary(o, inventory).revenue;
         totalRetailRevenue += retailRev;
         totalLaundryRevenue += Math.max(0, o.totalAmount - retailRev);
       });

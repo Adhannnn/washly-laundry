@@ -466,9 +466,11 @@ func (h *InventoryHandler) AdjustStock(w http.ResponseWriter, r *http.Request) {
 
 	mutType := "adjustment"
 	if req.Type == "in" || req.Type == "restock" || req.Type == "purchase" {
-		mutType = "purchase"
+		mutType = "in"
+	} else if req.Type == "out_sale" || req.Type == "sale" {
+		mutType = "out_sale"
 	} else if strings.HasPrefix(req.Type, "out") || req.Type == "usage" {
-		mutType = "usage"
+		mutType = "out_wash"
 	}
 
 	_, err = tx.Exec(r.Context(), `
