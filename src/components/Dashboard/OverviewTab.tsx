@@ -28,6 +28,7 @@ import {
   OrderStatus,
   DailyExpense,
   DropOffWithdrawal,
+  InventoryItem,
 } from '../../types';
 import {
   formatRupiah,
@@ -54,6 +55,7 @@ import { PaginationBar } from '../common/PaginationBar';
 interface OverviewTabProps {
   summary: DashboardSummary;
   orders: LaundryOrder[];
+  inventory?: InventoryItem[];
   storeProfile: StoreProfile;
   onNavigateTab: (tab: string) => void;
   onUpdateOrderStatus: (orderId: string, newStatus: OrderStatus) => Promise<void> | void;
@@ -67,6 +69,7 @@ interface OverviewTabProps {
 export const OverviewTab: React.FC<OverviewTabProps> = ({
   summary,
   orders,
+  inventory = [],
   storeProfile,
   onNavigateTab,
   onUpdateOrderStatus,
@@ -127,9 +130,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
   // Filter active and ready orders for pipeline (exclude pure retail orders)
   const activeOrders = orders.filter(
-    (o) => ['received', 'washing', 'drying', 'ironing'].includes(o.status) && !isPureRetailOrder(o)
+    (o) => ['received', 'washing', 'drying', 'ironing'].includes(o.status) && !isPureRetailOrder(o, inventory)
   );
-  const readyOrders = orders.filter((o) => o.status === 'ready' && !isPureRetailOrder(o));
+  const readyOrders = orders.filter((o) => o.status === 'ready' && !isPureRetailOrder(o, inventory));
   const displayedOrders = paginatedOrders.length > 0 ? paginatedOrders : orders.slice(0, recentOrdersPerPage);
 
   // Filter today's expenses (WIB)
@@ -204,8 +207,8 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
 
   // Satu sumber data & rumus yang sama persis dengan Kasir Retail Toko & Laporan Keuangan (WIB)
   const retailMetrics = React.useMemo(
-    () => calculateRetailMetrics(orders, expenses),
-    [orders, expenses]
+    () => calculateRetailMetrics(orders, expenses, undefined, inventory),
+    [orders, expenses, inventory]
   );
 
   const todayRetailRevenue =

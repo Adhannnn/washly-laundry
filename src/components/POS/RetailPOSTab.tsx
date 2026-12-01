@@ -388,8 +388,8 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
 
   // Single source of truth for Retail POS financial metrics (WIB 00:00:00 - 23:59:59)
   const retailFinancials = useMemo(() => {
-    return calculateRetailMetrics(orders, expenses, todayStr);
-  }, [orders, expenses, todayStr]);
+    return calculateRetailMetrics(orders, expenses, todayStr, inventory);
+  }, [orders, expenses, todayStr, inventory]);
 
   // Complete Retail Purchase History (Sabun, Pewangi, Minuman & Retail Lainnya) - 100% synced with Total Akumulasi
   const specialPurchaseHistory = useMemo(() => {
@@ -422,7 +422,7 @@ export const RetailPOSTab: React.FC<RetailPOSTabProps> = ({
     orders.forEach((order) => {
       if (order.status === 'canceled') return;
 
-      const retailSummary = getOrderRetailSummary(order);
+      const retailSummary = getOrderRetailSummary(order, inventory);
       if (retailSummary.items.length > 0) {
         retailSummary.items.forEach((ritem, idx) => {
           const inv =

@@ -339,9 +339,10 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		-- Normalisasi data lama yang terlanjur memuat typo "Dropp" (dua huruf p) pada item layanan & katalog
 		UPDATE order_items SET item_name = REGEXP_REPLACE(item_name, '(?i)\bdropp\b', 'Drop', 'g') WHERE item_name ~* '\bdropp\b';
 		UPDATE services SET name = REGEXP_REPLACE(name, '(?i)\bdropp\b', 'Drop', 'g'), code = REPLACE(code, 'DROPP', 'DROP') WHERE name ~* '\bdropp\b' OR code LIKE '%DROPP%';
-		-- Pulihkan unit_price item retail lama yang sempat tersimpan 0 akibat bug Edit Nota sebelumnya
-		UPDATE order_items SET unit_price = subtotal / qty WHERE item_type = 'product' AND unit_price = 0 AND subtotal > 0 AND qty > 0;
 	`)
+
+	// Normalisasi & backfill seluruh data retail historis (Sabun, Pewangi, Minuman & produk lainnya) secara idempoten
+	backfillHistoricalRetailData(ctx, pool)
 
 	// Seed default users if empty
 	var userCount int
@@ -487,4 +488,343 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 
 	log.Println("✅ Database schema migration and seeding finished successfully")
 	return nil
+}
+
+// backfillHistoricalRetailData normalizes and recovers legacy retail order_items, order_type,
+// and stock_mutations idempotently so all historical Sabun, Pewangi, Minuman, and other retail
+// transactions are accurately read without double-counting or altering laundry/drop-off services.
+func backfillHistoricalRetailData(ctx context.Context, pool *pgxpool.Pool) {
+	steps := []struct {
+		name string
+		sql  string
+	}{
+		{
+			name: "normalize-retail-item-type",
+			sql: `
+				UPDATE order_items
+				SET item_type = 'product'
+				WHERE (LOWER(TRIM(item_type)) IN ('product', 'retail', 'barang', 'produk') AND item_type != 'product')
+				   OR (item_type != 'product' AND product_id IS NOT NULL);
+			`,
+		},
+		{
+			name: "reclassify-service-items-matching-products",
+			sql: `
+				UPDATE order_items oi
+				SET item_type = 'product',
+				    product_id = COALESCE(oi.product_id, matched.id),
+				    unit_cost_price = CASE WHEN COALESCE(oi.unit_cost_price, 0) = 0 THEN COALESCE(matched.cost_price, 0) ELSE oi.unit_cost_price END
+				FROM (
+					SELECT DISTINCT ON (LOWER(TRIM(name))) id, LOWER(TRIM(name)) AS norm_name, cost_price
+					FROM products
+					ORDER BY LOWER(TRIM(name)), is_active DESC, updated_at DESC
+				) matched
+				WHERE oi.item_type = 'service'
+				  AND LOWER(TRIM(oi.item_name)) = matched.norm_name
+				  AND NOT (oi.item_name ~* '(cuci|kering|setrika|gosok|drop|titip|bedcover|selimut|karpet|sepatu|helm|gorden|kilo|mesin|express|kilat|reguler|laundry|lipat|antar|jemput|paket|komplit|satuan|wash|dry|iron)');
+			`,
+		},
+		{
+			name: "reclassify-pure-retail-soap-perfume-beverage-service-items",
+			sql: `
+				UPDATE order_items oi
+				SET item_type = 'product'
+				WHERE oi.item_type = 'service'
+				  AND NOT (
+					LOWER(TRIM(oi.item_name)) IN ('retail', 'penjualan retail', 'penjualan retail / minuman', 'retail / minuman', 'kasir retail')
+					OR LOWER(TRIM(oi.item_name)) LIKE 'penjualan retail%'
+				  )
+				  AND oi.item_name ~* '(sabun|deterjen|detergent|rinso|daia|soklin|so\s*klin|attack|boom|vanish|pewangi|parfum|perfume|softener|pelembut|pelicin|downy|molto|kispray|trika|aqua|le\s*minerale|minerale|air\s*mineral|teh\s*botol|teh\s*pucuk|frestea|pocari|larutan|nutrisari|nescafe|minuman)'
+				  AND NOT (oi.item_name ~* '(cuci|kering|setrika|gosok|drop|titip|bedcover|selimut|karpet|sepatu|helm|gorden|kilo|mesin|express|kilat|reguler|laundry|lipat|antar|jemput|paket|komplit|satuan|wash|dry|iron)');
+			`,
+		},
+		{
+			name: "backfill-missing-product-id-by-name",
+			sql: `
+				UPDATE order_items oi
+				SET product_id = matched.id,
+				    unit_cost_price = CASE WHEN COALESCE(oi.unit_cost_price, 0) = 0 THEN COALESCE(matched.cost_price, 0) ELSE oi.unit_cost_price END
+				FROM (
+					SELECT DISTINCT ON (LOWER(TRIM(name))) id, LOWER(TRIM(name)) AS norm_name, cost_price
+					FROM products
+					ORDER BY LOWER(TRIM(name)), is_active DESC, updated_at DESC
+				) matched
+				WHERE oi.item_type = 'product'
+				  AND oi.product_id IS NULL
+				  AND LOWER(TRIM(oi.item_name)) = matched.norm_name;
+			`,
+		},
+		{
+			name: "delete-duplicate-pure-retail-placeholder-services",
+			sql: `
+				DELETE FROM order_items oi
+				WHERE oi.item_type = 'service'
+				  AND (
+					LOWER(TRIM(oi.item_name)) IN ('retail', 'penjualan retail', 'penjualan retail / minuman', 'retail / minuman', 'kasir retail')
+					OR LOWER(TRIM(oi.item_name)) LIKE 'penjualan retail%'
+				  )
+				  AND EXISTS (
+					SELECT 1 FROM order_items p
+					WHERE p.order_id = oi.order_id AND p.item_type = 'product'
+				  );
+			`,
+		},
+		{
+			name: "convert-orphan-pure-retail-placeholder-services",
+			sql: `
+				UPDATE order_items oi
+				SET item_type = 'product',
+				    qty = CASE WHEN oi.qty <= 0 THEN 1 ELSE oi.qty END,
+				    unit = CASE WHEN COALESCE(oi.unit, '') = '' OR LOWER(oi.unit) = 'paket' THEN 'pcs' ELSE oi.unit END
+				WHERE oi.item_type = 'service'
+				  AND (
+					LOWER(TRIM(oi.item_name)) IN ('retail', 'penjualan retail', 'penjualan retail / minuman', 'retail / minuman', 'kasir retail')
+					OR LOWER(TRIM(oi.item_name)) LIKE 'penjualan retail%'
+				  )
+				  AND NOT EXISTS (
+					SELECT 1 FROM order_items p
+					WHERE p.order_id = oi.order_id AND p.item_type = 'product'
+				  );
+			`,
+		},
+		{
+			name: "repair-zero-unit-price-from-subtotal",
+			sql: `
+				UPDATE order_items
+				SET unit_price = subtotal / qty
+				WHERE item_type = 'product' AND unit_price = 0 AND subtotal > 0 AND qty > 0;
+			`,
+		},
+		{
+			name: "repair-zero-subtotal-from-unit-price",
+			sql: `
+				UPDATE order_items
+				SET subtotal = qty * unit_price
+				WHERE item_type = 'product' AND subtotal = 0 AND unit_price > 0 AND qty > 0;
+			`,
+		},
+		{
+			name: "recover-single-zero-priced-product-from-order-gap",
+			sql: `
+				WITH order_gaps AS (
+					SELECT
+						o.id AS order_id,
+						GREATEST(0, COALESCE(NULLIF(o.subtotal, 0), o.total_amount + COALESCE(o.discount_amount, 0))
+							- COALESCE((SELECT SUM(oi2.subtotal) FROM order_items oi2 WHERE oi2.order_id = o.id AND oi2.subtotal > 0), 0)
+						) AS gap,
+						(SELECT COUNT(*) FROM order_items oi3 WHERE oi3.order_id = o.id AND oi3.item_type = 'product' AND oi3.unit_price = 0 AND oi3.subtotal = 0 AND oi3.qty > 0) AS zero_prod_count
+					FROM orders o
+					WHERE o.production_status != 'canceled'
+				)
+				UPDATE order_items oi
+				SET subtotal = og.gap,
+				    unit_price = og.gap / oi.qty
+				FROM order_gaps og
+				WHERE oi.order_id = og.order_id
+				  AND oi.item_type = 'product'
+				  AND oi.unit_price = 0
+				  AND oi.subtotal = 0
+				  AND oi.qty > 0
+				  AND og.zero_prod_count = 1
+				  AND og.gap > 0;
+			`,
+		},
+		{
+			name: "recover-zero-priced-products-from-catalog-by-id",
+			sql: `
+				UPDATE order_items oi
+				SET unit_price = p.selling_price,
+				    subtotal = oi.qty * p.selling_price,
+				    unit_cost_price = CASE WHEN COALESCE(oi.unit_cost_price, 0) = 0 THEN COALESCE(p.cost_price, 0) ELSE oi.unit_cost_price END
+				FROM products p
+				WHERE oi.item_type = 'product'
+				  AND oi.product_id = p.id
+				  AND oi.unit_price = 0
+				  AND oi.subtotal = 0
+				  AND oi.qty > 0
+				  AND p.selling_price > 0;
+			`,
+		},
+		{
+			name: "recover-zero-priced-products-from-catalog-by-name",
+			sql: `
+				UPDATE order_items oi
+				SET unit_price = matched.selling_price,
+				    subtotal = oi.qty * matched.selling_price,
+				    unit_cost_price = CASE WHEN COALESCE(oi.unit_cost_price, 0) = 0 THEN COALESCE(matched.cost_price, 0) ELSE oi.unit_cost_price END
+				FROM (
+					SELECT DISTINCT ON (LOWER(TRIM(name))) LOWER(TRIM(name)) AS norm_name, selling_price, cost_price
+					FROM products
+					WHERE selling_price > 0
+					ORDER BY LOWER(TRIM(name)), is_active DESC, updated_at DESC
+				) matched
+				WHERE oi.item_type = 'product'
+				  AND oi.product_id IS NULL
+				  AND oi.unit_price = 0
+				  AND oi.subtotal = 0
+				  AND oi.qty > 0
+				  AND LOWER(TRIM(oi.item_name)) = matched.norm_name;
+			`,
+		},
+		{
+			name: "recover-deleted-product-prices-on-pure-retail-orders",
+			sql: `
+				WITH pure_retail_gaps AS (
+					SELECT
+						o.id AS order_id,
+						GREATEST(0, COALESCE(NULLIF(o.subtotal, 0), o.total_amount + COALESCE(o.discount_amount, 0))
+							- COALESCE((SELECT SUM(oi2.subtotal) FROM order_items oi2 WHERE oi2.order_id = o.id AND oi2.subtotal > 0), 0)
+						) AS gap,
+						COALESCE((SELECT SUM(oi3.qty) FROM order_items oi3 WHERE oi3.order_id = o.id AND oi3.item_type = 'product' AND oi3.unit_price = 0 AND oi3.subtotal = 0 AND oi3.qty > 0), 0) AS zero_qty_sum
+					FROM orders o
+					WHERE o.production_status != 'canceled'
+					  AND NOT EXISTS (SELECT 1 FROM order_items s WHERE s.order_id = o.id AND s.item_type != 'product')
+				)
+				UPDATE order_items oi
+				SET subtotal = ROUND((prg.gap * (oi.qty / prg.zero_qty_sum))::numeric, 2),
+				    unit_price = ROUND((prg.gap / prg.zero_qty_sum)::numeric, 2)
+				FROM pure_retail_gaps prg
+				WHERE oi.order_id = prg.order_id
+				  AND oi.item_type = 'product'
+				  AND oi.unit_price = 0
+				  AND oi.subtotal = 0
+				  AND oi.qty > 0
+				  AND prg.zero_qty_sum > 0
+				  AND prg.gap > 0;
+			`,
+		},
+		{
+			name: "reconstruct-wiped-retail-items-from-stock-mutations",
+			sql: `
+				INSERT INTO order_items (id, order_id, item_type, product_id, item_name, qty, unit, unit_cost_price, unit_price, subtotal, notes, created_at)
+				SELECT
+					'itm_bf_mut_' || LEFT(md5(o.id || ':' || sm_agg.product_id), 24),
+					o.id,
+					'product',
+					p.id,
+					p.name,
+					sm_agg.net_sold_qty,
+					COALESCE(NULLIF(p.unit, ''), 'pcs'),
+					COALESCE(p.cost_price, 0),
+					COALESCE(p.selling_price, 0),
+					sm_agg.net_sold_qty * COALESCE(p.selling_price, 0),
+					'Backfill otomatis dari mutasi stok penjualan',
+					o.created_at
+				FROM orders o
+				JOIN (
+					SELECT
+						reference_id,
+						product_id,
+						SUM(CASE WHEN LOWER(TRIM(mutation_type)) IN ('sale', 'out_sale') AND qty_change < 0 THEN -qty_change ELSE 0 END)
+						- SUM(CASE WHEN LOWER(TRIM(mutation_type)) IN ('in', 'return', 'cancel_return') AND qty_change > 0 THEN qty_change ELSE 0 END) AS net_sold_qty
+					FROM stock_mutations
+					WHERE reference_id IS NOT NULL AND reference_id != '' AND product_id IS NOT NULL
+					GROUP BY reference_id, product_id
+				) sm_agg ON sm_agg.reference_id = o.invoice_no AND sm_agg.net_sold_qty > 0
+				JOIN products p ON p.id = sm_agg.product_id
+				WHERE o.production_status != 'canceled'
+				  AND NOT EXISTS (
+					SELECT 1 FROM order_items existing
+					WHERE existing.order_id = o.id AND existing.item_type = 'product'
+				  )
+				ON CONFLICT (id) DO NOTHING;
+			`,
+		},
+		{
+			name: "backfill-historical-shop-soap-or-perfume-gap",
+			sql: `
+				INSERT INTO order_items (id, order_id, item_type, product_id, item_name, qty, unit, unit_cost_price, unit_price, subtotal, notes, created_at)
+				SELECT
+					'itm_bf_soap_' || LEFT(md5(o.id), 24),
+					o.id,
+					'product',
+					NULL,
+					CASE
+						WHEN LOWER(COALESCE(o.soap_option, '')) = 'shop_soap' THEN 'Sabun Toko'
+						ELSE 'Parfum Ekstra Toko'
+					END,
+					1,
+					'pcs',
+					0,
+					gap_data.gap,
+					gap_data.gap,
+					'Backfill otomatis item sabun/parfum toko historis',
+					o.created_at
+				FROM orders o
+				JOIN (
+					SELECT
+						o2.id AS order_id,
+						COALESCE(NULLIF(o2.subtotal, 0), o2.total_amount + COALESCE(o2.discount_amount, 0))
+						- COALESCE((SELECT SUM(oi2.subtotal) FROM order_items oi2 WHERE oi2.order_id = o2.id AND oi2.item_type = 'service'), 0) AS gap,
+						COALESCE((SELECT SUM(oi2.subtotal) FROM order_items oi2 WHERE oi2.order_id = o2.id AND oi2.item_type = 'service'), 0) AS svc_sum
+					FROM orders o2
+					WHERE o2.production_status != 'canceled'
+				) gap_data ON gap_data.order_id = o.id
+				WHERE o.production_status != 'canceled'
+				  AND COALESCE(o.is_express, FALSE) = FALSE
+				  AND LOWER(COALESCE(o.drop_off_type, 'customer_drop')) IN ('customer_drop', '', 'none')
+				  AND LOWER(COALESCE(o.order_type, '')) NOT LIKE '%drop%'
+				  AND (LOWER(COALESCE(o.soap_option, '')) = 'shop_soap' OR LOWER(COALESCE(o.perfume_option, '')) = 'extra')
+				  AND gap_data.svc_sum > 0
+				  AND gap_data.gap >= 500
+				  AND NOT EXISTS (
+					SELECT 1 FROM order_items existing
+					WHERE existing.order_id = o.id AND existing.item_type = 'product'
+				  )
+				ON CONFLICT (id) DO NOTHING;
+			`,
+		},
+		{
+			name: "backfill-itemless-pure-retail-orders",
+			sql: `
+				INSERT INTO order_items (id, order_id, item_type, product_id, item_name, qty, unit, unit_cost_price, unit_price, subtotal, notes, created_at)
+				SELECT
+					'itm_bf_ret_' || LEFT(md5(o.id), 24),
+					o.id,
+					'product',
+					NULL,
+					'Penjualan Retail',
+					1,
+					'pcs',
+					0,
+					COALESCE(NULLIF(o.subtotal, 0), o.total_amount),
+					COALESCE(NULLIF(o.subtotal, 0), o.total_amount),
+					'Backfill otomatis nota retail historis',
+					o.created_at
+				FROM orders o
+				WHERE o.production_status != 'canceled'
+				  AND o.order_type = 'retail_only'
+				  AND COALESCE(NULLIF(o.subtotal, 0), o.total_amount) > 0
+				  AND NOT EXISTS (SELECT 1 FROM order_items existing WHERE existing.order_id = o.id)
+				ON CONFLICT (id) DO NOTHING;
+			`,
+		},
+		{
+			name: "normalize-legacy-pure-retail-order-headers",
+			sql: `
+				UPDATE orders o
+				SET order_type = 'retail_only',
+				    production_status = CASE WHEN o.production_status = 'received' THEN 'completed' ELSE o.production_status END,
+				    completed_at = CASE WHEN o.production_status = 'received' AND o.completed_at IS NULL THEN o.created_at ELSE o.completed_at END
+				WHERE COALESCE(o.weight_kg, 0) <= 0
+				  AND EXISTS (SELECT 1 FROM order_items p WHERE p.order_id = o.id AND p.item_type = 'product')
+				  AND NOT EXISTS (SELECT 1 FROM order_items s WHERE s.order_id = o.id AND s.item_type != 'product')
+				  AND (o.order_type != 'retail_only' OR o.production_status = 'received');
+			`,
+		},
+		{
+			name: "normalize-stock-mutation-types",
+			sql: `
+				UPDATE stock_mutations SET mutation_type = 'out_sale' WHERE LOWER(TRIM(mutation_type)) = 'sale';
+				UPDATE stock_mutations SET mutation_type = 'in' WHERE LOWER(TRIM(mutation_type)) IN ('purchase', 'restock', 'return', 'cancel_return');
+				UPDATE stock_mutations SET mutation_type = 'out_wash' WHERE LOWER(TRIM(mutation_type)) = 'usage';
+			`,
+		},
+	}
+
+	for _, step := range steps {
+		if _, err := pool.Exec(ctx, step.sql); err != nil {
+			log.Printf("⚠️ Retail backfill step %q warning: %v", step.name, err)
+		}
+	}
 }

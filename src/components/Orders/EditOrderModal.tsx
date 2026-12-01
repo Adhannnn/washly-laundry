@@ -32,9 +32,11 @@ import { api } from '../../services/api';
 import {
   sortRetailProductsWithSoapAndPerfumePriority,
   isIronServiceItem,
+  isSoapItem,
   matchesDropOffText,
 } from '../../utils/orderWorkflow';
 import {
+  isMisclassifiedRetailServiceName,
   isPureRetailOrder,
   isPureRetailServiceName,
   normalizeOrderRetailItems,
@@ -125,13 +127,18 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
 
   // Parse existing services on order (never fabricate a fake service for pure retail orders)
   const initialServices: SelectedServiceItem[] = useMemo(() => {
-    if (isPureRetailOrder(order)) {
+    if (isPureRetailOrder(order, storeInventory)) {
       return [];
     }
 
     if (order.selectedServices && order.selectedServices.length > 0) {
       return order.selectedServices
-        .filter((s) => s?.name && !isPureRetailServiceName(s.name))
+        .filter(
+          (s) =>
+            s?.name &&
+            !isPureRetailServiceName(s.name) &&
+            !isMisclassifiedRetailServiceName(s.name, storeInventory)
+        )
         .map((s) => {
           // Guarantee unit price is filled from catalog if it was 0
           let p = s.price;
@@ -143,7 +150,10 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
         });
     }
 
-    if (isPureRetailServiceName(order.serviceName)) {
+    if (
+      isPureRetailServiceName(order.serviceName) ||
+      isMisclassifiedRetailServiceName(order.serviceName, storeInventory)
+    ) {
       return [];
     }
 
@@ -171,34 +181,24 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
         pricingModel: 'per_kg',
       },
     ];
-  }, [order, storeServices]);
+  }, [order, storeServices, storeInventory]);
 
   const [selectedServices, setSelectedServices] = useState<SelectedServiceItem[]>(initialServices);
 
-  // 5. Retail Items State (normalized so unitPrice & totalPrice are never corrupted to 0)
+  // 5. Retail Items State (normalized with catalog price recovery so unitPrice & totalPrice are never 0)
   const initialRetailItems = useMemo(() => {
-    const normalized = normalizeOrderRetailItems(order);
-    return normalized.map((r) => {
-      if (r.unitPrice > 0) return { ...r };
-      const inv = storeInventory.find(
-        (p) => p.id === r.itemId || p.name.toLowerCase() === r.name.toLowerCase()
-      );
-      const fallbackPrice = inv?.sellingPrice || 0;
-      const unitPrice = fallbackPrice > 0 ? fallbackPrice : r.unitPrice;
-      const totalPrice = r.totalPrice > 0 ? r.totalPrice : Math.round(r.quantity * unitPrice);
-      return { ...r, unitPrice, totalPrice };
-    });
+    return normalizeOrderRetailItems(order, storeInventory).map((r) => ({ ...r }));
   }, [order, storeInventory]);
 
   const originalRetailQtyMap = useMemo(() => {
     const map = new Map<string, number>();
-    normalizeOrderRetailItems(order).forEach((r) => {
+    normalizeOrderRetailItems(order, storeInventory).forEach((r) => {
       if (r.itemId) {
         map.set(r.itemId, (map.get(r.itemId) || 0) + r.quantity);
       }
     });
     return map;
-  }, [order]);
+  }, [order, storeInventory]);
 
   const [retailItems, setRetailItems] = useState<OrderItemRetail[]>(initialRetailItems);
 
@@ -453,6 +453,13 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
       ? 0
       : (weightKg > 0 ? weightKg : (hasIronService && ironWeightKg > 0 ? ironWeightKg : 0));
     const resolvedIronWeight = !isRetailOnly && hasIronService ? (ironWeightKg > 0 ? ironWeightKg : 0) : 0;
+    const hasSoapRetail = retailItems.some((r) => {
+      const inv = storeInventory.find(
+        (p) => p.id === r.itemId || p.name.toLowerCase().trim() === r.name.toLowerCase().trim()
+      );
+      return isSoapItem({ name: r.name, category: inv?.category });
+    });
+    const resolvedSoapOption: 'shop_soap' | 'bring_own' = hasSoapRetail ? 'shop_soap' : 'bring_own';
 
     setIsSubmitting(true);
     try {
@@ -465,6 +472,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
         ironWeightKg: resolvedIronWeight,
         iron_weight_kg: resolvedIronWeight,
         ironOption: !isRetailOnly && hasIronService,
+        soapOption: resolvedSoapOption,
         selectedServices: recalculatedServices,
         serviceName: isRetailOnly
           ? 'Penjualan Retail / Minuman'

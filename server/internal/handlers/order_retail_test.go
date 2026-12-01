@@ -79,3 +79,39 @@ func TestParseRetailItemPayload(t *testing.T) {
 		}
 	})
 }
+
+func TestIsRetailOrderItemAndSoapDetection(t *testing.T) {
+	prodID := "prd_1"
+	tests := []struct {
+		name      string
+		itemType  string
+		productID *string
+		itemName  string
+		want      bool
+	}{
+		{"standard product row", "product", &prodID, "Rinso Sachet", true},
+		{"legacy retail item_type", "retail", nil, "Aqua 600ml", true},
+		{"service row with product_id set", "service", &prodID, "Barang Promo", true},
+		{"misclassified Sabun service row", "service", nil, "Sabun Cair Rinso", true},
+		{"misclassified Pewangi service row", "service", nil, "Downy Pewangi", true},
+		{"pure retail placeholder must NOT be treated as individual product", "service", nil, "Penjualan Retail / Minuman", false},
+		{"laundry Cuci + Kering must NOT be retail", "service", nil, "Cuci + Kering", false},
+		{"Drop Off Cuci must NOT be retail", "service", nil, "Drop Off Cuci Kering", false},
+		{"Paket Cuci Sabun must NOT be retail", "service", nil, "Paket Cuci Sabun", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isRetailOrderItem(tt.itemType, tt.productID, tt.itemName); got != tt.want {
+				t.Errorf("isRetailOrderItem(%q, %v, %q) = %v; want %v", tt.itemType, tt.productID, tt.itemName, got, tt.want)
+			}
+		})
+	}
+
+	if !isSoapRetailName("Rinso Matic Sachet") {
+		t.Error("expected Rinso Matic Sachet to be detected as soap retail")
+	}
+	if isSoapRetailName("Cuci + Kering Sabun") {
+		t.Error("expected laundry service name containing Cuci not to be detected as soap retail")
+	}
+}
