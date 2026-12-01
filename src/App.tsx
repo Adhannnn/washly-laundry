@@ -346,18 +346,19 @@ export function App() {
         refreshSummary(true);
         refreshOrders(true);
         refreshExpenses(true);
+        refreshInventory(true);
         refreshDropOffWithdrawals(true);
         break;
 
       case 'laundry_pos':
         refreshPricingAndServices();
-        refreshInventory();
+        refreshInventory(true);
         break;
 
       case 'retail_pos':
-        refreshInventory();
-        refreshOrders();
-        refreshExpenses();
+        refreshInventory(true);
+        refreshOrders(true);
+        refreshExpenses(true);
         break;
 
       case 'orders':
@@ -366,8 +367,8 @@ export function App() {
         break;
 
       case 'inventory':
-        refreshInventory();
-        refreshMovements();
+        refreshInventory(true);
+        refreshMovements(true);
         break;
 
       case 'expenses':
@@ -381,9 +382,9 @@ export function App() {
         break;
 
       case 'reports':
-        refreshExpenses();
-        refreshOrders();
-        refreshInventory();
+        refreshExpenses(true);
+        refreshOrders(true);
+        refreshInventory(true);
         break;
 
       case 'settings':
@@ -445,12 +446,13 @@ export function App() {
       } else if (activeTab === 'dashboard' && typeof document !== 'undefined' && !document.hidden) {
         // Silently keep Dashboard up-to-date every 30s when active
         refreshSummary(true);
+        refreshOrders(true);
         refreshExpenses(true);
       }
     }, 30000);
 
     return () => clearInterval(intervalId);
-  }, [activeTab, refreshAll, refreshSummary, refreshExpenses]);
+  }, [activeTab, refreshAll, refreshSummary, refreshOrders, refreshExpenses]);
 
   const handleRefreshDashboard = useCallback(async () => {
     await Promise.all([
@@ -481,7 +483,9 @@ export function App() {
       await Promise.all([
         refreshOrders(true),
         refreshSummary(true),
-        ...(orderData.retailItems && orderData.retailItems.length > 0 ? [refreshInventory(true)] : []),
+        ...(orderData.retailItems && orderData.retailItems.length > 0
+          ? [refreshInventory(true), refreshMovements(true)]
+          : []),
       ]);
       setReceiptOrder(created);
       notify(
@@ -527,6 +531,8 @@ export function App() {
       const order = await api.createOrder({
         customerName: customerName || 'Pelanggan Retail',
         customerPhone: storeProfile.phone,
+        orderType: 'retail_only',
+        order_type: 'retail_only',
         serviceType: 'custom',
         serviceName: 'Penjualan Retail / Minuman',
         weightKg: 0,
@@ -590,15 +596,21 @@ export function App() {
   // 3. Update Order Status
   const handleUpdateOrderStatus = async (orderId: string, newStatus: OrderStatus) => {
     try {
+      const targetOrder = orders.find((o) => o.id === orderId);
+      const affectsStock = newStatus === 'canceled' || targetOrder?.status === 'canceled';
       await api.updateOrderStatus(orderId, newStatus);
       storage.updateOrderStatus(orderId, newStatus);
       setOrders((prev) =>
         prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o))
       );
+      if (affectsStock) {
+        setInventory(storage.getInventory());
+      }
       setSummary(storage.getDashboardSummary());
       await Promise.all([
         refreshOrders(true),
         refreshSummary(true),
+        ...(affectsStock ? [refreshInventory(true), refreshMovements(true)] : []),
       ]);
       const statusLabels: Record<OrderStatus, string> = {
         received: 'Antrean Masuk',
@@ -693,10 +705,13 @@ export function App() {
       await api.deleteOrder(orderId);
       setOrders((prev) => prev.filter((o) => o.id !== orderId));
       storage.deleteOrder(orderId);
+      setInventory(storage.getInventory());
       setSummary(storage.getDashboardSummary());
       await Promise.all([
         refreshOrders(true),
         refreshSummary(true),
+        refreshInventory(true),
+        refreshMovements(true),
       ]);
       notify('success', 'Pesanan Dihapus', 'Data pesanan telah dihapus dari database.');
     } catch (err: any) {
@@ -1241,6 +1256,7 @@ export function App() {
               <OverviewTab
                 summary={summary}
                 orders={orders}
+                inventory={inventory}
                 storeProfile={storeProfile}
                 onNavigateTab={setActiveTab}
                 onUpdateOrderStatus={handleUpdateOrderStatus}
@@ -1377,6 +1393,7 @@ export function App() {
                 expenses={expenses}
                 orders={orders}
                 inventory={inventory}
+                productCategories={productCategories}
                 storeProfile={storeProfile}
                 onSelectOrder={handleOpenReceipt}
               />

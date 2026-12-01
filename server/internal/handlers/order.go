@@ -37,7 +37,12 @@ func NewOrderHandler(db *database.DB, wa *services.WhatsAppService) *OrderHandle
 	}
 }
 
+var wibLocation = time.FixedZone("WIB", 7*3600)
+
 var dropOffRegex = regexp.MustCompile(`(?i)\b(drop[\s_-]?off|drop_off|dropoff|drop|titip(an)?)\b`)
+var laundryServiceKeywordRegex = regexp.MustCompile(`(?i)\b(cuci|kering|setrika|gosok|drop|titip|bedcover|selimut|karpet|sepatu|helm|gorden|kilo|mesin|express|kilat|reguler|laundry|lipat|antar|jemput|paket|komplit|satuan|wash|dry|iron)\b`)
+var soapRetailKeywordRegex = regexp.MustCompile(`(?i)(sabun|deterjen|detergent|rinso|daia|soklin|so\s*klin|attack|boom|vanish|softergent)`)
+var pureRetailItemKeywordRegex = regexp.MustCompile(`(?i)(sabun|deterjen|detergent|rinso|daia|soklin|so\s*klin|attack|boom|vanish|pewangi|parfum|perfume|softener|pelembut|pelicin|downy|molto|kispray|trika|aqua|le\s*minerale|minerale|air\s*mineral|teh\s*botol|teh\s*pucuk|frestea|pocari|larutan|nutrisari|nescafe|minuman)`)
 
 func isDropOffText(text string) bool {
 	clean := strings.ToLower(strings.TrimSpace(text))
@@ -45,6 +50,139 @@ func isDropOffText(text string) bool {
 		return false
 	}
 	return dropOffRegex.MatchString(clean) || strings.Contains(clean, "drop_off") || strings.Contains(clean, "drop off")
+}
+
+func isSoapRetailName(name string) bool {
+	clean := strings.TrimSpace(name)
+	if clean == "" {
+		return false
+	}
+	return soapRetailKeywordRegex.MatchString(clean) && !laundryServiceKeywordRegex.MatchString(clean)
+}
+
+func isRetailOrderItem(itemType string, productID *string, itemName string) bool {
+	t := strings.ToLower(strings.TrimSpace(itemType))
+	if t == "product" || t == "retail" || t == "barang" || t == "produk" {
+		return true
+	}
+	if productID != nil && strings.TrimSpace(*productID) != "" {
+		return true
+	}
+	cleanName := strings.TrimSpace(itemName)
+	if cleanName != "" && !isPureRetailServiceName(cleanName) && pureRetailItemKeywordRegex.MatchString(cleanName) && !laundryServiceKeywordRegex.MatchString(cleanName) {
+		return true
+	}
+	return false
+}
+
+func resolveProductTx(ctx context.Context, tx pgx.Tx, prodID string, prodName string) (*string, float64, float64) {
+	if strings.TrimSpace(prodID) != "" {
+		var dbID string
+		var dbCost, dbSell float64
+		if err := tx.QueryRow(ctx, `
+			SELECT id, COALESCE(cost_price, 0), COALESCE(selling_price, 0)
+			FROM products
+			WHERE id = $1 OR sku = $1 OR barcode = $1
+			LIMIT 1
+		`, strings.TrimSpace(prodID)).Scan(&dbID, &dbCost, &dbSell); err == nil && dbID != "" {
+			return &dbID, dbCost, dbSell
+		}
+	}
+	if strings.TrimSpace(prodName) != "" {
+		var dbID string
+		var dbCost, dbSell float64
+		if err := tx.QueryRow(ctx, `
+			SELECT id, COALESCE(cost_price, 0), COALESCE(selling_price, 0)
+			FROM products
+			WHERE LOWER(TRIM(name)) = LOWER(TRIM($1))
+			ORDER BY is_active DESC, updated_at DESC
+			LIMIT 1
+		`, strings.TrimSpace(prodName)).Scan(&dbID, &dbCost, &dbSell); err == nil && dbID != "" {
+			return &dbID, dbCost, dbSell
+		}
+	}
+	return nil, 0, 0
+}
+
+func isPureRetailServiceName(name string) bool {
+	clean := strings.ToLower(strings.TrimSpace(name))
+	if clean == "" {
+		return false
+	}
+	return clean == "retail" ||
+		clean == "penjualan retail" ||
+		clean == "penjualan retail / minuman" ||
+		clean == "retail / minuman" ||
+		clean == "kasir retail" ||
+		strings.HasPrefix(clean, "penjualan retail")
+}
+
+type parsedRetailItem struct {
+	ProdID       string
+	ProdName     string
+	Qty          float64
+	UnitPrice    float64
+	ItemSubtotal float64
+}
+
+func parseRetailItemPayload(itMap map[string]interface{}) parsedRetailItem {
+	prodID, _ := itMap["id"].(string)
+	if prodID == "" {
+		prodID, _ = itMap["itemId"].(string)
+		if prodID == "" {
+			prodID, _ = itMap["product_id"].(string)
+		}
+	}
+	prodID = strings.TrimSpace(prodID)
+
+	prodName, _ := itMap["name"].(string)
+	if prodName == "" {
+		prodName, _ = itMap["item_name"].(string)
+	}
+	prodName = strings.TrimSpace(prodName)
+
+	qty, _ := getFloat(itMap["quantity"])
+	if qty == 0 {
+		qty, _ = getFloat(itMap["qty"])
+	}
+
+	price, _ := getFloat(itMap["unitPrice"])
+	if price == 0 {
+		price, _ = getFloat(itMap["unit_price"])
+		if price == 0 {
+			price, _ = getFloat(itMap["selling_price"])
+			if price == 0 {
+				price, _ = getFloat(itMap["sellingPrice"])
+				if price == 0 {
+					price, _ = getFloat(itMap["price"])
+				}
+			}
+		}
+	}
+
+	itemSubtotal, _ := getFloat(itMap["subtotal"])
+	if itemSubtotal == 0 {
+		itemSubtotal, _ = getFloat(itMap["total_price"])
+		if itemSubtotal == 0 {
+			itemSubtotal, _ = getFloat(itMap["totalPrice"])
+		}
+	}
+
+	if qty > 0 {
+		if itemSubtotal <= 0 && price > 0 {
+			itemSubtotal = qty * price
+		} else if price <= 0 && itemSubtotal > 0 {
+			price = itemSubtotal / qty
+		}
+	}
+
+	return parsedRetailItem{
+		ProdID:       prodID,
+		ProdName:     prodName,
+		Qty:          qty,
+		UnitPrice:    price,
+		ItemSubtotal: itemSubtotal,
+	}
 }
 
 func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +193,7 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 
 	isPaginated := pageStr != "" || limitStr != ""
 	page := 1
-	limit := 200
+	limit := 5000
 	if isPaginated {
 		limit = 25
 		if p, err := strconv.Atoi(pageStr); err == nil && p > 0 {
@@ -171,29 +309,50 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 3. Batch fetch all order items in ONE single query (Fix N+1 Problem!)
+	// 3. Batch fetch all order items in ONE single query with lateral fallback to catalog selling_price
 	if len(orderIDs) > 0 {
 		itemRows, err := h.DB.Pool.Query(r.Context(), `
-			SELECT id, order_id, item_type, service_id, product_id, item_name, qty, unit, unit_cost_price, unit_price, subtotal, COALESCE(notes, '')
-			FROM order_items 
-			WHERE order_id = ANY($1)
-			ORDER BY created_at ASC
+			SELECT oi.id, oi.order_id, oi.item_type, oi.service_id, COALESCE(oi.product_id, p.id), oi.item_name,
+			       oi.qty, oi.unit, oi.unit_cost_price, oi.unit_price, oi.subtotal, COALESCE(oi.notes, ''),
+			       COALESCE(p.selling_price, 0)
+			FROM order_items oi
+			LEFT JOIN LATERAL (
+				SELECT id, selling_price
+				FROM products
+				WHERE id = oi.product_id OR (oi.product_id IS NULL AND LOWER(TRIM(name)) = LOWER(TRIM(oi.item_name)))
+				ORDER BY (id = oi.product_id) DESC NULLS LAST, is_active DESC, updated_at DESC
+				LIMIT 1
+			) p ON TRUE
+			WHERE oi.order_id = ANY($1)
+			ORDER BY oi.created_at ASC
 		`, orderIDs)
 		if err == nil {
 			defer itemRows.Close()
 			for itemRows.Next() {
 				var it models.OrderItem
 				var sID, pID *string
-				if err := itemRows.Scan(&it.ID, &it.OrderID, &it.ItemType, &sID, &pID, &it.ItemName, &it.Qty, &it.Unit, &it.UnitCostPrice, &it.UnitPrice, &it.Subtotal, &it.Notes); err == nil {
+				var catalogSellingPrice float64
+				if err := itemRows.Scan(&it.ID, &it.OrderID, &it.ItemType, &sID, &pID, &it.ItemName, &it.Qty, &it.Unit, &it.UnitCostPrice, &it.UnitPrice, &it.Subtotal, &it.Notes, &catalogSellingPrice); err == nil {
 					it.ServiceID = sID
 					it.ProductID = pID
 					if idx, exists := orderMap[it.OrderID]; exists {
-						orders[idx].Items = append(orders[idx].Items, it)
-
-						if it.ItemType == "product" {
+						if isRetailOrderItem(it.ItemType, it.ProductID, it.ItemName) {
+							it.ItemType = "product"
+							if it.Subtotal <= 0 && it.Qty > 0 && it.UnitPrice > 0 {
+								it.Subtotal = it.Qty * it.UnitPrice
+							}
+							if it.UnitPrice <= 0 && it.Subtotal > 0 && it.Qty > 0 {
+								it.UnitPrice = it.Subtotal / it.Qty
+							}
+							if it.UnitPrice <= 0 && it.Subtotal <= 0 && it.Qty > 0 && catalogSellingPrice > 0 {
+								it.UnitPrice = catalogSellingPrice
+								it.Subtotal = it.Qty * catalogSellingPrice
+							}
+							orders[idx].Items = append(orders[idx].Items, it)
 							orders[idx].RetailItems = append(orders[idx].RetailItems, it)
 							orders[idx].RetailTotal += it.Subtotal
 						} else {
+							orders[idx].Items = append(orders[idx].Items, it)
 							if orders[idx].ServiceName == "" {
 								orders[idx].ServiceName = it.ItemName
 								orders[idx].ServiceType = it.ItemName
@@ -219,6 +378,66 @@ func (h *OrderHandler) GetOrders(w http.ResponseWriter, r *http.Request) {
 								orders[idx].IronOption = true
 							}
 						}
+					}
+				}
+			}
+		}
+	}
+
+	// 4. Normalize pure retail orders & recover any remaining zero-priced legacy product items from order residual
+	for i := range orders {
+		if len(orders[i].RetailItems) > 0 && orders[i].WeightKg <= 0 {
+			hasRealService := false
+			for _, it := range orders[i].Items {
+				if it.ItemType != "product" && !isPureRetailServiceName(it.ItemName) {
+					hasRealService = true
+					break
+				}
+			}
+			if !hasRealService || orders[i].OrderType == "retail_only" {
+				filteredItems := make([]models.OrderItem, 0, len(orders[i].Items))
+				for _, it := range orders[i].Items {
+					if it.ItemType == "product" || !isPureRetailServiceName(it.ItemName) {
+						filteredItems = append(filteredItems, it)
+					}
+				}
+				orders[i].Items = filteredItems
+				orders[i].OrderType = "retail_only"
+				orders[i].BaseAmount = 0
+				orders[i].UnitPrice = 0
+				orders[i].ServiceType = "custom"
+				if orders[i].ServiceName == "" {
+					orders[i].ServiceName = "Penjualan Retail / Minuman"
+				}
+			}
+		}
+
+		// Recover residual subtotal if exactly 1 legacy product item still has subtotal == 0
+		zeroIdx := -1
+		zeroCount := 0
+		for ri := range orders[i].RetailItems {
+			if orders[i].RetailItems[ri].Subtotal <= 0 && orders[i].RetailItems[ri].Qty > 0 {
+				zeroIdx = ri
+				zeroCount++
+			}
+		}
+		if zeroCount == 1 && zeroIdx >= 0 {
+			effectiveSub := orders[i].Subtotal
+			if effectiveSub <= 0 {
+				effectiveSub = orders[i].TotalAmount + orders[i].DiscountAmount
+			}
+			gap := effectiveSub - orders[i].BaseAmount - orders[i].RetailTotal
+			if gap > 0 {
+				qty := orders[i].RetailItems[zeroIdx].Qty
+				orders[i].RetailItems[zeroIdx].Subtotal = gap
+				orders[i].RetailItems[zeroIdx].UnitPrice = gap / qty
+				orders[i].RetailTotal += gap
+				targetID := orders[i].RetailItems[zeroIdx].ID
+				for ii := range orders[i].Items {
+					if orders[i].Items[ii].ID == targetID {
+						orders[i].Items[ii].Subtotal = gap
+						orders[i].Items[ii].UnitPrice = gap / qty
+						break
 					}
 				}
 			}
@@ -326,13 +545,13 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		cashierName = currentUser.Name
 	}
 
-	// 3. Generate Invoice No (e.g. WSH-YYYYMMDD-XXXX)
+	// 3. Generate Invoice No (e.g. WSH-YYYYMMDD-XXXX) in WIB timezone
 	invoiceNo, _ := body["invoice_no"].(string)
 	if invoiceNo == "" {
 		invoiceNo, _ = body["invoiceNo"].(string)
 	}
 	if invoiceNo == "" {
-		nowStr := time.Now().Format("20060102")
+		nowStr := time.Now().In(wibLocation).Format("20060102")
 		invoiceNo = fmt.Sprintf("WSH-%s-%s", nowStr, uuid.New().String()[:4])
 	}
 
@@ -385,6 +604,21 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	notes, _ := body["notes"].(string)
 
+	// Extract selected services & retail items early so pure retail orders are classified accurately
+	selectedServicesRaw, ok := body["selected_services"].([]interface{})
+	if !ok {
+		selectedServicesRaw, _ = body["selectedServices"].([]interface{})
+	}
+	retailItemsRaw, ok := body["retail_items"].([]interface{})
+	if !ok {
+		retailItemsRaw, _ = body["retailItems"].([]interface{})
+	}
+
+	rawBaseAmount, _ := getFloat(body["base_amount"])
+	if rawBaseAmount == 0 {
+		rawBaseAmount, _ = getFloat(body["baseAmount"])
+	}
+
 	// Determine order type
 	orderType := "laundry_only"
 	if ot, ok := body["order_type"].(string); ok && ot != "" {
@@ -395,6 +629,25 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	serviceName, _ := body["service_name"].(string)
 	if serviceName == "" {
 		serviceName, _ = body["serviceName"].(string)
+	}
+
+	// Extract laundry weight & unit price
+	weightKg, _ := getFloat(body["weight_kg"])
+	if weightKg == 0 {
+		weightKg, _ = getFloat(body["weightKg"])
+	}
+	if weightKg < 0 || weightKg > 1000 || math.IsNaN(weightKg) || math.IsInf(weightKg, 0) {
+		utils.RespondError(w, http.StatusBadRequest, "Berat cucian (weight_kg) tidak valid. Harus antara 0 dan 1000 kg.")
+		return
+	}
+	unitPrice, _ := getFloat(body["unit_price"])
+	if unitPrice == 0 {
+		unitPrice, _ = getFloat(body["unitPrice"])
+	}
+
+	// Auto-detect pure retail sale (no laundry services, has retail products, weight 0)
+	if orderType != "retail_only" && len(selectedServicesRaw) == 0 && len(retailItemsRaw) > 0 && weightKg == 0 && (rawBaseAmount == 0 || isPureRetailServiceName(serviceName)) {
+		orderType = "retail_only"
 	}
 
 	// Calculate completion estimate
@@ -425,6 +678,17 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			soapOption = "bring_own"
 		}
 	}
+	if orderType != "retail_only" && soapOption != "shop_soap" {
+		for _, itRaw := range retailItemsRaw {
+			if itMap, ok := itRaw.(map[string]interface{}); ok {
+				parsed := parseRetailItemPayload(itMap)
+				if parsed.Qty > 0 && isSoapRetailName(parsed.ProdName) {
+					soapOption = "shop_soap"
+					break
+				}
+			}
+		}
+	}
 	perfumeOption, _ := body["perfume_option"].(string)
 	if perfumeOption == "" {
 		perfumeOption, _ = body["perfumeOption"].(string)
@@ -441,11 +705,7 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	if orderType == "laundry_only" {
 		isDrop := isDropOffText(orderType) || isDropOffText(serviceName)
 		if !isDrop {
-			rawServices, ok := body["selected_services"].([]interface{})
-			if !ok {
-				rawServices, _ = body["selectedServices"].([]interface{})
-			}
-			for _, sRaw := range rawServices {
+			for _, sRaw := range selectedServicesRaw {
 				if sMap, ok := sRaw.(map[string]interface{}); ok {
 					sName, _ := sMap["name"].(string)
 					sCat, _ := sMap["category"].(string)
@@ -473,52 +733,46 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		dropOffType = "drop_off"
 	}
 
-	// Extract laundry weight & unit price
-	weightKg, _ := getFloat(body["weight_kg"])
-	if weightKg == 0 {
-		weightKg, _ = getFloat(body["weightKg"])
+	productionStatus := "received"
+	var completedAtPtr *time.Time
+	requestedStatus, _ := body["status"].(string)
+	if requestedStatus == "" {
+		requestedStatus, _ = body["production_status"].(string)
 	}
-	if weightKg < 0 || weightKg > 1000 || math.IsNaN(weightKg) || math.IsInf(weightKg, 0) {
-		utils.RespondError(w, http.StatusBadRequest, "Berat cucian (weight_kg) tidak valid. Harus antara 0 dan 1000 kg.")
-		return
-	}
-	unitPrice, _ := getFloat(body["unit_price"])
-	if unitPrice == 0 {
-		unitPrice, _ = getFloat(body["unitPrice"])
+	if orderType == "retail_only" || (requestedStatus == "completed" && len(selectedServicesRaw) == 0 && len(retailItemsRaw) > 0) {
+		productionStatus = "completed"
+		nowCompleted := time.Now()
+		completedAtPtr = &nowCompleted
 	}
 
-	// Insert order header
-	_, err = tx.Exec(r.Context(), `
+	// Insert order header and capture exact DB created_at timestamp
+	var createdAt time.Time
+	err = tx.QueryRow(r.Context(), `
 		INSERT INTO orders (
 			id, invoice_no, tracking_token, customer_id, customer_name, customer_phone, customer_address,
 			cashier_id, cashier_name, order_type, production_status, payment_status,
 			subtotal, discount_amount, total_amount, amount_paid, change_amount,
-			notes, created_at, estimated_completion_at,
+			notes, created_at, estimated_completion_at, completed_at,
 			payment_method, iron_option, soap_option, perfume_option, drop_off_type, is_express, weight_kg
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'received', $11,
-			$12, $13, $14, $15, $16, $17, NOW(), $18,
-			$19, $20, $21, $22, $23, $24, $25
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+			$13, $14, $15, $16, $17, $18, NOW(), $19, $20,
+			$21, $22, $23, $24, $25, $26, $27
 		)
+		RETURNING created_at
 	`, orderID, invoiceNo, trackingToken, customerIDPtr, customerName, customerPhone, customerAddress,
-		cashierID, cashierName, orderType, paymentStatus,
+		cashierID, cashierName, orderType, productionStatus, paymentStatus,
 		subtotal, discount, totalAmount, amountPaid, change,
-		notes, estCompletion,
+		notes, estCompletion, completedAtPtr,
 		paymentMethod, ironOption, soapOption, perfumeOption, dropOffType, isExpress, weightKg,
-	)
+	).Scan(&createdAt)
 	if err != nil {
 		log.Printf("❌ ERROR inserting order header %s: %v", orderID, err)
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal membuat nota pesanan: "+err.Error())
 		return
 	}
 
-	// 4. Save Laundry Services (Breakdown if selected_services exists, otherwise single primary service)
-
-	selectedServicesRaw, ok := body["selected_services"].([]interface{})
-	if !ok {
-		selectedServicesRaw, _ = body["selectedServices"].([]interface{})
-	}
-
+	// 4. Save Laundry Services (only for laundry/drop-off orders, NEVER insert fake service row for pure retail)
 	if len(selectedServicesRaw) > 0 {
 		for _, sRaw := range selectedServicesRaw {
 			sMap, ok := sRaw.(map[string]interface{})
@@ -527,6 +781,9 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			}
 			sID, _ := sMap["id"].(string)
 			sName, _ := sMap["name"].(string)
+			if orderType == "retail_only" && isPureRetailServiceName(sName) {
+				continue
+			}
 			sQty, _ := getFloat(sMap["quantity"])
 			if sQty == 0 {
 				sQty = 1
@@ -572,13 +829,10 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-	} else if serviceName != "" {
-		baseAmount, _ := getFloat(body["base_amount"])
+	} else if serviceName != "" && orderType != "retail_only" && !isPureRetailServiceName(serviceName) {
+		baseAmount := rawBaseAmount
 		if baseAmount == 0 {
-			baseAmount, _ = getFloat(body["baseAmount"])
-			if baseAmount == 0 {
-				baseAmount = subtotal
-			}
+			baseAmount = subtotal
 		}
 		itemSubtotal := baseAmount
 		itemQty := weightKg
@@ -604,9 +858,10 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 5. Save Retail Items & Deduct Stock
-	retailItemsRaw, ok := body["retail_items"].([]interface{})
-	if !ok {
-		retailItemsRaw, _ = body["retailItems"].([]interface{})
+	var calculatedRetailTotal float64
+	saleMutationNote := "Penjualan kasir retail"
+	if orderType != "retail_only" {
+		saleMutationNote = "Tambahan retail nota laundry"
 	}
 
 	for _, itRaw := range retailItemsRaw {
@@ -614,81 +869,44 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			continue
 		}
-		prodID, _ := itMap["id"].(string)
-		if prodID == "" {
-			prodID, _ = itMap["itemId"].(string)
-			if prodID == "" {
-				prodID, _ = itMap["product_id"].(string)
-			}
-		}
-		prodName, _ := itMap["name"].(string)
-		if prodName == "" {
-			prodName, _ = itMap["item_name"].(string)
-		}
-		qty, _ := getFloat(itMap["quantity"])
-		if qty == 0 {
-			qty, _ = getFloat(itMap["qty"])
-		}
-		price, _ := getFloat(itMap["selling_price"])
-		if price == 0 {
-			price, _ = getFloat(itMap["sellingPrice"])
-			if price == 0 {
-				price, _ = getFloat(itMap["price"])
-				if price == 0 {
-					price, _ = getFloat(itMap["unit_price"])
-					if price == 0 {
-						price, _ = getFloat(itMap["unitPrice"])
-					}
-				}
-			}
-		}
-		itemSubtotal, _ := getFloat(itMap["subtotal"])
-		if itemSubtotal == 0 {
-			itemSubtotal, _ = getFloat(itMap["total_price"])
-			if itemSubtotal == 0 {
-				itemSubtotal, _ = getFloat(itMap["totalPrice"])
-				if itemSubtotal == 0 {
-					itemSubtotal = qty * price
-				}
-			}
+		parsed := parseRetailItemPayload(itMap)
+		if parsed.Qty <= 0 {
+			continue
 		}
 
-		if qty > 0 {
-			rItemID := "itm_" + uuid.New().String()
-			var validProdID *string
-			if prodID != "" {
-				var dbProdID string
-				if err := tx.QueryRow(r.Context(), `SELECT id FROM products WHERE id = $1 OR sku = $1 OR barcode = $1 LIMIT 1`, prodID).Scan(&dbProdID); err == nil && dbProdID != "" {
-					validProdID = &dbProdID
-				}
-			}
+		rItemID := "itm_" + uuid.New().String()
+		validProdID, unitCostPrice, dbSellPrice := resolveProductTx(r.Context(), tx, parsed.ProdID, parsed.ProdName)
+		if parsed.UnitPrice <= 0 && parsed.ItemSubtotal <= 0 && dbSellPrice > 0 {
+			parsed.UnitPrice = dbSellPrice
+			parsed.ItemSubtotal = parsed.Qty * dbSellPrice
+		}
 
-			_, err = tx.Exec(r.Context(), `
-				INSERT INTO order_items (id, order_id, item_type, product_id, item_name, qty, unit, unit_price, subtotal)
-				VALUES ($1, $2, 'product', $3, $4, $5, 'pcs', $6, $7)
-			`, rItemID, orderID, validProdID, prodName, qty, price, itemSubtotal)
-			if err != nil {
-				log.Printf("❌ ERROR inserting retail item in CreateOrder for order %s: %v", orderID, err)
-				utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat item retail pesanan: "+err.Error())
-				return
-			}
+		_, err = tx.Exec(r.Context(), `
+			INSERT INTO order_items (id, order_id, item_type, product_id, item_name, qty, unit, unit_cost_price, unit_price, subtotal)
+			VALUES ($1, $2, 'product', $3, $4, $5, 'pcs', $6, $7, $8)
+		`, rItemID, orderID, validProdID, parsed.ProdName, parsed.Qty, unitCostPrice, parsed.UnitPrice, parsed.ItemSubtotal)
+		if err != nil {
+			log.Printf("❌ ERROR inserting retail item in CreateOrder for order %s: %v", orderID, err)
+			utils.RespondError(w, http.StatusInternalServerError, "Gagal mencatat item retail pesanan: "+err.Error())
+			return
+		}
+		calculatedRetailTotal += parsed.ItemSubtotal
 
-			// Deduct inventory stock & record mutation if product exists in database
-			if validProdID != nil {
-				var remaining float64
-				err = tx.QueryRow(r.Context(), `
-					UPDATE products 
-					SET current_stock = GREATEST(0, current_stock - $1), updated_at = NOW() 
-					WHERE id = $2 
-					RETURNING current_stock
-				`, qty, *validProdID).Scan(&remaining)
+		// Deduct inventory stock & record mutation if product exists in database
+		if validProdID != nil {
+			var remaining float64
+			err = tx.QueryRow(r.Context(), `
+				UPDATE products 
+				SET current_stock = GREATEST(0, current_stock - $1), updated_at = NOW() 
+				WHERE id = $2 
+				RETURNING current_stock
+			`, parsed.Qty, *validProdID).Scan(&remaining)
 
-				if err == nil {
-					_, _ = tx.Exec(r.Context(), `
-						INSERT INTO stock_mutations (id, product_id, mutation_type, qty_change, remaining_stock, reference_id, notes, created_by_user_id)
-						VALUES ($1, $2, 'sale', $3, $4, $5, 'Penjualan kasir retail', $6)
-					`, uuid.New().String(), *validProdID, -qty, remaining, invoiceNo, cashierID)
-				}
+			if err == nil {
+				_, _ = tx.Exec(r.Context(), `
+					INSERT INTO stock_mutations (id, product_id, mutation_type, qty_change, remaining_stock, reference_id, notes, created_by_user_id)
+					VALUES ($1, $2, 'out_sale', $3, $4, $5, $6, $7)
+				`, uuid.New().String(), *validProdID, -parsed.Qty, remaining, invoiceNo, saleMutationNote, cashierID)
 			}
 		}
 	}
@@ -719,8 +937,8 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Trigger automated WhatsApp notification worker for 'received' status
-	if h.WA != nil && customerPhone != "" {
+	// Trigger automated WhatsApp notification worker for 'received' laundry orders
+	if h.WA != nil && customerPhone != "" && orderType != "retail_only" {
 		newOrderID := orderID
 		utils.SafeGo("whatsapp-received-notification", func() {
 			if notifyErr := h.DispatchStatusNotification(newOrderID, "received"); notifyErr != nil {
@@ -740,13 +958,16 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		"tracking_token": trackingToken,
 		"tracking_url":   fmt.Sprintf("https://washlylaundry.my.id/track?token=%s", trackingToken),
 		"total_amount":   totalAmount,
-		"status":         "received",
+		"retail_total":   calculatedRetailTotal,
+		"order_type":     orderType,
+		"status":         productionStatus,
 		"payment_status": paymentStatus,
+		"created_at":     createdAt,
 		"message":        "Pesanan berhasil dibuat.",
 	})
 }
 
-// UpdateOrderStatus transitions laundry production status (received -> washing -> drying -> ironing -> ready -> completed)
+// UpdateOrderStatus transitions laundry production status and reconciles retail stock on cancel/reactivate
 func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var req struct {
@@ -754,6 +975,24 @@ func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request)
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Status == "" {
 		utils.RespondError(w, http.StatusBadRequest, "Status pesanan tidak valid.")
+		return
+	}
+
+	tx, err := h.DB.Pool.Begin(r.Context())
+	if err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal memulai transaksi pembaruan status.")
+		return
+	}
+	defer tx.Rollback(r.Context())
+
+	var oldStatus, invoiceNo string
+	err = tx.QueryRow(r.Context(), `SELECT production_status, invoice_no FROM orders WHERE id = $1 FOR UPDATE`, id).Scan(&oldStatus, &invoiceNo)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			utils.RespondError(w, http.StatusNotFound, "Pesanan tidak ditemukan.")
+			return
+		}
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal membaca status pesanan.")
 		return
 	}
 
@@ -765,16 +1004,78 @@ func (h *OrderHandler) UpdateOrderStatus(w http.ResponseWriter, r *http.Request)
 		query = `UPDATE orders SET production_status = $1 WHERE id = $2`
 	}
 
-	result, err := h.DB.Pool.Exec(r.Context(), query, req.Status, id)
-
-	if err != nil {
+	if _, err = tx.Exec(r.Context(), query, req.Status, id); err != nil {
 		log.Printf("❌ ERROR UpdateOrderStatus id=%s status=%s: %v", id, req.Status, err)
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui status pesanan: "+err.Error())
 		return
 	}
 
-	if result.RowsAffected() == 0 {
-		utils.RespondError(w, http.StatusNotFound, "Pesanan tidak ditemukan.")
+	// Reconcile retail stock when canceling or reactivating an order
+	if (oldStatus != "canceled" && req.Status == "canceled") || (oldStatus == "canceled" && req.Status != "canceled") {
+		currentUser := middleware.GetUserFromContext(r.Context())
+		var cashierID *string
+		if currentUser != nil {
+			cashierID = &currentUser.ID
+		}
+
+		prodQtys := make(map[string]float64)
+		itemRows, qErr := tx.Query(r.Context(), `
+			SELECT COALESCE(oi.product_id, p.id), oi.qty
+			FROM order_items oi
+			LEFT JOIN LATERAL (
+				SELECT id FROM products
+				WHERE oi.product_id IS NULL AND LOWER(TRIM(name)) = LOWER(TRIM(oi.item_name))
+				ORDER BY is_active DESC, updated_at DESC
+				LIMIT 1
+			) p ON TRUE
+			WHERE oi.order_id = $1
+			  AND (LOWER(TRIM(oi.item_type)) IN ('product', 'retail', 'barang', 'produk') OR oi.product_id IS NOT NULL)
+			  AND COALESCE(oi.product_id, p.id) IS NOT NULL
+		`, id)
+		if qErr == nil {
+			for itemRows.Next() {
+				var pID string
+				var q float64
+				if sErr := itemRows.Scan(&pID, &q); sErr == nil && pID != "" && q > 0 {
+					prodQtys[pID] += q
+				}
+			}
+			itemRows.Close()
+		}
+
+		for pid, qty := range prodQtys {
+			if req.Status == "canceled" {
+				var remaining float64
+				if uErr := tx.QueryRow(r.Context(), `
+					UPDATE products
+					SET current_stock = current_stock + $1, updated_at = NOW()
+					WHERE id = $2
+					RETURNING current_stock
+				`, qty, pid).Scan(&remaining); uErr == nil {
+					_, _ = tx.Exec(r.Context(), `
+						INSERT INTO stock_mutations (id, product_id, mutation_type, qty_change, remaining_stock, reference_id, notes, created_by_user_id)
+						VALUES ($1, $2, 'in', $3, $4, $5, 'Pengembalian stok (pembatalan nota)', $6)
+					`, uuid.New().String(), pid, qty, remaining, invoiceNo, cashierID)
+				}
+			} else {
+				var remaining float64
+				if uErr := tx.QueryRow(r.Context(), `
+					UPDATE products
+					SET current_stock = GREATEST(0, current_stock - $1), updated_at = NOW()
+					WHERE id = $2
+					RETURNING current_stock
+				`, qty, pid).Scan(&remaining); uErr == nil {
+					_, _ = tx.Exec(r.Context(), `
+						INSERT INTO stock_mutations (id, product_id, mutation_type, qty_change, remaining_stock, reference_id, notes, created_by_user_id)
+						VALUES ($1, $2, 'out_sale', $3, $4, $5, 'Pengurangan stok (aktivasi ulang nota)', $6)
+					`, uuid.New().String(), pid, -qty, remaining, invoiceNo, cashierID)
+				}
+			}
+		}
+	}
+
+	if err := tx.Commit(r.Context()); err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal menyimpan perubahan status pesanan.")
 		return
 	}
 
@@ -1074,11 +1375,20 @@ func (h *OrderHandler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var existingInvoiceNo string
-	err := h.DB.Pool.QueryRow(r.Context(), `SELECT invoice_no FROM orders WHERE id = $1`, id).Scan(&existingInvoiceNo)
+	var existingInvoiceNo, existingStatus, existingOrderType, existingSoapOption string
+	err := h.DB.Pool.QueryRow(r.Context(), `SELECT invoice_no, production_status, order_type, COALESCE(soap_option, 'bring_own') FROM orders WHERE id = $1`, id).Scan(&existingInvoiceNo, &existingStatus, &existingOrderType, &existingSoapOption)
 	if err != nil {
 		utils.RespondError(w, http.StatusNotFound, "Pesanan tidak ditemukan.")
 		return
+	}
+
+	selectedServicesRaw, hasServices := body["selected_services"].([]interface{})
+	if !hasServices {
+		selectedServicesRaw, hasServices = body["selectedServices"].([]interface{})
+	}
+	retailItemsRaw, hasRetail := body["retail_items"].([]interface{})
+	if !hasRetail {
+		retailItemsRaw, hasRetail = body["retailItems"].([]interface{})
 	}
 
 	customerName, _ := body["customer_name"].(string)
@@ -1102,9 +1412,17 @@ func (h *OrderHandler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 	if orderType == "" {
 		orderType, _ = body["orderType"].(string)
 		if orderType == "" {
-			orderType = "laundry_only"
+			if existingOrderType != "" {
+				orderType = existingOrderType
+			} else {
+				orderType = "laundry_only"
+			}
 		}
 	}
+	if hasServices && len(selectedServicesRaw) == 0 && hasRetail && len(retailItemsRaw) > 0 && weightKg == 0 {
+		orderType = "retail_only"
+	}
+
 	dropOffType, _ := body["drop_off_type"].(string)
 	if dropOffType == "" {
 		dropOffType, _ = body["dropOffType"].(string)
@@ -1123,6 +1441,35 @@ func (h *OrderHandler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 	ironOption, _ := body["iron_option"].(bool)
 	if !ironOption {
 		ironOption, _ = body["ironOption"].(bool)
+	}
+	soapOption, _ := body["soap_option"].(string)
+	if soapOption == "" {
+		soapOption, _ = body["soapOption"].(string)
+	}
+	if soapOption == "" {
+		if hasRetail {
+			hasSoapItem := false
+			for _, itRaw := range retailItemsRaw {
+				if itMap, ok := itRaw.(map[string]interface{}); ok {
+					parsed := parseRetailItemPayload(itMap)
+					if parsed.Qty > 0 && isSoapRetailName(parsed.ProdName) {
+						hasSoapItem = true
+						break
+					}
+				}
+			}
+			if hasSoapItem {
+				soapOption = "shop_soap"
+			} else if existingSoapOption != "" {
+				soapOption = existingSoapOption
+			} else {
+				soapOption = "bring_own"
+			}
+		} else if existingSoapOption != "" {
+			soapOption = existingSoapOption
+		} else {
+			soapOption = "bring_own"
+		}
 	}
 
 	subtotal, _ := getFloat(body["subtotal"])
@@ -1200,39 +1547,40 @@ func (h *OrderHandler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 			iron_option = $13,
 			drop_off_type = $14,
 			is_express = $15,
-			weight_kg = $16
-		WHERE id = $17
+			weight_kg = $16,
+			soap_option = $17
+		WHERE id = $18
 	`, customerName, customerPhone, customerAddress, orderType, paymentStatus, paymentMethod,
-		subtotal, discount, totalAmount, amountPaid, change, notes, ironOption, dropOffType, isExpress, weightKg, id)
+		subtotal, discount, totalAmount, amountPaid, change, notes, ironOption, dropOffType, isExpress, weightKg, soapOption, id)
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui header pesanan: "+err.Error())
 		return
 	}
 
-	// Update items if selected_services or retail_items provided
-	selectedServicesRaw, hasServices := body["selected_services"].([]interface{})
-	if !hasServices {
-		selectedServicesRaw, hasServices = body["selectedServices"].([]interface{})
-	}
-	retailItemsRaw, hasRetail := body["retail_items"].([]interface{})
-	if !hasRetail {
-		retailItemsRaw, hasRetail = body["retailItems"].([]interface{})
-	}
+	var updatedRetailTotal float64
 
 	if hasServices || hasRetail {
-		// 1. Reconcile retail product stock mutations if retail items were submitted
-		if hasRetail {
+		// 1. Reconcile retail product stock mutations if retail items were submitted on a non-canceled order
+		if hasRetail && existingStatus != "canceled" {
 			oldProdQtys := make(map[string]float64)
-			prevRows, err := tx.Query(r.Context(), `
-				SELECT product_id, qty 
-				FROM order_items 
-				WHERE order_id = $1 AND item_type = 'product' AND product_id IS NOT NULL
+			prevRows, qErr := tx.Query(r.Context(), `
+				SELECT COALESCE(oi.product_id, p.id), oi.qty
+				FROM order_items oi
+				LEFT JOIN LATERAL (
+					SELECT id FROM products
+					WHERE oi.product_id IS NULL AND LOWER(TRIM(name)) = LOWER(TRIM(oi.item_name))
+					ORDER BY is_active DESC, updated_at DESC
+					LIMIT 1
+				) p ON TRUE
+				WHERE oi.order_id = $1
+				  AND (LOWER(TRIM(oi.item_type)) IN ('product', 'retail', 'barang', 'produk') OR oi.product_id IS NOT NULL)
+				  AND COALESCE(oi.product_id, p.id) IS NOT NULL
 			`, id)
-			if err == nil {
+			if qErr == nil {
 				for prevRows.Next() {
 					var pID string
 					var q float64
-					if err := prevRows.Scan(&pID, &q); err == nil && pID != "" {
+					if sErr := prevRows.Scan(&pID, &q); sErr == nil && pID != "" {
 						oldProdQtys[pID] += q
 					}
 				}
@@ -1245,21 +1593,10 @@ func (h *OrderHandler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 				if !ok {
 					continue
 				}
-				prodID, _ := itMap["id"].(string)
-				if prodID == "" {
-					prodID, _ = itMap["itemId"].(string)
-					if prodID == "" {
-						prodID, _ = itMap["product_id"].(string)
-					}
-				}
-				if prodID != "" {
-					var dbProdID string
-					if err := tx.QueryRow(r.Context(), `SELECT id FROM products WHERE id = $1 OR sku = $1 LIMIT 1`, prodID).Scan(&dbProdID); err == nil && dbProdID != "" {
-						qty, _ := getFloat(itMap["quantity"])
-						if qty == 0 {
-							qty, _ = getFloat(itMap["qty"])
-						}
-						newProdQtys[dbProdID] += qty
+				parsed := parseRetailItemPayload(itMap)
+				if parsed.Qty > 0 {
+					if dbProdID, _, _ := resolveProductTx(r.Context(), tx, parsed.ProdID, parsed.ProdName); dbProdID != nil && *dbProdID != "" {
+						newProdQtys[*dbProdID] += parsed.Qty
 					}
 				}
 			}
@@ -1315,13 +1652,12 @@ func (h *OrderHandler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		_, err = tx.Exec(r.Context(), `DELETE FROM order_items WHERE order_id = $1`, id)
-		if err != nil {
-			utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui rincian pesanan: "+err.Error())
-			return
-		}
-
+		// Scoped replacement of service items and/or product items without wiping unrelated item types
 		if hasServices {
+			if _, err = tx.Exec(r.Context(), `DELETE FROM order_items WHERE order_id = $1 AND item_type = 'service'`, id); err != nil {
+				utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui rincian layanan pesanan: "+err.Error())
+				return
+			}
 			for _, sRaw := range selectedServicesRaw {
 				sMap, ok := sRaw.(map[string]interface{})
 				if !ok {
@@ -1329,6 +1665,9 @@ func (h *OrderHandler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 				}
 				sID, _ := sMap["id"].(string)
 				sName, _ := sMap["name"].(string)
+				if orderType == "retail_only" && isPureRetailServiceName(sName) {
+					continue
+				}
 				sQty, _ := getFloat(sMap["quantity"])
 				if sQty == 0 {
 					sQty = 1
@@ -1364,55 +1703,57 @@ func (h *OrderHandler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 
-				_, _ = tx.Exec(r.Context(), `
+				_, err = tx.Exec(r.Context(), `
 					INSERT INTO order_items (id, order_id, item_type, service_id, item_name, qty, unit, unit_price, subtotal)
 					VALUES ($1, $2, 'service', $3, $4, $5, $6, $7, $8)
 				`, itemID, id, validServiceID, sName, sQty, unit, sPrice, sAmount)
+				if err != nil {
+					utils.RespondError(w, http.StatusInternalServerError, "Gagal menyimpan rincian layanan pesanan: "+err.Error())
+					return
+				}
 			}
 		}
 
 		if hasRetail {
+			if _, err = tx.Exec(r.Context(), `DELETE FROM order_items WHERE order_id = $1 AND item_type = 'product'`, id); err != nil {
+				utils.RespondError(w, http.StatusInternalServerError, "Gagal memperbarui item retail pesanan: "+err.Error())
+				return
+			}
 			for _, itRaw := range retailItemsRaw {
 				itMap, ok := itRaw.(map[string]interface{})
 				if !ok {
 					continue
 				}
-				prodID, _ := itMap["id"].(string)
-				if prodID == "" {
-					prodID, _ = itMap["itemId"].(string)
+				parsed := parseRetailItemPayload(itMap)
+				if parsed.Qty <= 0 {
+					continue
 				}
-				prodName, _ := itMap["name"].(string)
-				qty, _ := getFloat(itMap["quantity"])
-				price, _ := getFloat(itMap["price"])
-				if price == 0 {
-					price, _ = getFloat(itMap["selling_price"])
-					if price == 0 {
-						price, _ = getFloat(itMap["sellingPrice"])
-					}
+
+				rItemID := "itm_" + uuid.New().String()
+				validProdID, unitCostPrice, dbSellPrice := resolveProductTx(r.Context(), tx, parsed.ProdID, parsed.ProdName)
+				if parsed.UnitPrice <= 0 && parsed.ItemSubtotal <= 0 && dbSellPrice > 0 {
+					parsed.UnitPrice = dbSellPrice
+					parsed.ItemSubtotal = parsed.Qty * dbSellPrice
 				}
-				itemSubtotal, _ := getFloat(itMap["subtotal"])
-				if itemSubtotal == 0 {
-					itemSubtotal, _ = getFloat(itMap["totalPrice"])
-					if itemSubtotal == 0 {
-						itemSubtotal = qty * price
-					}
+				_, err = tx.Exec(r.Context(), `
+					INSERT INTO order_items (id, order_id, item_type, product_id, item_name, qty, unit, unit_cost_price, unit_price, subtotal)
+					VALUES ($1, $2, 'product', $3, $4, $5, 'pcs', $6, $7, $8)
+				`, rItemID, id, validProdID, parsed.ProdName, parsed.Qty, unitCostPrice, parsed.UnitPrice, parsed.ItemSubtotal)
+				if err != nil {
+					utils.RespondError(w, http.StatusInternalServerError, "Gagal menyimpan item retail pesanan: "+err.Error())
+					return
 				}
-				if qty > 0 {
-					rItemID := "itm_" + uuid.New().String()
-					var validProdID *string
-					if prodID != "" {
-						var dbProdID string
-						if err := tx.QueryRow(r.Context(), `SELECT id FROM products WHERE id = $1 OR sku = $1 LIMIT 1`, prodID).Scan(&dbProdID); err == nil && dbProdID != "" {
-							validProdID = &dbProdID
-						}
-					}
-					_, _ = tx.Exec(r.Context(), `
-						INSERT INTO order_items (id, order_id, item_type, product_id, item_name, qty, unit, unit_price, subtotal)
-						VALUES ($1, $2, 'product', $3, $4, $5, 'pcs', $6, $7)
-					`, rItemID, id, validProdID, prodName, qty, price, itemSubtotal)
-				}
+				updatedRetailTotal += parsed.ItemSubtotal
 			}
 		}
+	}
+
+	if !hasRetail {
+		_ = tx.QueryRow(r.Context(), `
+			SELECT COALESCE(SUM(CASE WHEN subtotal > 0 THEN subtotal ELSE qty * unit_price END), 0)
+			FROM order_items
+			WHERE order_id = $1 AND item_type = 'product' AND qty > 0
+		`, id).Scan(&updatedRetailTotal)
 	}
 
 	if err := tx.Commit(r.Context()); err != nil {
@@ -1428,21 +1769,96 @@ func (h *OrderHandler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 		"message":        "Pesanan berhasil diperbarui.",
 		"id":             id,
 		"invoice_no":     existingInvoiceNo,
+		"order_type":     orderType,
 		"payment_status": paymentStatus,
 		"payment_method": paymentMethod,
 		"total_amount":   totalAmount,
 		"subtotal":       subtotal,
+		"retail_total":   updatedRetailTotal,
 		"weight_kg":      weightKg,
 	})
 }
 
 func (h *OrderHandler) DeleteOrder(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	_, err := h.DB.Pool.Exec(r.Context(), `DELETE FROM orders WHERE id = $1`, id)
+
+	tx, err := h.DB.Pool.Begin(r.Context())
 	if err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal memulai transaksi hapus pesanan.")
+		return
+	}
+	defer tx.Rollback(r.Context())
+
+	var existingStatus, existingInvoiceNo string
+	err = tx.QueryRow(r.Context(), `SELECT production_status, invoice_no FROM orders WHERE id = $1 FOR UPDATE`, id).Scan(&existingStatus, &existingInvoiceNo)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			utils.RespondError(w, http.StatusNotFound, "Pesanan tidak ditemukan.")
+			return
+		}
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal memeriksa pesanan yang akan dihapus.")
+		return
+	}
+
+	// Restore retail product stock if deleting an active (non-canceled) order
+	if existingStatus != "canceled" {
+		currentUser := middleware.GetUserFromContext(r.Context())
+		var cashierID *string
+		if currentUser != nil {
+			cashierID = &currentUser.ID
+		}
+
+		prodQtys := make(map[string]float64)
+		itemRows, qErr := tx.Query(r.Context(), `
+			SELECT COALESCE(oi.product_id, p.id), oi.qty
+			FROM order_items oi
+			LEFT JOIN LATERAL (
+				SELECT id FROM products
+				WHERE oi.product_id IS NULL AND LOWER(TRIM(name)) = LOWER(TRIM(oi.item_name))
+				ORDER BY is_active DESC, updated_at DESC
+				LIMIT 1
+			) p ON TRUE
+			WHERE oi.order_id = $1
+			  AND (LOWER(TRIM(oi.item_type)) IN ('product', 'retail', 'barang', 'produk') OR oi.product_id IS NOT NULL)
+			  AND COALESCE(oi.product_id, p.id) IS NOT NULL
+		`, id)
+		if qErr == nil {
+			for itemRows.Next() {
+				var pID string
+				var q float64
+				if sErr := itemRows.Scan(&pID, &q); sErr == nil && pID != "" && q > 0 {
+					prodQtys[pID] += q
+				}
+			}
+			itemRows.Close()
+		}
+
+		for pid, qty := range prodQtys {
+			var remaining float64
+			if uErr := tx.QueryRow(r.Context(), `
+				UPDATE products
+				SET current_stock = current_stock + $1, updated_at = NOW()
+				WHERE id = $2
+				RETURNING current_stock
+			`, qty, pid).Scan(&remaining); uErr == nil {
+				_, _ = tx.Exec(r.Context(), `
+					INSERT INTO stock_mutations (id, product_id, mutation_type, qty_change, remaining_stock, reference_id, notes, created_by_user_id)
+					VALUES ($1, $2, 'in', $3, $4, $5, 'Pengembalian stok (hapus nota)', $6)
+				`, uuid.New().String(), pid, qty, remaining, existingInvoiceNo, cashierID)
+			}
+		}
+	}
+
+	if _, err = tx.Exec(r.Context(), `DELETE FROM orders WHERE id = $1`, id); err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal menghapus pesanan.")
 		return
 	}
+
+	if err := tx.Commit(r.Context()); err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Gagal menyelesaikan penghapusan pesanan.")
+		return
+	}
+
 	if h.TrackSecurity != nil && h.TrackSecurity.Cache != nil {
 		h.TrackSecurity.Cache.InvalidateOrder(id)
 	}
@@ -1468,14 +1884,20 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 		todayRetailRev, monthRetailRev                   float64
 		todayRetailQty, monthRetailQty                   float64
 		todayUnpaidRev                                   float64
+		totalRetailRev, totalRetailQty                   float64
+		todayRetailExp, totalRetailExp                   float64
 	)
 
 	query := `
 		WITH bounds AS (
 			SELECT 
+				(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date AS today_date,
 				((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date)::timestamp AT TIME ZONE 'Asia/Jakarta' AS today_start,
 				(((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta')::date + INTERVAL '1 day'))::timestamp AT TIME ZONE 'Asia/Jakarta' AS today_end,
+				(DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta'))::date AS month_start_date,
+				(DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta') + INTERVAL '1 month')::date AS month_end_date,
 				(DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta'))::timestamp AT TIME ZONE 'Asia/Jakarta' AS month_start,
+				(DATE_TRUNC('month', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Jakarta') + INTERVAL '1 month')::timestamp AT TIME ZONE 'Asia/Jakarta' AS month_end,
 				GREATEST(
 					(SELECT MAX(created_at) FROM drop_off_withdrawals),
 					'2026-11-28 00:00:00+07'::timestamptz
@@ -1489,7 +1911,7 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 			),
 			-- 2. Monthly gross revenue (omset)
 			COALESCE(
-				(SELECT SUM(o.total_amount) FROM orders o, bounds b WHERE o.created_at >= b.month_start AND o.production_status != 'canceled'),
+				(SELECT SUM(o.total_amount) FROM orders o, bounds b WHERE o.created_at >= b.month_start AND o.created_at < b.month_end AND o.production_status != 'canceled'),
 				0
 			),
 			-- 3. Cash collected today (from today's orders)
@@ -1528,12 +1950,12 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 					ELSE COALESCE((SELECT SUM(oi.qty) FROM order_items oi WHERE oi.order_id = o.id AND LOWER(oi.unit) = 'kg'), 0) 
 				 END) 
 				 FROM orders o, bounds b 
-				 WHERE o.created_at >= b.month_start 
+				 WHERE o.created_at >= b.month_start AND o.created_at < b.month_end
 				   AND o.production_status != 'canceled'),
 				0
 			),
-			-- 8. Active orders count
-			(SELECT COUNT(*) FROM orders WHERE production_status IN ('received', 'washing', 'drying', 'ironing')),
+			-- 8. Active orders count (exclude pure retail orders)
+			(SELECT COUNT(*) FROM orders WHERE production_status IN ('received', 'washing', 'drying', 'ironing') AND COALESCE(order_type, '') != 'retail_only'),
 			-- 9. Ready orders count
 			(SELECT COUNT(*) FROM orders WHERE production_status = 'ready'),
 			-- 10. Unpaid orders count (all active receivables, excluding canceled)
@@ -1545,11 +1967,10 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 			),
 			-- 12. Low stock items count
 			(SELECT COUNT(*) FROM products WHERE is_active = TRUE AND current_stock <= min_stock_alert),
-			-- 13. Today's expenses (WIB timezone, index-friendly range)
-			COALESCE((SELECT SUM(amount) FROM expenses, bounds b WHERE (date >= b.today_start::date AND date < b.today_end::date) OR (created_at >= b.today_start AND created_at < b.today_end)), 0),
-			-- 14. Monthly expenses
-			COALESCE((SELECT SUM(amount) FROM expenses, bounds b WHERE (date >= b.month_start::date) OR (created_at >= b.month_start)), 0),
-			-- 15. Today drop off count (excluding canceled)
+			-- 13. Today's expenses (exact WIB calendar date, avoids UTC timestamptz::date shift bug)
+			COALESCE((SELECT SUM(amount) FROM expenses, bounds b WHERE date = b.today_date), 0),
+			-- 14. Monthly expenses (exact WIB calendar month)
+			COALESCE((SELECT SUM(amount) FROM expenses, bounds b WHERE date >= b.month_start_date AND date < b.month_end_date), 0),
 			-- 15. Today drop off count (excluding canceled)
 			COALESCE((
 				SELECT COUNT(DISTINCT o.id)
@@ -1588,7 +2009,7 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 				FROM orders o
 				JOIN order_items oi ON oi.order_id = o.id, bounds b
 				LEFT JOIN services s ON (oi.service_id = s.id OR oi.service_id = s.code)
-				WHERE o.created_at >= b.month_start
+				WHERE o.created_at >= b.month_start AND o.created_at < b.month_end
 				  AND o.production_status != 'canceled'
 				  AND oi.item_type != 'product'
 				  AND (
@@ -1604,7 +2025,7 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 				FROM order_items oi
 				JOIN orders o ON oi.order_id = o.id, bounds b
 				LEFT JOIN services s ON (oi.service_id = s.id OR oi.service_id = s.code)
-				WHERE o.created_at >= b.month_start
+				WHERE o.created_at >= b.month_start AND o.created_at < b.month_end
 				  AND o.production_status != 'canceled'
 				  AND oi.item_type != 'product'
 				  AND (
@@ -1614,40 +2035,66 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 					LOWER(COALESCE(s.code, '')) LIKE '%drop%' OR COALESCE(s.code, '') ~* '\m(titip[a-z]*)\M'
 				  )
 			)), 0),
-			-- 19. Today retail sales revenue (excluding canceled)
+			-- 19. Today retail sales revenue (WIB 00:00:00 s.d. 23:59:59, excluding canceled)
 			COALESCE((
-				SELECT SUM(oi.subtotal) 
-				FROM order_items oi 
-				JOIN orders o ON oi.order_id = o.id, bounds b
-				WHERE oi.item_type = 'product' 
+				SELECT SUM(CASE
+					WHEN oi.subtotal > 0 THEN oi.subtotal
+					WHEN oi.unit_price > 0 THEN oi.qty * oi.unit_price
+					WHEN COALESCE(p.selling_price, 0) > 0 THEN oi.qty * p.selling_price
+					ELSE 0
+				END)
+				FROM order_items oi
+				JOIN orders o ON oi.order_id = o.id
+				LEFT JOIN LATERAL (
+					SELECT selling_price FROM products
+					WHERE id = oi.product_id OR (oi.product_id IS NULL AND LOWER(TRIM(name)) = LOWER(TRIM(oi.item_name)))
+					ORDER BY (id = oi.product_id) DESC NULLS LAST, is_active DESC, updated_at DESC
+					LIMIT 1
+				) p ON TRUE, bounds b
+				WHERE (LOWER(TRIM(oi.item_type)) IN ('product', 'retail', 'barang', 'produk') OR oi.product_id IS NOT NULL)
+				  AND oi.qty > 0
 				  AND o.created_at >= b.today_start AND o.created_at < b.today_end
 				  AND o.production_status != 'canceled'
 			), 0),
-			-- 20. Today retail qty sold
+			-- 20. Today retail qty sold (WIB)
 			COALESCE((
-				SELECT SUM(oi.qty) 
-				FROM order_items oi 
+				SELECT SUM(oi.qty)
+				FROM order_items oi
 				JOIN orders o ON oi.order_id = o.id, bounds b
-				WHERE oi.item_type = 'product' 
+				WHERE (LOWER(TRIM(oi.item_type)) IN ('product', 'retail', 'barang', 'produk') OR oi.product_id IS NOT NULL)
+				  AND oi.qty > 0
 				  AND o.created_at >= b.today_start AND o.created_at < b.today_end
 				  AND o.production_status != 'canceled'
 			), 0),
-			-- 21. Monthly retail sales revenue (excluding canceled)
+			-- 21. Monthly retail sales revenue (WIB, excluding canceled)
 			COALESCE((
-				SELECT SUM(oi.subtotal) 
-				FROM order_items oi 
-				JOIN orders o ON oi.order_id = o.id, bounds b
-				WHERE oi.item_type = 'product' 
-				  AND o.created_at >= b.month_start
+				SELECT SUM(CASE
+					WHEN oi.subtotal > 0 THEN oi.subtotal
+					WHEN oi.unit_price > 0 THEN oi.qty * oi.unit_price
+					WHEN COALESCE(p.selling_price, 0) > 0 THEN oi.qty * p.selling_price
+					ELSE 0
+				END)
+				FROM order_items oi
+				JOIN orders o ON oi.order_id = o.id
+				LEFT JOIN LATERAL (
+					SELECT selling_price FROM products
+					WHERE id = oi.product_id OR (oi.product_id IS NULL AND LOWER(TRIM(name)) = LOWER(TRIM(oi.item_name)))
+					ORDER BY (id = oi.product_id) DESC NULLS LAST, is_active DESC, updated_at DESC
+					LIMIT 1
+				) p ON TRUE, bounds b
+				WHERE (LOWER(TRIM(oi.item_type)) IN ('product', 'retail', 'barang', 'produk') OR oi.product_id IS NOT NULL)
+				  AND oi.qty > 0
+				  AND o.created_at >= b.month_start AND o.created_at < b.month_end
 				  AND o.production_status != 'canceled'
 			), 0),
-			-- 22. Monthly retail qty sold
+			-- 22. Monthly retail qty sold (WIB)
 			COALESCE((
-				SELECT SUM(oi.qty) 
-				FROM order_items oi 
+				SELECT SUM(oi.qty)
+				FROM order_items oi
 				JOIN orders o ON oi.order_id = o.id, bounds b
-				WHERE oi.item_type = 'product' 
-				  AND o.created_at >= b.month_start
+				WHERE (LOWER(TRIM(oi.item_type)) IN ('product', 'retail', 'barang', 'produk') OR oi.product_id IS NOT NULL)
+				  AND oi.qty > 0
+				  AND o.created_at >= b.month_start AND o.created_at < b.month_end
 				  AND o.production_status != 'canceled'
 			), 0),
 			-- 23. Today's unpaid portion from today's orders (receivables created today)
@@ -1690,7 +2137,49 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 					LOWER(COALESCE(s.category, '')) LIKE '%drop%' OR COALESCE(s.category, '') ~* '\m(titip[a-z]*)\M' OR
 					LOWER(COALESCE(s.code, '')) LIKE '%drop%' OR COALESCE(s.code, '') ~* '\m(titip[a-z]*)\M'
 				  )
-			)), 0)
+			)), 0),
+			-- 26. Total accumulated retail sales revenue (all-time, excluding canceled)
+			COALESCE((
+				SELECT SUM(CASE
+					WHEN oi.subtotal > 0 THEN oi.subtotal
+					WHEN oi.unit_price > 0 THEN oi.qty * oi.unit_price
+					WHEN COALESCE(p.selling_price, 0) > 0 THEN oi.qty * p.selling_price
+					ELSE 0
+				END)
+				FROM order_items oi
+				JOIN orders o ON oi.order_id = o.id
+				LEFT JOIN LATERAL (
+					SELECT selling_price FROM products
+					WHERE id = oi.product_id OR (oi.product_id IS NULL AND LOWER(TRIM(name)) = LOWER(TRIM(oi.item_name)))
+					ORDER BY (id = oi.product_id) DESC NULLS LAST, is_active DESC, updated_at DESC
+					LIMIT 1
+				) p ON TRUE
+				WHERE (LOWER(TRIM(oi.item_type)) IN ('product', 'retail', 'barang', 'produk') OR oi.product_id IS NOT NULL)
+				  AND oi.qty > 0
+				  AND o.production_status != 'canceled'
+			), 0),
+			-- 27. Total accumulated retail qty sold (all-time, excluding canceled)
+			COALESCE((
+				SELECT SUM(oi.qty)
+				FROM order_items oi
+				JOIN orders o ON oi.order_id = o.id
+				WHERE (LOWER(TRIM(oi.item_type)) IN ('product', 'retail', 'barang', 'produk') OR oi.product_id IS NOT NULL)
+				  AND oi.qty > 0
+				  AND o.production_status != 'canceled'
+			), 0),
+			-- 28. Today's retail stock expense (WIB calendar date)
+			COALESCE((
+				SELECT SUM(amount)
+				FROM expenses, bounds b
+				WHERE date = b.today_date
+				  AND (LOWER(category) = 'retail_stock' OR LOWER(category) LIKE '%retail%' OR LOWER(COALESCE(notes, '')) LIKE '%retail%')
+			), 0),
+			-- 29. Total accumulated retail stock expense (all-time)
+			COALESCE((
+				SELECT SUM(amount)
+				FROM expenses
+				WHERE LOWER(category) = 'retail_stock' OR LOWER(category) LIKE '%retail%' OR LOWER(COALESCE(notes, '')) LIKE '%retail%'
+			), 0)
 	`
 
 	if err := h.DB.Pool.QueryRow(r.Context(), query).Scan(
@@ -1719,6 +2208,10 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 		&todayUnpaidRev,
 		&activeDropCount,
 		&activeDropRev,
+		&totalRetailRev,
+		&totalRetailQty,
+		&todayRetailExp,
+		&totalRetailExp,
 	); err != nil {
 		log.Printf("❌ ERROR querying dashboard summary: %v", err)
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal memuat ringkasan dashboard: "+err.Error())
@@ -1782,6 +2275,14 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 		MonthRetailRevSnake:     monthRetailRev,
 		MonthRetailQty:          monthRetailQty,
 		MonthRetailQtySnake:     monthRetailQty,
+		TotalRetailRevenue:      totalRetailRev,
+		TotalRetailRevSnake:     totalRetailRev,
+		TotalRetailQty:          totalRetailQty,
+		TotalRetailQtySnake:     totalRetailQty,
+		TodayRetailExpense:      todayRetailExp,
+		TodayRetailExpSnake:     todayRetailExp,
+		TotalRetailExpense:      totalRetailExp,
+		TotalRetailExpSnake:     totalRetailExp,
 	}
 
 	utils.RespondJSON(w, http.StatusOK, s)
@@ -1932,25 +2433,46 @@ func (h *OrderHandler) TrackOrder(w http.ResponseWriter, r *http.Request) {
 		h.TrackSecurity.TokenLock.RecordSuccess(o.InvoiceNo)
 	}
 
-	// 8. Fetch items for this order
+	// 8. Fetch items for this order with lateral fallback to catalog selling_price
 	hasDbWeight := o.WeightKg > 0
 	itemRows, err := h.DB.Pool.Query(ctx, `
-		SELECT id, order_id, item_type, service_id, product_id, item_name, qty, unit, unit_cost_price, unit_price, subtotal, COALESCE(notes, '')
-		FROM order_items WHERE order_id = $1
+		SELECT oi.id, oi.order_id, oi.item_type, oi.service_id, COALESCE(oi.product_id, p.id), oi.item_name,
+		       oi.qty, oi.unit, oi.unit_cost_price, oi.unit_price, oi.subtotal, COALESCE(oi.notes, ''),
+		       COALESCE(p.selling_price, 0)
+		FROM order_items oi
+		LEFT JOIN LATERAL (
+			SELECT id, selling_price FROM products
+			WHERE id = oi.product_id OR (oi.product_id IS NULL AND LOWER(TRIM(name)) = LOWER(TRIM(oi.item_name)))
+			ORDER BY (id = oi.product_id) DESC NULLS LAST, is_active DESC, updated_at DESC
+			LIMIT 1
+		) p ON TRUE
+		WHERE oi.order_id = $1
 	`, o.ID)
 	if err == nil {
 		for itemRows.Next() {
 			var it models.OrderItem
 			var sID, pID *string
-			if err := itemRows.Scan(&it.ID, &it.OrderID, &it.ItemType, &sID, &pID, &it.ItemName, &it.Qty, &it.Unit, &it.UnitCostPrice, &it.UnitPrice, &it.Subtotal, &it.Notes); err == nil {
+			var catalogSellingPrice float64
+			if err := itemRows.Scan(&it.ID, &it.OrderID, &it.ItemType, &sID, &pID, &it.ItemName, &it.Qty, &it.Unit, &it.UnitCostPrice, &it.UnitPrice, &it.Subtotal, &it.Notes, &catalogSellingPrice); err == nil {
 				it.ServiceID = sID
 				it.ProductID = pID
-				o.Items = append(o.Items, it)
-
-				if it.ItemType == "product" {
+				if isRetailOrderItem(it.ItemType, it.ProductID, it.ItemName) {
+					it.ItemType = "product"
+					if it.Subtotal <= 0 && it.Qty > 0 && it.UnitPrice > 0 {
+						it.Subtotal = it.Qty * it.UnitPrice
+					}
+					if it.UnitPrice <= 0 && it.Subtotal > 0 && it.Qty > 0 {
+						it.UnitPrice = it.Subtotal / it.Qty
+					}
+					if it.UnitPrice <= 0 && it.Subtotal <= 0 && it.Qty > 0 && catalogSellingPrice > 0 {
+						it.UnitPrice = catalogSellingPrice
+						it.Subtotal = it.Qty * catalogSellingPrice
+					}
+					o.Items = append(o.Items, it)
 					o.RetailItems = append(o.RetailItems, it)
 					o.RetailTotal += it.Subtotal
 				} else {
+					o.Items = append(o.Items, it)
 					if o.ServiceName == "" {
 						o.ServiceName = it.ItemName
 						o.ServiceType = it.ItemName

@@ -21,7 +21,7 @@ import {
   ProductCategoryItem,
   SettingsSubTab,
 } from '../../types';
-import { formatRupiah, formatDateTime } from '../../utils/formatters';
+import { formatRupiah, formatDateTime, toLocalDateString } from '../../utils/formatters';
 import { CurrencyInput } from '../common/CurrencyInput';
 import { PaginationBar } from '../common/PaginationBar';
 import { api } from '../../services/api';
@@ -313,7 +313,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
         try {
           if (onAddExpense) {
             await onAddExpense({
-              date: new Date().toISOString().slice(0, 10),
+              date: toLocalDateString(),
               category: 'Belanja / Restock Stok Retail',
               categoryName: 'Belanja / Restock Stok Retail',
               amount: restockCost,
@@ -321,7 +321,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
             });
           } else {
             await api.addExpense({
-              date: new Date().toISOString().slice(0, 10),
+              date: toLocalDateString(),
               category: 'Belanja / Restock Stok Retail',
               categoryName: 'Belanja / Restock Stok Retail',
               amount: restockCost,
@@ -700,7 +700,7 @@ export const InventoryTab: React.FC<InventoryTabProps> = ({
                       </td>
                       <td className="py-3 px-4 font-bold">
                         <span className={isPositive ? 'text-emerald-700' : 'text-slate-800'}>
-                          {isPositive ? `+${mov.quantity}` : `-${mov.quantity}`}
+                          {isPositive ? `+${Math.abs(mov.quantity)}` : `-${Math.abs(mov.quantity)}`}
                         </span>
                       </td>
                       <td className="py-3 px-4 font-semibold text-slate-700">

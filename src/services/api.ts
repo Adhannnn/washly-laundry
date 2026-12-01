@@ -24,6 +24,13 @@ import {
 } from '../types';
 import { storage } from './storage';
 import { toLocalDateString } from '../utils/formatters';
+import {
+  getOrderRetailSummary,
+  isMisclassifiedRetailServiceName,
+  isPureRetailServiceName,
+  normalizeOrderRetailItems,
+  normalizeStockMovementType,
+} from '../utils/retailMetrics';
 
 const API_URL_KEY = 'washly_backend_api_url';
 
@@ -83,13 +90,23 @@ function parseSafeNumber(val: any, fallback = 0): number {
 }
 
 export function mapOrderFromApi(o: any): LaundryOrder {
+  const cachedInventory = storage.getInventory();
+  const isCanceled = o?.status === 'canceled' || o?.production_status === 'canceled';
+  const normalizedRetailItems: OrderItemRetail[] = normalizeOrderRetailItems(o, cachedInventory);
+  const retailSummary = isCanceled ? null : getOrderRetailSummary(o, cachedInventory);
+  const retailItems: OrderItemRetail[] =
+    normalizedRetailItems.length > 0
+      ? normalizedRetailItems
+      : (retailSummary?.items || []);
+  const weightKg = parseSafeNumber(o.weight_kg ?? o.weightKg, 0);
+
   const rawServices = Array.isArray(o.selectedServices) && o.selectedServices.length > 0
     ? o.selectedServices
     : (Array.isArray(o.items)
         ? o.items.filter((it: any) => it.item_type === 'service')
         : []);
 
-  const selectedServices: SelectedServiceItem[] = rawServices.map((it: any) => {
+  const mappedServices: SelectedServiceItem[] = rawServices.map((it: any) => {
     const qty = Math.max(1, parseSafeNumber(it.quantity ?? it.qty, 1));
     const price = Math.max(0, parseSafeNumber(it.price ?? it.unit_price ?? it.unitPrice, 0));
     let amount = parseSafeNumber(it.amount ?? it.subtotal, NaN);
@@ -117,37 +134,53 @@ export function mapOrderFromApi(o: any): LaundryOrder {
     };
   });
 
-  const rawRetail = Array.isArray(o.retail_items) && o.retail_items.length > 0
-    ? o.retail_items
-    : (Array.isArray(o.retailItems) && o.retailItems.length > 0
-        ? o.retailItems
-        : (Array.isArray(o.items)
-            ? o.items.filter((it: any) => it.item_type === 'product')
-            : []));
-
-  const retailItems: OrderItemRetail[] = rawRetail
-    .map((it: any) => {
-      const quantity = Math.max(1, parseSafeNumber(it.quantity ?? it.qty, 1));
-      const unitPrice = Math.max(0, parseSafeNumber(it.unitPrice ?? it.unit_price ?? it.price ?? it.selling_price ?? it.sellingPrice, 0));
-
-      let totalPrice = parseSafeNumber(it.totalPrice ?? it.total_price ?? it.subtotal, NaN);
-      if (!Number.isFinite(totalPrice) || (totalPrice <= 0 && unitPrice > 0)) {
-        totalPrice = quantity * unitPrice;
-      }
-
-      return {
-        itemId: String(it.itemId || it.product_id || it.service_id || it.id || ''),
-        name: String(it.name || it.item_name || '').trim(),
-        quantity,
-        unitPrice,
-        totalPrice: Number.isFinite(totalPrice) ? totalPrice : 0,
-      };
-    })
-    .filter((it: OrderItemRetail) => it.name !== '' && it.quantity > 0 && Number.isFinite(it.totalPrice));
+  // Buang placeholder service lama ("Penjualan Retail / Minuman") serta item retail yang salah
+  // tercatat sebagai service agar tidak tertukar dengan jasa laundry maupun terhitung ganda.
+  const selectedServices: SelectedServiceItem[] = mappedServices.filter((s) => {
+    if (isMisclassifiedRetailServiceName(s.name, cachedInventory)) {
+      return false;
+    }
+    if (retailItems.length > 0 && weightKg <= 0 && isPureRetailServiceName(s.name)) {
+      return false;
+    }
+    return true;
+  });
 
   const calculatedRetailTotal = retailItems.reduce((sum, item) => sum + item.totalPrice, 0);
-  const rawRetailTotal = parseSafeNumber(o.retail_total ?? o.retailTotal, NaN);
-  const retailTotal = Number.isFinite(rawRetailTotal) && rawRetailTotal > 0 ? rawRetailTotal : calculatedRetailTotal;
+  const retailTotal = isCanceled
+    ? calculatedRetailTotal
+    : (retailSummary?.revenue ?? calculatedRetailTotal);
+
+  const explicitServiceName = String(o.service_name || o.serviceName || '').trim().replace(/\bdropp\b/gi, 'Drop');
+  const rawOrderType = String(o.order_type ?? o.orderType ?? 'laundry_only').trim();
+  const isPureRetail =
+    rawOrderType === 'retail_only' ||
+    (selectedServices.length === 0 &&
+      weightKg <= 0 &&
+      (retailItems.length > 0 || isPureRetailServiceName(explicitServiceName)));
+
+  const resolvedOrderType = isPureRetail ? 'retail_only' : rawOrderType || 'laundry_only';
+  const resolvedBaseAmount = isPureRetail ? 0 : parseSafeNumber(o.base_amount ?? o.baseAmount, 0);
+  const resolvedServiceType = isPureRetail
+    ? 'custom'
+    : String(o.service_type || o.serviceType || (selectedServices[0]?.id ?? ''));
+  const resolvedServiceName = (() => {
+    if (isPureRetail) {
+      return explicitServiceName || 'Penjualan Retail / Minuman';
+    }
+    if (selectedServices.length > 1) {
+      return selectedServices
+        .map((s) => ((s.quantity ?? 1) > 1 ? `${s.quantity}x ${s.name}` : s.name))
+        .filter(Boolean)
+        .join(' + ');
+    }
+    if (explicitServiceName) return explicitServiceName;
+    if (selectedServices.length === 1) {
+      const s = selectedServices[0];
+      return (s.quantity ?? 1) > 1 ? `${s.quantity}x ${s.name}` : s.name;
+    }
+    return 'Layanan Laundry';
+  })();
 
   const paymentMethod: PaymentMethod = (o.payment_method === 'qris' || o.paymentMethod === 'qris') ? 'qris' : 'cash';
 
@@ -157,30 +190,17 @@ export function mapOrderFromApi(o: any): LaundryOrder {
     customerName: String(o.customer_name || o.customerName || ''),
     customerPhone: String(o.customer_phone || o.customerPhone || ''),
     customerAddress: String(o.customer_address || o.customerAddress || ''),
-    orderType: String(o.order_type ?? o.orderType ?? 'laundry_only'),
-    serviceType: String(o.service_type || o.serviceType || (selectedServices[0]?.id ?? '')),
-    serviceName: (() => {
-      const explicitName = String(o.service_name || o.serviceName || '').trim().replace(/\bdropp\b/gi, 'Drop');
-      if (selectedServices.length > 1) {
-        return selectedServices
-          .map((s) => ((s.quantity ?? 1) > 1 ? `${s.quantity}x ${s.name}` : s.name))
-          .filter(Boolean)
-          .join(' + ');
-      }
-      if (explicitName) return explicitName;
-      if (selectedServices.length === 1) {
-        const s = selectedServices[0];
-        return (s.quantity ?? 1) > 1 ? `${s.quantity}x ${s.name}` : s.name;
-      }
-      return 'Layanan Laundry';
-    })(),
+    orderType: resolvedOrderType,
+    order_type: resolvedOrderType,
+    serviceType: resolvedServiceType,
+    serviceName: resolvedServiceName,
     selectedServices,
-    weightKg: parseSafeNumber(o.weight_kg ?? o.weightKg, 0),
-    weight_kg: parseSafeNumber(o.weight_kg ?? o.weightKg, 0),
+    weightKg,
+    weight_kg: weightKg,
     ironWeightKg: parseSafeNumber(o.iron_weight_kg ?? o.ironWeightKg, 0),
     iron_weight_kg: parseSafeNumber(o.iron_weight_kg ?? o.ironWeightKg, 0),
-    unitPrice: parseSafeNumber(o.unit_price ?? o.unitPrice, 0),
-    baseAmount: parseSafeNumber(o.base_amount ?? o.baseAmount, 0),
+    unitPrice: isPureRetail ? 0 : parseSafeNumber(o.unit_price ?? o.unitPrice, 0),
+    baseAmount: resolvedBaseAmount,
     isExpress: Boolean(o.is_express ?? o.isExpress),
     expressFee: parseSafeNumber(o.express_fee ?? o.expressFee, 0),
     dropOffType: o.drop_off_type ?? o.dropOffType ?? 'customer_drop',
@@ -480,11 +500,18 @@ class ApiService {
       method: 'POST',
       body: JSON.stringify(order),
     });
+    const normalizedRetail = normalizeOrderRetailItems({ retailItems: order.retailItems });
+    const calculatedRetailTotal = normalizedRetail.reduce((sum, item) => sum + item.totalPrice, 0);
     const formatted: LaundryOrder = {
       ...order,
       id: data.id,
       invoiceNo: data.invoice_no,
-      createdAt: data.created_at,
+      createdAt: data.created_at || new Date().toISOString(),
+      status: (data.status || order.status || 'received') as OrderStatus,
+      orderType: data.order_type || order.orderType,
+      order_type: data.order_type || order.order_type || order.orderType,
+      retailItems: normalizedRetail,
+      retailTotal: data.retail_total ?? (normalizedRetail.length > 0 ? calculatedRetailTotal : order.retailTotal),
       ironWeightKg: data.iron_weight_kg ?? order.ironWeightKg,
       iron_weight_kg: data.iron_weight_kg ?? (order as any).iron_weight_kg,
     };
@@ -507,6 +534,13 @@ class ApiService {
       method: 'PUT',
       body: JSON.stringify(orderData),
     });
+    const normalizedRetail =
+      orderData.retailItems !== undefined
+        ? normalizeOrderRetailItems({ retailItems: orderData.retailItems })
+        : undefined;
+    const calculatedRetailTotal = normalizedRetail
+      ? normalizedRetail.reduce((sum, item) => sum + item.totalPrice, 0)
+      : undefined;
     const updated: LaundryOrder = {
       ...orderData,
       id: data.id || orderId,
@@ -520,6 +554,8 @@ class ApiService {
       iron_weight_kg: data.iron_weight_kg ?? orderData.iron_weight_kg,
       paymentStatus: data.payment_status ?? orderData.paymentStatus,
       paymentMethod: data.payment_method ?? orderData.paymentMethod,
+      ...(normalizedRetail !== undefined ? { retailItems: normalizedRetail } : {}),
+      retailTotal: data.retail_total ?? calculatedRetailTotal ?? orderData.retailTotal,
     } as LaundryOrder;
     storage.updateOrder(orderId, updated);
     return updated;
@@ -715,18 +751,21 @@ class ApiService {
   async getStockMovements(): Promise<StockMovement[]> {
     const data = await this.request<any[]>('/api/inventory/movements');
     if (Array.isArray(data)) {
-      const mapped = data.map((m) => ({
-        id: m.id,
-        itemId: m.item_id,
-        itemName: m.item_name,
-        type: m.type,
-        quantity: parseFloat(m.quantity) || 0,
-        remainingStock: parseFloat(m.remaining_stock) || 0,
-        costOrPrice: parseFloat(m.cost_or_price) || 0,
-        notes: m.notes,
-        createdAt: m.created_at,
-        orderId: m.order_id,
-      }));
+      const mapped = data.map((m) => {
+        const rawQty = parseFloat(m.quantity ?? m.qty_change) || 0;
+        return {
+          id: m.id,
+          itemId: m.item_id ?? m.product_id ?? '',
+          itemName: m.item_name ?? '',
+          type: normalizeStockMovementType(m.type ?? m.mutation_type, rawQty),
+          quantity: Math.abs(rawQty),
+          remainingStock: parseFloat(m.remaining_stock) || 0,
+          costOrPrice: parseFloat(m.cost_or_price) || 0,
+          notes: m.notes || '',
+          createdAt: m.created_at,
+          orderId: m.order_id ?? m.reference_id,
+        };
+      });
       storage.saveStockMovements(mapped);
       return mapped;
     }
@@ -1108,6 +1147,22 @@ class ApiService {
         todayRetailQty: Number(data.todayRetailQty ?? data.today_retail_qty ?? 0),
         monthRetailRevenue: Number(data.monthRetailRevenue ?? data.month_retail_revenue ?? 0),
         monthRetailQty: Number(data.monthRetailQty ?? data.month_retail_qty ?? 0),
+        totalRetailRevenue:
+          data.totalRetailRevenue !== undefined || data.total_retail_revenue !== undefined
+            ? Number(data.totalRetailRevenue ?? data.total_retail_revenue ?? 0)
+            : undefined,
+        totalRetailQty:
+          data.totalRetailQty !== undefined || data.total_retail_qty !== undefined
+            ? Number(data.totalRetailQty ?? data.total_retail_qty ?? 0)
+            : undefined,
+        todayRetailExpense:
+          data.todayRetailExpense !== undefined || data.today_retail_expense !== undefined
+            ? Number(data.todayRetailExpense ?? data.today_retail_expense ?? 0)
+            : undefined,
+        totalRetailExpense:
+          data.totalRetailExpense !== undefined || data.total_retail_expense !== undefined
+            ? Number(data.totalRetailExpense ?? data.total_retail_expense ?? 0)
+            : undefined,
       };
     }
     return storage.getDashboardSummary();

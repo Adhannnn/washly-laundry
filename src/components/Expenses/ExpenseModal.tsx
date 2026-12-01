@@ -112,7 +112,13 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
       setNotes(typeof initialData.notes === 'string' && initialData.notes !== '[object Object]' ? initialData.notes : '');
     } else {
       setDate(toLocalDateString());
-      setCategory(typeof defaultCategory === 'string' && defaultCategory !== '[object Object]' ? defaultCategory : '');
+      const rawDefaultCat =
+        typeof defaultCategory === 'string' && defaultCategory !== '[object Object]'
+          ? defaultCategory
+          : '';
+      const mappedDefaultCat =
+        EXPENSE_CATEGORIES.find((c) => c.id === rawDefaultCat)?.name || rawDefaultCat;
+      setCategory(mappedDefaultCat);
       setAmount(typeof defaultAmount === 'number' ? defaultAmount : 0);
       setNotes(typeof defaultNotes === 'string' && defaultNotes !== '[object Object]' ? defaultNotes : '');
     }

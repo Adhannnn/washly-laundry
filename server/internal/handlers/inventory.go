@@ -466,9 +466,11 @@ func (h *InventoryHandler) AdjustStock(w http.ResponseWriter, r *http.Request) {
 
 	mutType := "adjustment"
 	if req.Type == "in" || req.Type == "restock" || req.Type == "purchase" {
-		mutType = "purchase"
+		mutType = "in"
+	} else if req.Type == "out_sale" || req.Type == "sale" {
+		mutType = "out_sale"
 	} else if strings.HasPrefix(req.Type, "out") || req.Type == "usage" {
-		mutType = "usage"
+		mutType = "out_wash"
 	}
 
 	_, err = tx.Exec(r.Context(), `
@@ -498,7 +500,7 @@ func (h *InventoryHandler) GetStockMovements(w http.ResponseWriter, r *http.Requ
 		FROM stock_mutations sm
 		JOIN products p ON sm.product_id = p.id
 		ORDER BY sm.created_at DESC
-		LIMIT 100
+		LIMIT 300
 	`)
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal mengambil log mutasi stok.")
