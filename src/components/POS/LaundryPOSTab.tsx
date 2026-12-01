@@ -43,6 +43,7 @@ import { NON_RETAIL_CATEGORIES } from '../../utils/constants';
 import {
   sortRetailProductsWithSoapAndPerfumePriority,
   isIronServiceItem,
+  matchesDropOffText,
 } from '../../utils/orderWorkflow';
 
 interface LaundryPOSTabProps {
@@ -475,9 +476,15 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
       alert(`Stok produk "${item.name}" saat ini habis.`);
       return;
     }
+    const existing = retailItems.find((i) => i.itemId === item.id);
+    if (existing && existing.quantity >= item.stockQuantity) {
+      alert(`Stok produk "${item.name}" hanya tersisa ${item.stockQuantity} ${item.unit || 'pcs'}.`);
+      return;
+    }
     setRetailItems((prev) => {
-      const existing = prev.find((i) => i.itemId === item.id);
-      if (existing) {
+      const found = prev.find((i) => i.itemId === item.id);
+      if (found) {
+        if (found.quantity >= item.stockQuantity) return prev;
         return prev.map((i) =>
           i.itemId === item.id
             ? {
@@ -502,6 +509,14 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   };
 
   const handleUpdateRetailQty = (itemId: string, delta: number) => {
+    if (delta > 0) {
+      const invItem = inventory.find((p) => p.id === itemId);
+      const current = retailItems.find((i) => i.itemId === itemId);
+      if (invItem && current && current.quantity + delta > invItem.stockQuantity) {
+        alert(`Stok produk "${invItem.name}" hanya tersisa ${invItem.stockQuantity} ${invItem.unit || 'pcs'}.`);
+        return;
+      }
+    }
     setRetailItems((prev) => {
       return prev
         .map((i) => {
@@ -689,19 +704,15 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     // Default tidak ada sabun (bawa sendiri), kecuali jika beli sabun dari retail
     const determinedSoapOption: 'shop_soap' | 'bring_own' = hasSoapFromRetail ? 'shop_soap' : 'bring_own';
 
-    // Deteksi apakah pesanan bertipe Drop-Off / Titip dari nama paket, kategori, atau kode
-    const dropOffPattern = /\b(drop[\s_-]?off|drop_off|dropoff|titip(an)?)\b/i;
+    // Deteksi apakah pesanan bertipe Drop-Off / Titip dari nama paket, kategori, kode, atau id
     const isDropOffOrder =
       selectedServices.some((s) => {
-        const sName = (s.name || '').toLowerCase();
-        const sCat = (s.category || '').toLowerCase();
-        const sCode = (s.code || '').toLowerCase();
-        const sDesc = (s.description || '').toLowerCase();
         return (
-          dropOffPattern.test(sName) ||
-          dropOffPattern.test(sCat) ||
-          dropOffPattern.test(sCode) ||
-          dropOffPattern.test(sDesc)
+          matchesDropOffText(s.name) ||
+          matchesDropOffText(s.category) ||
+          matchesDropOffText(s.code) ||
+          matchesDropOffText(s.description) ||
+          matchesDropOffText(s.id)
         );
       });
 

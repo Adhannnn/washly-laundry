@@ -32,7 +32,13 @@ import { api } from '../../services/api';
 import {
   sortRetailProductsWithSoapAndPerfumePriority,
   isIronServiceItem,
+  matchesDropOffText,
 } from '../../utils/orderWorkflow';
+import {
+  isPureRetailOrder,
+  isPureRetailServiceName,
+  normalizeOrderRetailItems,
+} from '../../utils/retailMetrics';
 
 interface EditOrderModalProps {
   order: LaundryOrder;
@@ -117,21 +123,36 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
     return sortRetailProductsWithSoapAndPerfumePriority(valid);
   }, [liveInventory]);
 
-  // Parse existing services on order
+  // Parse existing services on order (never fabricate a fake service for pure retail orders)
   const initialServices: SelectedServiceItem[] = useMemo(() => {
-    if (order.selectedServices && order.selectedServices.length > 0) {
-      return order.selectedServices.map((s) => {
-        // Guarantee unit price is filled from catalog if it was 0
-        let p = s.price;
-        if ((!p || p <= 0) && storeServices.length > 0) {
-          const matched = storeServices.find((cs) => cs.id === s.id || cs.name === s.name);
-          if (matched && matched.base_price > 0) p = matched.base_price;
-        }
-        return { ...s, price: p || s.price || 0 };
-      });
+    if (isPureRetailOrder(order)) {
+      return [];
     }
+
+    if (order.selectedServices && order.selectedServices.length > 0) {
+      return order.selectedServices
+        .filter((s) => s?.name && !isPureRetailServiceName(s.name))
+        .map((s) => {
+          // Guarantee unit price is filled from catalog if it was 0
+          let p = s.price;
+          if ((!p || p <= 0) && storeServices.length > 0) {
+            const matched = storeServices.find((cs) => cs.id === s.id || cs.name === s.name);
+            if (matched && matched.base_price > 0) p = matched.base_price;
+          }
+          return { ...s, price: p || s.price || 0 };
+        });
+    }
+
+    if (isPureRetailServiceName(order.serviceName)) {
+      return [];
+    }
+
     // Fallback if order only had single service header
-    let matchedPrice = order.unitPrice || order.baseAmount || order.totalAmount || 0;
+    const fallbackLaundryTotal = Math.max(
+      0,
+      order.baseAmount || (order.totalAmount || 0) - (order.retailTotal || 0)
+    );
+    let matchedPrice = order.unitPrice || fallbackLaundryTotal || 0;
     if ((!matchedPrice || matchedPrice <= 0) && storeServices.length > 0) {
       const matched = storeServices.find(
         (cs) => cs.id === order.serviceType || cs.name === order.serviceName
@@ -144,7 +165,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
         id: (order.serviceType || 'custom') as any,
         name: order.serviceName || 'Layanan Laundry',
         price: matchedPrice,
-        amount: order.baseAmount || order.totalAmount || matchedPrice,
+        amount: fallbackLaundryTotal || matchedPrice,
         quantity: order.weightKg || 1,
         qtyText: `${order.weightKg || 1} kg`,
         pricingModel: 'per_kg',
@@ -154,10 +175,32 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
 
   const [selectedServices, setSelectedServices] = useState<SelectedServiceItem[]>(initialServices);
 
-  // 5. Retail Items State
-  const [retailItems, setRetailItems] = useState<OrderItemRetail[]>(
-    order.retailItems ? order.retailItems.map((r) => ({ ...r })) : []
-  );
+  // 5. Retail Items State (normalized so unitPrice & totalPrice are never corrupted to 0)
+  const initialRetailItems = useMemo(() => {
+    const normalized = normalizeOrderRetailItems(order);
+    return normalized.map((r) => {
+      if (r.unitPrice > 0) return { ...r };
+      const inv = storeInventory.find(
+        (p) => p.id === r.itemId || p.name.toLowerCase() === r.name.toLowerCase()
+      );
+      const fallbackPrice = inv?.sellingPrice || 0;
+      const unitPrice = fallbackPrice > 0 ? fallbackPrice : r.unitPrice;
+      const totalPrice = r.totalPrice > 0 ? r.totalPrice : Math.round(r.quantity * unitPrice);
+      return { ...r, unitPrice, totalPrice };
+    });
+  }, [order, storeInventory]);
+
+  const originalRetailQtyMap = useMemo(() => {
+    const map = new Map<string, number>();
+    normalizeOrderRetailItems(order).forEach((r) => {
+      if (r.itemId) {
+        map.set(r.itemId, (map.get(r.itemId) || 0) + r.quantity);
+      }
+    });
+    return map;
+  }, [order]);
+
+  const [retailItems, setRetailItems] = useState<OrderItemRetail[]>(initialRetailItems);
 
   // 6. Notes State
   const [notes, setNotes] = useState<string>(order.notes || '');
@@ -296,8 +339,32 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
     setSelectedNewServiceId('');
   };
 
-  // Retail Item Handlers
+  // Retail Item Handlers (with available stock guard accounting for qty already held by this order)
+  const getMaxAllowedRetailQty = (itemId: string): { maxQty: number; availableStock: number; unit: string; name: string } | null => {
+    const inv = storeInventory.find((p) => p.id === itemId);
+    if (!inv) return null;
+    const reservedByOrder = order.status === 'canceled' ? 0 : (originalRetailQtyMap.get(itemId) || 0);
+    const availableStock = Math.max(0, inv.stockQuantity || 0);
+    return {
+      maxQty: availableStock + reservedByOrder,
+      availableStock,
+      unit: inv.unit || 'pcs',
+      name: inv.name,
+    };
+  };
+
   const handleUpdateRetailQty = (itemId: string, delta: number) => {
+    if (delta > 0) {
+      const limit = getMaxAllowedRetailQty(itemId);
+      const currentItem = retailItems.find((r) => r.itemId === itemId);
+      if (limit && currentItem && currentItem.quantity + delta > limit.maxQty) {
+        setErrorMessage(
+          `Stok produk "${limit.name}" hanya tersisa ${limit.availableStock} ${limit.unit} (maks. ${limit.maxQty} ${limit.unit} pada nota ini).`
+        );
+        return;
+      }
+    }
+    setErrorMessage('');
     setRetailItems((prev) =>
       prev
         .map((item) => {
@@ -307,7 +374,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
             return {
               ...item,
               quantity: newQty,
-              totalPrice: newQty * item.unitPrice,
+              totalPrice: Math.round(newQty * item.unitPrice),
             };
           }
           return item;
@@ -321,10 +388,23 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
     const product = storeInventory.find((p) => p.id === selectedNewProductId);
     if (!product) return;
 
+    if ((product.sellingPrice || 0) <= 0) {
+      setErrorMessage(
+        `Harga jual produk "${product.name}" belum diatur (Rp 0). Silakan atur harga jual di menu Stok terlebih dahulu.`
+      );
+      return;
+    }
+
     const existingIdx = retailItems.findIndex((r) => r.itemId === product.id);
     if (existingIdx >= 0) {
       handleUpdateRetailQty(product.id, 1);
     } else {
+      const limit = getMaxAllowedRetailQty(product.id);
+      if (limit && limit.maxQty < 1) {
+        setErrorMessage(`Stok produk "${product.name}" saat ini habis.`);
+        return;
+      }
+      setErrorMessage('');
       const price = product.sellingPrice || 0;
       setRetailItems((prev) => [
         ...prev,
@@ -349,20 +429,30 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
       return;
     }
 
-    if (selectedServices.length === 0) {
-      setErrorMessage('Pesanan harus memiliki minimal 1 paket layanan.');
+    if (selectedServices.length === 0 && retailItems.length === 0) {
+      setErrorMessage('Pesanan harus memiliki minimal 1 paket layanan atau 1 produk retail.');
       return;
     }
 
+    const isRetailOnly = recalculatedServices.length === 0 && retailItems.length > 0;
+
     // Check if Drop-Off from services catalog
-    const dropOffPattern = /\b(drop[\s_-]?off|drop_off|dropoff|titip(an)?)\b/i;
     const isDropOff =
+      !isRetailOnly &&
       recalculatedServices.some((s) => {
-        const sName = (s.name || '').toLowerCase();
-        const sCat = (s.category || '').toLowerCase();
-        const sCode = (s.code || '').toLowerCase();
-        return dropOffPattern.test(sName) || dropOffPattern.test(sCat) || dropOffPattern.test(sCode);
+        return (
+          matchesDropOffText(s.name) ||
+          matchesDropOffText(s.category) ||
+          matchesDropOffText(s.code) ||
+          matchesDropOffText(s.id)
+        );
       });
+
+    const resolvedOrderType = isRetailOnly ? 'retail_only' : isDropOff ? 'drop_off' : 'laundry_only';
+    const resolvedWeight = isRetailOnly
+      ? 0
+      : (weightKg > 0 ? weightKg : (hasIronService && ironWeightKg > 0 ? ironWeightKg : 0));
+    const resolvedIronWeight = !isRetailOnly && hasIronService ? (ironWeightKg > 0 ? ironWeightKg : 0) : 0;
 
     setIsSubmitting(true);
     try {
@@ -370,16 +460,18 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
         customerAddress: customerAddress.trim() || undefined,
-        weightKg: weightKg > 0 ? weightKg : (hasIronService && ironWeightKg > 0 ? ironWeightKg : 0),
-        weight_kg: weightKg > 0 ? weightKg : (hasIronService && ironWeightKg > 0 ? ironWeightKg : 0),
-        ironWeightKg: hasIronService ? (ironWeightKg > 0 ? ironWeightKg : 0) : 0,
-        iron_weight_kg: hasIronService ? (ironWeightKg > 0 ? ironWeightKg : 0) : 0,
-        ironOption: hasIronService,
+        weightKg: resolvedWeight,
+        weight_kg: resolvedWeight,
+        ironWeightKg: resolvedIronWeight,
+        iron_weight_kg: resolvedIronWeight,
+        ironOption: !isRetailOnly && hasIronService,
         selectedServices: recalculatedServices,
-        serviceName: recalculatedServices.map((s) => `${s.quantity || 1}x ${s.name}`).join(' + '),
-        serviceType: recalculatedServices[0]?.id || order.serviceType,
-        unitPrice: recalculatedServices[0]?.price || order.unitPrice,
-        baseAmount,
+        serviceName: isRetailOnly
+          ? 'Penjualan Retail / Minuman'
+          : recalculatedServices.map((s) => `${s.quantity || 1}x ${s.name}`).join(' + '),
+        serviceType: isRetailOnly ? 'custom' : (recalculatedServices[0]?.id || order.serviceType),
+        unitPrice: isRetailOnly ? 0 : (recalculatedServices[0]?.price || order.unitPrice),
+        baseAmount: isRetailOnly ? 0 : baseAmount,
         retailItems,
         retailTotal,
         subtotal,
@@ -389,7 +481,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
         paymentMethod: effectivePaymentMethod,
         amountPaid: effectiveAmountPaid,
         change: effectiveChange,
-        orderType: isDropOff ? 'drop_off' : 'laundry_only',
+        orderType: resolvedOrderType,
+        order_type: resolvedOrderType,
         dropOffType: isDropOff ? 'store_drop' : 'customer_drop',
       };
 

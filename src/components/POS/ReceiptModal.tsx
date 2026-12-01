@@ -15,6 +15,7 @@ import {
   generateWhatsAppReceiptUrl,
 } from '../../utils/formatters';
 import { isIronServiceItem } from '../../utils/orderWorkflow';
+import { isPureRetailOrder } from '../../utils/retailMetrics';
 import { printerService, PrinterState } from '../../services/printerService';
 import { notify } from '../../services/notification';
 
@@ -252,17 +253,20 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                   </div>
                 );
               })
-            ) : (
+            ) : !isPureRetailOrder(order) ? (
               <div className="flex justify-between font-bold text-slate-900">
                 <span>{order.serviceName}</span>
                 <span className="tabular-nums">
                   {formatRupiah(
-                    order.totalAmount -
-                      (order.retailItems?.reduce((acc, item) => acc + (item.totalPrice || (item as any).subtotal || 0), 0) || 0)
+                    Math.max(
+                      0,
+                      order.totalAmount -
+                        (order.retailItems?.reduce((acc, item) => acc + (item.totalPrice || (item as any).subtotal || 0), 0) || 0)
+                    )
                   )}
                 </span>
               </div>
-            )}
+            ) : null}
 
             {/* Retail items */}
             {(() => {

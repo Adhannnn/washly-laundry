@@ -40,17 +40,27 @@ import {
   PaymentMethod,
   PaymentStatus,
   DailyExpense,
+  ProductCategoryItem,
 } from '../../types';
 import {
   formatRupiah,
   formatDate,
   formatDateTime,
   toLocalDateString,
+  shiftWibDateString,
+  getWibMonthBounds,
+  WIB_TIME_ZONE,
 } from '../../utils/formatters';
+import {
+  classifyRetailReportCategory,
+  getOrderRetailSummary,
+  isPureRetailOrder,
+} from '../../utils/retailMetrics';
 
 interface FinancialReportsTabProps {
   orders: LaundryOrder[];
   inventory: InventoryItem[];
+  productCategories?: ProductCategoryItem[];
   storeProfile: StoreProfile;
   onSelectOrder: (order: LaundryOrder) => void;
   expenses?: DailyExpense[];
@@ -58,70 +68,32 @@ interface FinancialReportsTabProps {
 
 type PeriodPreset = 'today' | 'yesterday' | 'last7days' | 'thisMonth' | 'lastMonth' | 'custom';
 
-// Helper to categorize retail items into standard retail groups (Beverage, Soap, Snack, Others)
-const classifyRetailCategory = (category?: string, name?: string): { key: 'beverage' | 'soap' | 'snack' | 'other'; label: string; icon: string } => {
-  const c = (category || '').toLowerCase();
-  const n = (name || '').toLowerCase();
+const formatWibDateLabel = (dateStr: string): string => {
+  if (!dateStr) return '-';
+  return formatDate(`${dateStr}T12:00:00+07:00`);
+};
 
-  // 1. Minuman & Minuman Dingin
-  if (
-    c === 'beverage' || c === 'minuman' || c === 'drink' ||
-    n.includes('aqua') || n.includes('le minerale') || n.includes('minerale') ||
-    n.includes('teh') || n.includes('kopi') || n.includes('larutan') ||
-    n.includes('pocari') || n.includes('cola') || n.includes('fanta') ||
-    n.includes('sprite') || n.includes('air mineral') || n.includes('jus') ||
-    n.includes('nutrisari') || n.includes('nescafe') || n.includes('susu') ||
-    n.includes('frestea') || n.includes('pucuk') || n.includes('cleo') ||
-    n.includes('oasis') || n.includes('ades') || n.includes('minuman')
-  ) {
-    return { key: 'beverage', label: 'Minuman & Minuman Dingin', icon: '🥤' };
-  }
-
-  // 2. Sabun & Deterjen Retail
-  if (
-    c === 'soap' || c === 'sabun' || c === 'detergent' || c === 'parfum' ||
-    n.includes('sabun') || n.includes('deterjen') || n.includes('detergent') ||
-    n.includes('parfum') || n.includes('pewangi') || n.includes('pelicin') ||
-    n.includes('downy') || n.includes('molto') || n.includes('rinso') ||
-    n.includes('daia') || n.includes('boom') || n.includes('attack') ||
-    n.includes('softergent') || n.includes('vanish') || n.includes('soklin') ||
-    n.includes('kispray')
-  ) {
-    return { key: 'soap', label: 'Sabun & Deterjen Retail', icon: '🧼' };
-  }
-
-  // 3. Makanan & Snack
-  if (
-    c === 'snack' || c === 'food' || c === 'makanan' ||
-    n.includes('snack') || n.includes('makanan') || n.includes('chiki') ||
-    n.includes('oreo') || n.includes('mie') || n.includes('indomie') ||
-    n.includes('pop mie') || n.includes('biskuit') || n.includes('roti') ||
-    n.includes('wafer') || n.includes('keripik') || n.includes('taro')
-  ) {
-    return { key: 'snack', label: 'Makanan & Snack', icon: '🍿' };
-  }
-
-  // 4. Barang Retail Lainnya
-  return { key: 'other', label: 'Barang Retail Lainnya', icon: '📦' };
+const formatWibMonthLabel = (monthStr: string): string => {
+  if (!monthStr) return '-';
+  return new Date(`${monthStr}-01T12:00:00+07:00`).toLocaleDateString('id-ID', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: WIB_TIME_ZONE,
+  });
 };
 
 export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
   orders,
   inventory,
+  productCategories = [],
   storeProfile,
   onSelectOrder,
   expenses = [],
 }) => {
-  // Period filter states
+  // Period filter states (WIB)
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset>('thisMonth');
-  const [customStartDate, setCustomStartDate] = useState<string>(() => {
-    const now = new Date();
-    const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
-    return toLocalDateString(firstDay);
-  });
-  const [customEndDate, setCustomEndDate] = useState<string>(() => {
-    return toLocalDateString();
-  });
+  const [customStartDate, setCustomStartDate] = useState<string>(() => getWibMonthBounds().startDateStr);
+  const [customEndDate, setCustomEndDate] = useState<string>(() => toLocalDateString());
 
   // Additional filter states
   const [filterPaymentStatus, setFilterPaymentStatus] = useState<'all' | 'paid' | 'unpaid'>('all');
@@ -156,71 +128,77 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
     return unsub;
   }, []);
 
-  // Calculate Date Bounds
-  const { dateStart, dateEnd, periodLabel } = useMemo(() => {
-    const now = new Date();
-    let start: Date;
-    let end: Date = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  // Calculate Date Bounds strictly in store local time (WIB / UTC+7)
+  const { startDateStr, endDateStr, periodLabel } = useMemo(() => {
+    const todayStr = toLocalDateString();
+    let startStr = todayStr;
+    let endStr = todayStr;
     let label = '';
 
     switch (periodPreset) {
       case 'today': {
-        start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-        label = `Hari Ini (${formatDate(start)})`;
+        startStr = todayStr;
+        endStr = todayStr;
+        label = `Hari Ini (${formatWibDateLabel(todayStr)})`;
         break;
       }
       case 'yesterday': {
-        const y = new Date(now);
-        y.setDate(y.getDate() - 1);
-        start = new Date(y.getFullYear(), y.getMonth(), y.getDate(), 0, 0, 0, 0);
-        end = new Date(y.getFullYear(), y.getMonth(), y.getDate(), 23, 59, 59, 999);
-        label = `Kemarin (${formatDate(start)})`;
+        const yStr = shiftWibDateString(todayStr, -1);
+        startStr = yStr;
+        endStr = yStr;
+        label = `Kemarin (${formatWibDateLabel(yStr)})`;
         break;
       }
       case 'last7days': {
-        start = new Date(now);
-        start.setDate(start.getDate() - 6);
-        start.setHours(0, 0, 0, 0);
-        label = `7 Hari Terakhir (${formatDate(start)} - ${formatDate(end)})`;
+        startStr = shiftWibDateString(todayStr, -6);
+        endStr = todayStr;
+        label = `7 Hari Terakhir (${formatWibDateLabel(startStr)} - ${formatWibDateLabel(endStr)})`;
         break;
       }
       case 'thisMonth': {
-        start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-        label = `Bulan Ini (${start.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })})`;
+        const monthStr = todayStr.slice(0, 7);
+        const bounds = getWibMonthBounds(monthStr);
+        startStr = bounds.startDateStr;
+        endStr = bounds.endDateStr;
+        label = `Bulan Ini (${formatWibMonthLabel(monthStr)})`;
         break;
       }
       case 'lastMonth': {
-        start = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0);
-        end = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
-        label = `Bulan Lalu (${start.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })})`;
+        const [curY, curM] = todayStr.slice(0, 7).split('-').map(Number);
+        const prevDate = new Date(Date.UTC(curY, curM - 2, 1));
+        const prevMonthStr = `${prevDate.getUTCFullYear()}-${String(prevDate.getUTCMonth() + 1).padStart(2, '0')}`;
+        const bounds = getWibMonthBounds(prevMonthStr);
+        startStr = bounds.startDateStr;
+        endStr = bounds.endDateStr;
+        label = `Bulan Lalu (${formatWibMonthLabel(prevMonthStr)})`;
         break;
       }
       case 'custom': {
-        const [sy, sm, sd] = (customStartDate || '2026-01-01').split('-').map(Number);
-        const [ey, em, ed] = (customEndDate || '2026-12-31').split('-').map(Number);
-        start = new Date(sy, sm - 1, sd, 0, 0, 0, 0);
-        end = new Date(ey, em - 1, ed, 23, 59, 59, 999);
-        label = `${formatDate(start)} s/d ${formatDate(end)}`;
+        startStr = customStartDate || '2026-01-01';
+        endStr = customEndDate || todayStr;
+        label = `${formatWibDateLabel(startStr)} s/d ${formatWibDateLabel(endStr)}`;
         break;
       }
       default: {
-        start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+        const bounds = getWibMonthBounds();
+        startStr = bounds.startDateStr;
+        endStr = bounds.endDateStr;
         label = 'Periode Terpilih';
       }
     }
 
-    return { dateStart: start, dateEnd: end, periodLabel: label };
+    return { startDateStr: startStr, endDateStr: endStr, periodLabel: label };
   }, [periodPreset, customStartDate, customEndDate]);
 
-  // Orders strictly within the selected date bounds (unaffected by table search/filter)
+  // Orders strictly within the selected WIB date bounds (unaffected by table search/filter)
   const periodOrders = useMemo(() => {
     return orders.filter((order) => {
-      const orderDate = new Date(order.createdAt);
-      if (orderDate < dateStart || orderDate > dateEnd) return false;
       if (order.status === 'canceled') return false;
-      return true;
+      const orderDateStr = toLocalDateString(order.createdAt);
+      if (!orderDateStr) return false;
+      return orderDateStr >= startDateStr && orderDateStr <= endDateStr;
     });
-  }, [orders, dateStart, dateEnd]);
+  }, [orders, startDateStr, endDateStr]);
 
   // Filter Orders for Table View based on payment, service type, and search query
   const filteredOrders = useMemo(() => {
@@ -235,10 +213,11 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
         return false;
       }
 
-      // Filter Service Type (laundry vs pure retail)
-      const isRetailPure = order.serviceType === 'custom' && (!order.weightKg || order.weightKg === 0);
+      // Filter Service Type (laundry vs retail-containing/pure retail)
+      const isRetailPure = isPureRetailOrder(order);
+      const hasRetailItems = getOrderRetailSummary(order).revenue > 0;
       if (filterServiceType === 'laundry' && isRetailPure) return false;
-      if (filterServiceType === 'retail' && !isRetailPure) return false;
+      if (filterServiceType === 'retail' && !isRetailPure && !hasRetailItems) return false;
 
       // Filter Search
       if (searchQuery.trim()) {
@@ -247,7 +226,10 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
         const matchCustomer = order.customerName.toLowerCase().includes(q);
         const matchPhone = (order.customerPhone || '').includes(q);
         const matchService = (order.serviceName || '').toLowerCase().includes(q);
-        if (!matchInvoice && !matchCustomer && !matchPhone && !matchService) return false;
+        const matchRetail = (order.retailItems || []).some((r) =>
+          (r.name || '').toLowerCase().includes(q)
+        );
+        if (!matchInvoice && !matchCustomer && !matchPhone && !matchService && !matchRetail) return false;
       }
 
       return true;
@@ -266,13 +248,14 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
     return filteredOrders.slice(start, start + itemsPerPage);
   }, [filteredOrders, currentPage, itemsPerPage]);
 
-  // Filter Expenses in Period
+  // Filter Expenses in Period (WIB)
   const filteredExpenses = useMemo(() => {
     return expenses.filter((exp) => {
-      const expDate = new Date(exp.date ? `${exp.date}T00:00:00` : exp.createdAt);
-      return expDate >= dateStart && expDate <= dateEnd;
+      const expDateStr = toLocalDateString(exp.date || exp.createdAt);
+      if (!expDateStr) return false;
+      return expDateStr >= startDateStr && expDateStr <= endDateStr;
     });
-  }, [expenses, dateStart, dateEnd]);
+  }, [expenses, startDateStr, endDateStr]);
 
   // Calculate High-level Financial Metrics (based on periodOrders for accurate store reporting)
   const metrics = useMemo(() => {
@@ -348,26 +331,32 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
         }
       }
 
+      const retailSummary = getOrderRetailSummary(order);
+
       // Weight & Laundry vs Retail
       totalLaundryKg += order.weightKg || 0;
-      totalRetailRevenue += order.retailTotal || 0;
-      totalLaundryRevenue += (order.totalAmount - (order.retailTotal || 0));
+      totalRetailRevenue += retailSummary.revenue;
+      totalLaundryRevenue += Math.max(0, order.totalAmount - retailSummary.revenue);
 
-      // Service breakdown aggregation
-      const svcName = order.serviceName || 'Layanan Umum';
-      const curSvc = serviceBreakdownMap.get(svcName) || { count: 0, kg: 0, revenue: 0 };
-      curSvc.count += 1;
-      curSvc.kg += order.weightKg || 0;
-      curSvc.revenue += order.baseAmount + (order.soapFee || 0) + (order.expressFee || 0) + (order.dropOffFee || 0);
-      serviceBreakdownMap.set(svcName, curSvc);
+      // Service breakdown aggregation (only real laundry orders, never pure retail sales)
+      if (!retailSummary.isPureRetail) {
+        const svcName = order.serviceName || 'Layanan Umum';
+        const curSvc = serviceBreakdownMap.get(svcName) || { count: 0, kg: 0, revenue: 0 };
+        curSvc.count += 1;
+        curSvc.kg += order.weightKg || 0;
+        curSvc.revenue += order.baseAmount + (order.soapFee || 0) + (order.expressFee || 0) + (order.dropOffFee || 0);
+        serviceBreakdownMap.set(svcName, curSvc);
+      }
 
-      // Estimate HPP and track detailed retail breakdown
-      if (order.retailItems && order.retailItems.length > 0) {
-        order.retailItems.forEach((ritem) => {
-          const invItem = inventoryMap.get(ritem.itemId);
-          const catInfo = classifyRetailCategory(invItem?.category, ritem.name);
-          const itemQty = ritem.quantity || 1;
-          const itemRev = ritem.totalPrice || (ritem.unitPrice * itemQty) || 0;
+      // Estimate HPP and track detailed retail breakdown using normalized retailSummary
+      if (retailSummary.items.length > 0) {
+        retailSummary.items.forEach((ritem) => {
+          const invItem =
+            inventoryMap.get(ritem.itemId) ||
+            inventory.find((i) => i.name.toLowerCase() === ritem.name.toLowerCase());
+          const catInfo = classifyRetailReportCategory(ritem.name, invItem?.category, productCategories);
+          const itemQty = ritem.quantity;
+          const itemRev = ritem.totalPrice;
           const unitCost = invItem?.costPrice || 0;
           const itemHpp = unitCost * itemQty;
 
@@ -396,12 +385,12 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
           curProd.cost += itemHpp;
           retailProductMap.set(prodKey, curProd);
         });
-      } else if ((order.retailTotal || 0) > 0) {
-        totalRetailItemsCount += 1;
+      } else if (retailSummary.revenue > 0) {
+        totalRetailItemsCount += retailSummary.itemCount;
         const otherCat = retailCategoryMap.get('other');
         if (otherCat) {
-          otherCat.totalQty += 1;
-          otherCat.totalRevenue += order.retailTotal || 0;
+          otherCat.totalQty += retailSummary.itemCount;
+          otherCat.totalRevenue += retailSummary.revenue;
         }
       }
     });
@@ -463,23 +452,19 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
       netProfit,
       netCashIn,
     };
-  }, [periodOrders, inventory, filteredExpenses]);
+  }, [periodOrders, inventory, productCategories, filteredExpenses]);
 
-  // Today's shift data for cashier closing (independent of page period filter)
+  // Today's shift data for cashier closing in WIB (independent of page period filter)
   const todayShiftData = useMemo(() => {
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    const todayStr = toLocalDateString();
 
     const todayOrders = orders.filter((o) => {
       if (o.status === 'canceled') return false;
-      const d = new Date(o.createdAt);
-      return d >= startOfToday && d <= endOfToday;
+      return toLocalDateString(o.createdAt) === todayStr;
     });
 
     const todayExpenses = expenses.filter((e) => {
-      const d = new Date(e.date ? `${e.date}T00:00:00` : e.createdAt);
-      return d >= startOfToday && d <= endOfToday;
+      return toLocalDateString(e.date || e.createdAt) === todayStr;
     });
 
     let totalGrossRevenue = 0;
@@ -513,7 +498,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
     const cashBalanceInDrawer = cashAmount - totalPeriodExpenses;
 
     return {
-      periodLabel: `Hari Ini (${formatDate(startOfToday)})`,
+      periodLabel: `Hari Ini (${formatWibDateLabel(todayStr)})`,
       totalOrdersCount: todayOrders.length,
       totalLaundryKg,
       totalGrossRevenue,
@@ -621,7 +606,8 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
     };
 
     const rows = filteredOrders.map((ord) => {
-      const retailDetails = (ord.retailItems || [])
+      const retailSummary = getOrderRetailSummary(ord);
+      const retailDetails = retailSummary.items
         .map((it) => `${it.name} (${it.quantity}x)`)
         .join('; ');
 
@@ -640,7 +626,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
         escapeCsv(ord.dropOffFee || 0),
         escapeCsv(ord.expressFee || 0),
         escapeCsv(retailDetails || '-'),
-        escapeCsv(ord.retailTotal || 0),
+        escapeCsv(retailSummary.revenue),
         escapeCsv(ord.discount || 0),
         escapeCsv(ord.totalAmount || 0),
         escapeCsv(ord.paymentMethod.toUpperCase()),
@@ -1595,11 +1581,15 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
 
                     <td className="py-3 px-4 max-w-[260px] break-words">
                       <p className="font-medium text-slate-800 break-words whitespace-normal">{order.serviceName}</p>
-                      {order.retailItems && order.retailItems.length > 0 && (
-                        <p className="text-[10px] text-teal-700 mt-0.5 break-words whitespace-normal">
-                          +{order.retailItems.length} item retail ({formatRupiah(order.retailTotal)})
-                        </p>
-                      )}
+                      {(() => {
+                        const rSum = getOrderRetailSummary(order);
+                        if (rSum.items.length === 0 && rSum.revenue <= 0) return null;
+                        return (
+                          <p className="text-[10px] text-teal-700 mt-0.5 break-words whitespace-normal">
+                            +{rSum.itemCount} item retail ({formatRupiah(rSum.revenue)})
+                          </p>
+                        );
+                      })()}
                     </td>
 
                     <td className="py-3 px-4 text-center">

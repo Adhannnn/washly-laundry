@@ -29,6 +29,7 @@ import {
   isOrderWithdrawn,
   getDropOffResetCheckpoint,
   getLastDropOffWithdrawalTimestamp,
+  getOrderDropOffServiceDisplay,
 } from '../../utils/orderWorkflow';
 import { CurrencyInput } from '../common/CurrencyInput';
 
@@ -414,7 +415,9 @@ export const DropOffCommissionTab: React.FC<DropOffCommissionTabProps> = ({
                           {formatDateIndo(ord.createdAt)} {formatTimeIndo(ord.createdAt)}
                         </td>
                         <td className="py-2.5 px-4 text-slate-700">
-                          {ord.serviceName}
+                          <span className="font-medium text-slate-800 break-words whitespace-normal">
+                            {getOrderDropOffServiceDisplay(ord)}
+                          </span>
                         </td>
                         <td className="py-2.5 px-4 text-right font-bold text-slate-900 tabular-nums whitespace-nowrap">
                           {formatRupiah(dropRevenue)}

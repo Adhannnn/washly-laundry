@@ -498,7 +498,7 @@ func (h *InventoryHandler) GetStockMovements(w http.ResponseWriter, r *http.Requ
 		FROM stock_mutations sm
 		JOIN products p ON sm.product_id = p.id
 		ORDER BY sm.created_at DESC
-		LIMIT 100
+		LIMIT 300
 	`)
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal mengambil log mutasi stok.")

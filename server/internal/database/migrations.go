@@ -336,6 +336,11 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 		ALTER TABLE drop_off_withdrawals ADD COLUMN IF NOT EXISTS order_ids TEXT[];
 		-- Auto-clean all customer phone numbers (strip hyphens and spaces to pure digits)
 		UPDATE customers SET phone = REPLACE(REPLACE(phone, '-', ''), ' ', '') WHERE phone LIKE '%-%' OR phone LIKE '% %';
+		-- Normalisasi data lama yang terlanjur memuat typo "Dropp" (dua huruf p) pada item layanan & katalog
+		UPDATE order_items SET item_name = REGEXP_REPLACE(item_name, '(?i)\bdropp\b', 'Drop', 'g') WHERE item_name ~* '\bdropp\b';
+		UPDATE services SET name = REGEXP_REPLACE(name, '(?i)\bdropp\b', 'Drop', 'g'), code = REPLACE(code, 'DROPP', 'DROP') WHERE name ~* '\bdropp\b' OR code LIKE '%DROPP%';
+		-- Pulihkan unit_price item retail lama yang sempat tersimpan 0 akibat bug Edit Nota sebelumnya
+		UPDATE order_items SET unit_price = subtotal / qty WHERE item_type = 'product' AND unit_price = 0 AND subtotal > 0 AND qty > 0;
 	`)
 
 	// Seed default users if empty

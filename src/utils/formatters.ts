@@ -30,79 +30,128 @@ export const parseThousand = (val: string | undefined | null): number => {
   return digits ? parseInt(digits, 10) : 0;
 };
 
+export const WIB_TIME_ZONE = 'Asia/Jakarta';
+export const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+
 export const formatDate = (dateInput: string | Date): string => {
   if (!dateInput) return '-';
   const d = new Date(dateInput);
+  if (isNaN(d.getTime())) return '-';
   return d.toLocaleDateString('id-ID', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
+    timeZone: WIB_TIME_ZONE,
   });
 };
 
 export const formatDateTime = (dateInput: string | Date): string => {
   if (!dateInput) return '-';
   const d = new Date(dateInput);
+  if (isNaN(d.getTime())) return '-';
   return d.toLocaleDateString('id-ID', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: WIB_TIME_ZONE,
   });
 };
 
+const parseTimestampForWib = (dateInput: string | Date): number => {
+  if (dateInput instanceof Date) {
+    return dateInput.getTime();
+  }
+  const trimmed = dateInput.trim();
+  if (!trimmed) return NaN;
+  const isoLike = trimmed.includes(' ') && !trimmed.includes('T')
+    ? trimmed.replace(' ', 'T')
+    : trimmed;
+  const hasTimezone = /(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(isoLike);
+  const normalized = !hasTimezone && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(isoLike)
+    ? `${isoLike}+07:00`
+    : isoLike;
+  return new Date(normalized).getTime();
+};
+
 /**
- * Mengonversi Date object atau string tanggal ke format YYYY-MM-DD sesuai waktu lokal perangkat (WIB/local).
- * Menghindari timezone shift bug saat menggunakan .toISOString().slice(0, 10).
+ * Mengonversi Date object atau string tanggal ke format YYYY-MM-DD sesuai waktu lokal toko (WIB / UTC+7).
+ * Konsisten di semua perangkat/browser tanpa terpengaruh perbedaan timezone UTC vs lokal.
  */
 export const toLocalDateString = (dateInput?: string | Date | null): string => {
   if (!dateInput) {
-    const d = new Date();
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
+    const wib = new Date(Date.now() + WIB_OFFSET_MS);
+    const year = wib.getUTCFullYear();
+    const month = String(wib.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(wib.getUTCDate()).padStart(2, '0');
     return `${year}-${month}-${day}`;
   }
 
   if (typeof dateInput === 'string') {
     const trimmed = dateInput.trim();
+    if (!trimmed) return '';
     if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
       return trimmed;
     }
   }
 
-  const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
-  if (isNaN(d.getTime())) return '';
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
+  const ts = parseTimestampForWib(dateInput);
+  if (isNaN(ts)) return '';
+  const wib = new Date(ts + WIB_OFFSET_MS);
+  const year = wib.getUTCFullYear();
+  const month = String(wib.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(wib.getUTCDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 };
 
 /**
- * Mengonversi Date object atau string tanggal ke format YYYY-MM sesuai waktu lokal perangkat (WIB/local).
+ * Mengonversi Date object atau string tanggal ke format YYYY-MM sesuai waktu lokal toko (WIB / UTC+7).
  */
 export const toLocalMonthString = (dateInput?: string | Date | null): string => {
   if (!dateInput) {
-    const d = new Date();
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    return `${year}-${month}`;
+    return toLocalDateString().slice(0, 7);
   }
 
   if (typeof dateInput === 'string') {
     const trimmed = dateInput.trim();
-    if (/^\d{4}-\d{2}/.test(trimmed)) {
+    if (/^\d{4}-\d{2}$/.test(trimmed)) {
+      return trimmed;
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
       return trimmed.slice(0, 7);
     }
   }
 
-  const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
-  if (isNaN(d.getTime())) return '';
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  return `${year}-${month}`;
+  const dateStr = toLocalDateString(dateInput);
+  return dateStr ? dateStr.slice(0, 7) : '';
+};
+
+/**
+ * Menggeser tanggal YYYY-MM-DD sebanyak deltaDays hari secara aman tanpa pergeseran timezone.
+ */
+export const shiftWibDateString = (dateStr: string, deltaDays: number): string => {
+  const clean = toLocalDateString(dateStr);
+  if (!clean) return toLocalDateString();
+  const [y, m, d] = clean.split('-').map(Number);
+  const shifted = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  const year = shifted.getUTCFullYear();
+  const month = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(shifted.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+/**
+ * Mengembalikan batas tanggal awal dan akhir (YYYY-MM-DD) untuk bulan YYYY-MM tertentu.
+ */
+export const getWibMonthBounds = (monthStr?: string): { startDateStr: string; endDateStr: string } => {
+  const targetMonth = monthStr && /^\d{4}-\d{2}$/.test(monthStr) ? monthStr : toLocalMonthString();
+  const [y, m] = targetMonth.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return {
+    startDateStr: `${targetMonth}-01`,
+    endDateStr: `${targetMonth}-${String(lastDay).padStart(2, '0')}`,
+  };
 };
 
 export const normalizeWhatsApp = (phone?: string | null): string => {
