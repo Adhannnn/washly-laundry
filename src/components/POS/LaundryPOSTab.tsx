@@ -1986,15 +1986,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                       <span>Scan Qris Sendiri</span>
                     </button>
                   </div>
-                  {isSelfScanResetToCash ? (
-                    <p className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-                      Scan Qris Sendiri dinonaktifkan karena nota memuat layanan lain / retail. Metode otomatis kembali ke Tunai.
-                    </p>
-                  ) : !selfScanEligibility.eligible && totalSelectedCount > 0 ? (
-                    <p className="text-[11px] text-slate-600">
-                      {selfScanEligibility.reason}
-                    </p>
-                  ) : null}
                 </div>
 
                 {/* Cash Calculator & Quick Presets */}
@@ -2293,15 +2284,6 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                     <span>Scan Qris Sendiri</span>
                   </button>
                 </div>
-                {isSelfScanResetToCash ? (
-                  <p className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-                    Scan Qris Sendiri dinonaktifkan karena nota memuat layanan lain / retail. Metode otomatis kembali ke Tunai.
-                  </p>
-                ) : !selfScanEligibility.eligible && totalSelectedCount > 0 ? (
-                  <p className="text-[11px] text-slate-600">
-                    {selfScanEligibility.reason}
-                  </p>
-                ) : null}
 
                 {activePaymentMethod === 'cash' && (
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
