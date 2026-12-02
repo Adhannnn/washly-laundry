@@ -24,6 +24,7 @@ import {
 } from '../types';
 import { storage } from './storage';
 import { toLocalDateString } from '../utils/formatters';
+import { normalizePaymentMethod } from '../utils/paymentMethods';
 import {
   getOrderRetailSummary,
   isMisclassifiedRetailServiceName,
@@ -182,7 +183,11 @@ export function mapOrderFromApi(o: any): LaundryOrder {
     return 'Layanan Laundry';
   })();
 
-  const paymentMethod: PaymentMethod = (o.payment_method === 'qris' || o.paymentMethod === 'qris') ? 'qris' : 'cash';
+  const resolvedPaymentStatus = (o.payment_status ?? o.paymentStatus ?? 'unpaid') as PaymentStatus;
+  const paymentMethod: PaymentMethod = normalizePaymentMethod(
+    o.payment_method ?? o.paymentMethod,
+    resolvedPaymentStatus
+  );
 
   return {
     id: String(o.id || ''),
@@ -216,7 +221,7 @@ export function mapOrderFromApi(o: any): LaundryOrder {
     discount: parseSafeNumber(o.discount ?? o.discount_amount, 0),
     totalAmount: parseSafeNumber(o.total_amount ?? o.totalAmount, 0),
     paymentMethod,
-    paymentStatus: (o.payment_status ?? o.paymentStatus ?? 'unpaid') as PaymentStatus,
+    paymentStatus: resolvedPaymentStatus,
     amountPaid: parseSafeNumber(o.amount_paid ?? o.amountPaid, 0),
     change: parseSafeNumber(o.change ?? o.change_amount, 0),
     status: (o.status ?? o.production_status ?? 'received') as OrderStatus,
@@ -553,7 +558,10 @@ class ApiService {
       ironWeightKg: data.iron_weight_kg ?? orderData.ironWeightKg,
       iron_weight_kg: data.iron_weight_kg ?? orderData.iron_weight_kg,
       paymentStatus: data.payment_status ?? orderData.paymentStatus,
-      paymentMethod: data.payment_method ?? orderData.paymentMethod,
+      paymentMethod: normalizePaymentMethod(
+        data.payment_method ?? orderData.paymentMethod,
+        data.payment_status ?? orderData.paymentStatus
+      ),
       ...(normalizedRetail !== undefined ? { retailItems: normalizedRetail } : {}),
       retailTotal: data.retail_total ?? calculatedRetailTotal ?? orderData.retailTotal,
     } as LaundryOrder;
@@ -1130,6 +1138,10 @@ class ApiService {
         lowStockItemsCount: Number(data.lowStockItemsCount ?? data.low_stock_items_count ?? 0),
         cashRevenue: Number(data.cashRevenue ?? data.cash_revenue ?? 0),
         qrisRevenue: Number(data.qrisRevenue ?? data.qris_revenue ?? 0),
+        selfScanQrisRevenue:
+          data.selfScanQrisRevenue !== undefined || data.self_scan_qris_revenue !== undefined
+            ? Number(data.selfScanQrisRevenue ?? data.self_scan_qris_revenue ?? 0)
+            : undefined,
         todayUnpaidRevenue: Number(data.todayUnpaidRevenue ?? data.today_unpaid_revenue ?? 0),
         todayDropOffOrdersCount: Number(data.todayDropOffOrdersCount ?? data.today_drop_off_orders_count ?? 0),
         todayDropOffRevenue: Number(data.todayDropOffRevenue ?? data.today_drop_off_revenue ?? 0),

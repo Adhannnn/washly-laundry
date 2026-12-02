@@ -30,6 +30,13 @@ import { CurrencyInput } from '../common/CurrencyInput';
 import { storage } from '../../services/storage';
 import { api } from '../../services/api';
 import {
+  SELF_SCAN_QRIS_METHOD,
+  checkSelfScanQrisEligibility,
+  isNonCashPaymentMethod,
+  isSelfScanQrisMethod,
+  normalizePaymentMethod,
+} from '../../utils/paymentMethods';
+import {
   sortRetailProductsWithSoapAndPerfumePriority,
   isIronServiceItem,
   isSoapItem,
@@ -211,7 +218,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
     order.paymentStatus || 'unpaid'
   );
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
-    order.paymentMethod === 'qris' ? 'qris' : 'cash'
+    normalizePaymentMethod(order.paymentMethod, order.paymentStatus) || 'cash'
   );
   const [amountPaidInput, setAmountPaidInput] = useState<number>(
     initialIsPaid ? order.amountPaid || order.totalAmount || 0 : 0
@@ -271,10 +278,32 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
   const subtotal = baseAmount + retailTotal;
   const totalAmount = Math.max(0, subtotal - discount);
 
+  const isRetailOnlyDraft = recalculatedServices.length === 0 && retailItems.length > 0;
+  const hasDropOffDraft =
+    !isRetailOnlyDraft &&
+    recalculatedServices.some(
+      (s) =>
+        matchesDropOffText(s.name) ||
+        matchesDropOffText(s.category) ||
+        matchesDropOffText(s.code) ||
+        matchesDropOffText(s.id)
+    );
+
+  const selfScanEligibility = checkSelfScanQrisEligibility({
+    selectedServices: recalculatedServices,
+    retailItems,
+    orderType: isRetailOnlyDraft ? 'retail_only' : hasDropOffDraft ? 'drop_off' : 'laundry_only',
+    ironOption: hasIronService,
+  });
+
+  const isSelfScanResetToCash =
+    isSelfScanQrisMethod(paymentMethod) && !selfScanEligibility.eligible;
+  const activePaymentMethod: PaymentMethod = isSelfScanResetToCash ? 'cash' : paymentMethod;
+
   // Payment Calculation
   const isPaidMode = paymentStatus === 'paid';
   const effectiveAmountPaid = isPaidMode
-    ? paymentMethod === 'qris'
+    ? isNonCashPaymentMethod(activePaymentMethod)
       ? totalAmount
       : amountPaidInput > 0
         ? amountPaidInput
@@ -282,13 +311,13 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
     : 0;
 
   const isUnderpaid =
-    isPaidMode && paymentMethod === 'cash' && amountPaidInput > 0 && amountPaidInput < totalAmount;
+    isPaidMode && activePaymentMethod === 'cash' && amountPaidInput > 0 && amountPaidInput < totalAmount;
   const underpaidAmount = isUnderpaid ? totalAmount - effectiveAmountPaid : 0;
   const effectiveChange =
     isPaidMode && !isUnderpaid ? Math.max(0, effectiveAmountPaid - totalAmount) : 0;
   const effectivePaymentStatus: PaymentStatus =
     isPaidMode && !isUnderpaid ? 'paid' : 'unpaid';
-  const effectivePaymentMethod: PaymentMethod = isPaidMode ? paymentMethod : ('' as any);
+  const effectivePaymentMethod: PaymentMethod = isPaidMode ? activePaymentMethod : ('' as any);
 
   // Service Management Handlers
   const handleUpdateServiceQty = (serviceId: string, delta: number) => {
@@ -431,6 +460,15 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
 
     if (selectedServices.length === 0 && retailItems.length === 0) {
       setErrorMessage('Pesanan harus memiliki minimal 1 paket layanan atau 1 produk retail.');
+      return;
+    }
+
+    if (isPaidMode && isSelfScanQrisMethod(effectivePaymentMethod) && !selfScanEligibility.eligible) {
+      setPaymentMethod('cash');
+      setErrorMessage(
+        selfScanEligibility.reason ||
+          'Metode pembayaran Scan Qris Sendiri hanya berlaku untuk layanan Cuci basah, Cuci kering, dan/atau Kering saja.'
+      );
       return;
     }
 
@@ -890,8 +928,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setPaymentMethod('cash')}
-                      className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 ${
-                        paymentMethod === 'cash'
+                      className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 min-h-[40px] ${
+                        activePaymentMethod === 'cash'
                           ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
                           : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                       }`}
@@ -902,8 +940,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setPaymentMethod('qris')}
-                      className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 ${
-                        paymentMethod === 'qris'
+                      className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 min-h-[40px] ${
+                        activePaymentMethod === 'qris'
                           ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
                           : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                       }`}
@@ -911,10 +949,37 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                       <QrCode size={14} />
                       <span>Scan QRIS</span>
                     </button>
+                    <button
+                      type="button"
+                      disabled={!selfScanEligibility.eligible}
+                      onClick={() => {
+                        if (selfScanEligibility.eligible) {
+                          setPaymentMethod(SELF_SCAN_QRIS_METHOD);
+                        }
+                      }}
+                      title={selfScanEligibility.reason}
+                      className={`col-span-2 py-2 px-3 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 min-h-[40px] ${
+                        activePaymentMethod === SELF_SCAN_QRIS_METHOD
+                          ? 'bg-indigo-700 text-white border-indigo-700 shadow-xs cursor-pointer'
+                          : selfScanEligibility.eligible
+                          ? 'bg-white text-indigo-800 border-indigo-200 hover:bg-indigo-50 cursor-pointer'
+                          : 'bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed'
+                      }`}
+                    >
+                      <QrCode size={14} />
+                      <span>Scan Qris Sendiri</span>
+                    </button>
                   </div>
+                  {isSelfScanResetToCash ? (
+                    <p className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                      Scan Qris Sendiri dinonaktifkan karena nota memuat layanan lain / retail. Metode otomatis kembali ke Tunai.
+                    </p>
+                  ) : !selfScanEligibility.eligible ? (
+                    <p className="text-[11px] text-slate-600">{selfScanEligibility.reason}</p>
+                  ) : null}
                 </div>
 
-                {paymentMethod === 'cash' && (
+                {activePaymentMethod === 'cash' && (
                   <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2">
                     <label className="block text-xs font-bold text-slate-800">
                       Uang Diterima dari Pelanggan:

@@ -34,6 +34,13 @@ import {
 } from '../../utils/formatters';
 import { getNextOrderStatus, needsIroning } from '../../utils/orderWorkflow';
 import { getOrderRetailSummary } from '../../utils/retailMetrics';
+import {
+  SELF_SCAN_QRIS_METHOD,
+  checkOrderSelfScanQrisEligibility,
+  getPaymentMethodLabel,
+  isSelfScanQrisMethod,
+  isStoreQrisMethod,
+} from '../../utils/paymentMethods';
 import { PaginationBar } from '../common/PaginationBar';
 import { EditOrderModal } from './EditOrderModal';
 
@@ -248,6 +255,17 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
 
   const handleConfirmSettle = async () => {
     if (!settleOrder || isSettling) return;
+    const settleEligibility = checkOrderSelfScanQrisEligibility(settleOrder);
+    if (isSelfScanQrisMethod(settleMethod) && !settleEligibility.eligible) {
+      notify(
+        'error',
+        'Metode Pembayaran Tidak Valid',
+        settleEligibility.reason ||
+          'Scan Qris Sendiri hanya berlaku untuk layanan Cuci basah, Cuci kering, dan/atau Kering saja.'
+      );
+      setSettleMethod('cash');
+      return;
+    }
     setIsSettling(true);
     try {
       await onUpdatePayment(settleOrder.id, 'paid', settleAmount, settleMethod);
@@ -302,6 +320,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
       let unpaidOrdersCount = 0;
       let cashAmount = 0;
       let qrisAmount = 0;
+      let selfScanQrisAmount = 0;
 
       targetOrders.forEach((o) => {
         if (o.status === 'canceled') return;
@@ -309,7 +328,8 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
         if (o.paymentStatus === 'paid') {
           paidOrdersCount += 1;
           totalRealCashIn += o.totalAmount;
-          if (o.paymentMethod === 'qris') qrisAmount += o.totalAmount;
+          if (isSelfScanQrisMethod(o.paymentMethod)) selfScanQrisAmount += o.totalAmount;
+          else if (isStoreQrisMethod(o.paymentMethod)) qrisAmount += o.totalAmount;
           else cashAmount += o.totalAmount;
         } else {
           unpaidOrdersCount += 1;
@@ -317,7 +337,8 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
           totalRealCashIn += received;
           totalUnpaidReceivables += Math.max(0, o.totalAmount - received);
           if (received > 0) {
-            if (o.paymentMethod === 'qris') qrisAmount += received;
+            if (isSelfScanQrisMethod(o.paymentMethod)) selfScanQrisAmount += received;
+            else if (isStoreQrisMethod(o.paymentMethod)) qrisAmount += received;
             else cashAmount += received;
           }
         }
@@ -346,6 +367,7 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
           unpaidOrdersCount,
           cashAmount,
           qrisAmount,
+          selfScanQrisAmount,
           totalPeriodExpenses,
           netProfit,
           netCashIn,
@@ -577,8 +599,14 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
                           {order.paymentStatus === 'paid' ? 'Lunas' : 'Belum Lunas'}
                         </span>
                         {order.paymentStatus === 'paid' && order.paymentMethod && (
-                          <span className="text-[10px] text-slate-500 uppercase font-semibold">
-                            ({order.paymentMethod === 'qris' ? 'QRIS' : 'Tunai'})
+                          <span
+                            className={`text-[10px] font-semibold ${
+                              isSelfScanQrisMethod(order.paymentMethod)
+                                ? 'text-indigo-700'
+                                : 'text-slate-600'
+                            }`}
+                          >
+                            ({getPaymentMethodLabel(order.paymentMethod)})
                           </span>
                         )}
                         {order.paymentStatus === 'unpaid' && (
@@ -782,35 +810,63 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
               </span>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-slate-700">Metode Bayar:</label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSettleMethod('cash')}
-                  className={`py-2 rounded-lg text-xs font-semibold border flex items-center justify-center gap-1.5 transition-colors ${
-                    settleMethod === 'cash'
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-700 border-slate-200'
-                  }`}
-                >
-                  <Banknote size={14} />
-                  <span>Tunai (Cash)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSettleMethod('qris')}
-                  className={`py-2 rounded-lg text-xs font-semibold border flex items-center justify-center gap-1.5 transition-colors ${
-                    settleMethod === 'qris'
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-700 border-slate-200'
-                  }`}
-                >
-                  <QrCode size={14} />
-                  <span>Scan QRIS</span>
-                </button>
-              </div>
-            </div>
+            {(() => {
+              const settleEligibility = checkOrderSelfScanQrisEligibility(settleOrder);
+              return (
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold text-slate-700">Metode Bayar:</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSettleMethod('cash')}
+                      className={`py-2 rounded-lg text-xs font-semibold border flex items-center justify-center gap-1.5 transition-colors cursor-pointer min-h-[40px] ${
+                        settleMethod === 'cash'
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Banknote size={14} />
+                      <span>Tunai (Cash)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSettleMethod('qris')}
+                      className={`py-2 rounded-lg text-xs font-semibold border flex items-center justify-center gap-1.5 transition-colors cursor-pointer min-h-[40px] ${
+                        settleMethod === 'qris'
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      <QrCode size={14} />
+                      <span>Scan QRIS</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!settleEligibility.eligible}
+                      onClick={() => {
+                        if (settleEligibility.eligible) {
+                          setSettleMethod(SELF_SCAN_QRIS_METHOD);
+                        }
+                      }}
+                      title={settleEligibility.reason}
+                      className={`col-span-2 py-2 px-3 rounded-lg text-xs font-semibold border flex items-center justify-center gap-1.5 transition-colors min-h-[40px] ${
+                        settleMethod === SELF_SCAN_QRIS_METHOD
+                          ? 'bg-indigo-700 text-white border-indigo-700 cursor-pointer'
+                          : settleEligibility.eligible
+                          ? 'bg-white text-indigo-800 border-indigo-200 hover:bg-indigo-50 cursor-pointer'
+                          : 'bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed'
+                      }`}
+                    >
+                      <QrCode size={14} />
+                      <span>Scan Qris Sendiri</span>
+                    </button>
+                  </div>
+                  {!settleEligibility.eligible && (
+                    <p className="text-[11px] text-slate-600">{settleEligibility.reason}</p>
+                  )}
+                </div>
+              );
+            })()}
 
             <div className="flex items-center gap-2 pt-2">
               <button

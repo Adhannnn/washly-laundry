@@ -46,6 +46,13 @@ import {
   isSoapItem,
   matchesDropOffText,
 } from '../../utils/orderWorkflow';
+import {
+  SELF_SCAN_QRIS_METHOD,
+  checkSelfScanQrisEligibility,
+  getPaymentMethodLabel,
+  isNonCashPaymentMethod,
+  isSelfScanQrisMethod,
+} from '../../utils/paymentMethods';
 
 interface LaundryPOSTabProps {
   services?: LaundryService[];
@@ -590,18 +597,38 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
   const subtotal = baseAmount + retailTotal;
   const totalAmount = Math.max(0, subtotal - discount);
 
+  const hasDropOffService = selectedServices.some(
+    (s) =>
+      matchesDropOffText(s.name) ||
+      matchesDropOffText(s.category) ||
+      matchesDropOffText(s.code) ||
+      matchesDropOffText(s.description) ||
+      matchesDropOffText(s.id)
+  );
+
+  const selfScanEligibility = checkSelfScanQrisEligibility({
+    selectedServices,
+    retailItems,
+    orderType: hasDropOffService ? 'drop_off' : 'laundry_only',
+    ironOption: hasIronService,
+  });
+
+  const isSelfScanResetToCash =
+    isSelfScanQrisMethod(paymentMethod) && !selfScanEligibility.eligible;
+  const activePaymentMethod: PaymentMethod = isSelfScanResetToCash ? 'cash' : paymentMethod;
+
   const isPaidMode = paymentStatus === 'paid';
   const effectiveAmountPaid = isPaidMode
-    ? paymentMethod === 'qris'
+    ? isNonCashPaymentMethod(activePaymentMethod)
       ? totalAmount
       : (amountPaidInput > 0 ? amountPaidInput : totalAmount)
     : 0;
 
-  const isUnderpaid = isPaidMode && paymentMethod === 'cash' && amountPaidInput > 0 && amountPaidInput < totalAmount;
+  const isUnderpaid = isPaidMode && activePaymentMethod === 'cash' && amountPaidInput > 0 && amountPaidInput < totalAmount;
   const underpaidAmount = isUnderpaid ? totalAmount - effectiveAmountPaid : 0;
   const change = isPaidMode && !isUnderpaid ? Math.max(0, effectiveAmountPaid - totalAmount) : 0;
   const effectivePaymentStatus: PaymentStatus = (isPaidMode && !isUnderpaid) ? 'paid' : 'unpaid';
-  const effectivePaymentMethod: PaymentMethod = isPaidMode ? paymentMethod : ('' as any);
+  const effectivePaymentMethod: PaymentMethod = isPaidMode ? activePaymentMethod : ('' as any);
 
   // Filter pencarian data pelanggan untuk validasi cepat (Backend on-demand + local fallback)
   const cleanSearchQuery = customerSearchQuery.trim().toLowerCase();
@@ -627,6 +654,11 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     }
     if (selectedServices.length === 0) {
       alert('Mohon pilih minimal satu paket layanan.');
+      return;
+    }
+    if (isPaidMode && isSelfScanQrisMethod(effectivePaymentMethod) && !selfScanEligibility.eligible) {
+      setPaymentMethod('cash');
+      alert(selfScanEligibility.reason || 'Scan Qris Sendiri hanya berlaku untuk layanan Cuci basah, Cuci kering, dan/atau Kering saja.');
       return;
     }
 
@@ -1908,8 +1940,8 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                     <button
                       type="button"
                       onClick={() => setPaymentMethod('cash')}
-                      className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1 ${
-                        paymentMethod === 'cash'
+                      className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1 min-h-[40px] ${
+                        activePaymentMethod === 'cash'
                           ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
                           : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                       }`}
@@ -1920,8 +1952,8 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                     <button
                       type="button"
                       onClick={() => setPaymentMethod('qris')}
-                      className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1 ${
-                        paymentMethod === 'qris'
+                      className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1 min-h-[40px] ${
+                        activePaymentMethod === 'qris'
                           ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
                           : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                       }`}
@@ -1929,11 +1961,35 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                       <QrCode size={14} />
                       <span>QRIS</span>
                     </button>
+                    <button
+                      type="button"
+                      disabled={!selfScanEligibility.eligible}
+                      onClick={() => {
+                        if (selfScanEligibility.eligible) {
+                          setPaymentMethod(SELF_SCAN_QRIS_METHOD);
+                        }
+                      }}
+                      title={
+                        selfScanEligibility.eligible
+                          ? 'Pelanggan melakukan scan QRIS mandiri (khusus Cuci basah, Cuci kering, & Kering)'
+                          : selfScanEligibility.reason
+                      }
+                      className={`col-span-2 py-2 px-3 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 min-h-[40px] ${
+                        activePaymentMethod === SELF_SCAN_QRIS_METHOD
+                          ? 'bg-indigo-700 text-white border-indigo-700 shadow-xs cursor-pointer'
+                          : selfScanEligibility.eligible
+                          ? 'bg-white text-indigo-800 border-indigo-200 hover:bg-indigo-50 cursor-pointer'
+                          : 'bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed'
+                      }`}
+                    >
+                      <QrCode size={14} />
+                      <span>Scan Qris Sendiri</span>
+                    </button>
                   </div>
                 </div>
 
                 {/* Cash Calculator & Quick Presets */}
-                {paymentMethod === 'cash' && (
+                {activePaymentMethod === 'cash' && (
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
                     <label htmlFor={cashAmountId} className="block text-xs font-bold text-slate-800">
                       Uang Diterima dari Pelanggan:
@@ -2186,28 +2242,50 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('cash')}
-                    className={`py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                      paymentMethod === 'cash'
+                    className={`py-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 min-h-[44px] ${
+                      activePaymentMethod === 'cash'
                         ? 'bg-slate-900 text-white border-slate-900'
                         : 'bg-white text-slate-700 border-slate-200'
                     }`}
                   >
-                    💵 Tunai
+                    <Banknote size={14} />
+                    <span>Tunai</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('qris')}
-                    className={`py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                      paymentMethod === 'qris'
+                    className={`py-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 min-h-[44px] ${
+                      activePaymentMethod === 'qris'
                         ? 'bg-slate-900 text-white border-slate-900'
                         : 'bg-white text-slate-700 border-slate-200'
                     }`}
                   >
-                    📱 QRIS
+                    <QrCode size={14} />
+                    <span>QRIS</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!selfScanEligibility.eligible}
+                    onClick={() => {
+                      if (selfScanEligibility.eligible) {
+                        setPaymentMethod(SELF_SCAN_QRIS_METHOD);
+                      }
+                    }}
+                    title={selfScanEligibility.reason}
+                    className={`col-span-2 py-2.5 px-3 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 min-h-[44px] ${
+                      activePaymentMethod === SELF_SCAN_QRIS_METHOD
+                        ? 'bg-indigo-700 text-white border-indigo-700 cursor-pointer'
+                        : selfScanEligibility.eligible
+                        ? 'bg-white text-indigo-800 border-indigo-200 cursor-pointer'
+                        : 'bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed'
+                    }`}
+                  >
+                    <QrCode size={14} />
+                    <span>Scan Qris Sendiri</span>
                   </button>
                 </div>
 
-                {paymentMethod === 'cash' && (
+                {activePaymentMethod === 'cash' && (
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
                     <label className="block text-xs font-bold text-slate-700">Uang Diterima:</label>
                     <CurrencyInput
@@ -2401,20 +2479,20 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                         <span className="px-2 py-0.5 rounded text-[10px] font-black bg-rose-100 text-rose-900">
                           KURANG BAYAR (BELUM LUNAS)
                         </span>
-                        <span className="text-slate-700">({paymentMethod.toUpperCase()})</span>
+                        <span className="text-slate-700">({getPaymentMethodLabel(activePaymentMethod, 'receipt')})</span>
                       </>
                     ) : (
                       <>
                         <span className="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-100 text-emerald-900">
                           LUNAS
                         </span>
-                        <span className="text-slate-700">({paymentMethod.toUpperCase()})</span>
+                        <span className="text-slate-700">({getPaymentMethodLabel(activePaymentMethod, 'receipt')})</span>
                       </>
                     )}
                   </span>
                 </div>
 
-                {paymentStatus === 'paid' && paymentMethod === 'cash' && (
+                {paymentStatus === 'paid' && activePaymentMethod === 'cash' && (
                   <div className="flex items-center justify-between text-xs text-slate-600 pt-1">
                     {isUnderpaid ? (
                       <>
@@ -2433,9 +2511,9 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
                     )}
                   </div>
                 )}
-                {paymentStatus === 'paid' && paymentMethod === 'qris' && (
+                {paymentStatus === 'paid' && isNonCashPaymentMethod(activePaymentMethod) && (
                   <div className="flex items-center justify-between text-xs text-slate-600 pt-1">
-                    <span>Nominal Dibayar (QRIS):</span>
+                    <span>Nominal Dibayar ({getPaymentMethodLabel(activePaymentMethod, 'receipt')}):</span>
                     <span className="font-mono font-bold text-emerald-800">
                       {formatRupiah(totalAmount)} (Lunas Pas)
                     </span>

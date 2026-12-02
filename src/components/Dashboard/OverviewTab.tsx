@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   CreditCard,
   Banknote,
+  QrCode,
   ArrowRight,
   Plus,
   Send,
@@ -37,6 +38,7 @@ import {
   toLocalDateString,
   WIB_TIME_ZONE,
 } from '../../utils/formatters';
+import { isSelfScanQrisMethod, isStoreQrisMethod } from '../../utils/paymentMethods';
 import {
   getNextOrderStatus,
   needsIroning,
@@ -221,6 +223,40 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       ? retailMetrics.monthRetailRevenue
       : (summary?.monthRetailRevenue ?? 0);
 
+  const todayPaymentBreakdown = React.useMemo(() => {
+    if (summary?.selfScanQrisRevenue !== undefined) {
+      return {
+        cashRevenue: summary.cashRevenue || 0,
+        qrisRevenue: summary.qrisRevenue || 0,
+        selfScanQrisRevenue: summary.selfScanQrisRevenue || 0,
+      };
+    }
+    if (orders.length > 0) {
+      let cash = 0;
+      let qris = 0;
+      let selfScan = 0;
+      orders.forEach((order) => {
+        if (order.status === 'canceled') return;
+        if (toLocalDateString(order.createdAt) !== todayDateStr) return;
+        const effectivePaid =
+          order.paymentStatus === 'paid' && (!order.amountPaid || order.amountPaid === 0)
+            ? order.totalAmount
+            : order.amountPaid || 0;
+        const collected = Math.min(order.totalAmount, Math.max(0, effectivePaid));
+        if (collected <= 0) return;
+        if (isSelfScanQrisMethod(order.paymentMethod)) selfScan += collected;
+        else if (isStoreQrisMethod(order.paymentMethod)) qris += collected;
+        else cash += collected;
+      });
+      return { cashRevenue: cash, qrisRevenue: qris, selfScanQrisRevenue: selfScan };
+    }
+    return {
+      cashRevenue: summary?.cashRevenue || 0,
+      qrisRevenue: summary?.qrisRevenue || 0,
+      selfScanQrisRevenue: 0,
+    };
+  }, [summary, orders, todayDateStr]);
+
   return (
     <div className="space-y-6">
       {/* Real-time Status & Sync Bar */}
@@ -322,10 +358,13 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               </div>
               <div className="flex flex-wrap items-center gap-1.5 mt-2.5 text-xs text-slate-600">
                 <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md font-semibold border border-emerald-200/60" title="Kas tunai yang diterima hari ini">
-                  <Banknote size={12} /> Tunai: {formatRupiah(summary?.cashRevenue || 0)}
+                  <Banknote size={12} /> Tunai: {formatRupiah(todayPaymentBreakdown.cashRevenue)}
                 </span>
-                <span className="inline-flex items-center gap-1 text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-md font-semibold border border-cyan-200/60" title="Pembayaran QRIS yang diterima hari ini">
-                  <CreditCard size={12} /> QRIS: {formatRupiah(summary?.qrisRevenue || 0)}
+                <span className="inline-flex items-center gap-1 text-cyan-700 bg-cyan-50 px-2 py-0.5 rounded-md font-semibold border border-cyan-200/60" title="Pembayaran QRIS toko yang diterima hari ini">
+                  <CreditCard size={12} /> QRIS: {formatRupiah(todayPaymentBreakdown.qrisRevenue)}
+                </span>
+                <span className="inline-flex items-center gap-1 text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md font-semibold border border-indigo-200/70" title="Pembayaran Scan Qris Sendiri (terpisah dari kas tunai & QRIS toko)">
+                  <QrCode size={12} /> Scan Qris Sendiri: {formatRupiah(todayPaymentBreakdown.selfScanQrisRevenue)}
                 </span>
                 {(summary?.todayUnpaidRevenue || 0) > 0 && (
                   <span className="inline-flex items-center gap-1 text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md font-semibold border border-amber-200/60" title="Tagihan pesanan hari ini yang belum lunas (piutang berjalan)">

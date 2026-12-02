@@ -1,6 +1,7 @@
 import writeXlsxFile, { Sheet, Row } from 'write-excel-file/browser';
 import { LaundryOrder, DailyExpense, StoreProfile } from '../types';
 import { formatDateTime, formatDate } from '../utils/formatters';
+import { getPaymentMethodLabel } from '../utils/paymentMethods';
 
 export interface FinancialMetricsForExport {
   totalGrossRevenue: number;
@@ -14,6 +15,7 @@ export interface FinancialMetricsForExport {
   unpaidOrdersCount: number;
   cashAmount: number;
   qrisAmount: number;
+  selfScanQrisAmount?: number;
   totalPeriodExpenses: number;
   netProfit: number;
   netCashIn: number;
@@ -127,9 +129,9 @@ export function buildFinancialReportSheets({
           : Math.max(0, order.totalAmount - (order.amountPaid || 0));
 
       const paymentMethodLabel =
-        order.paymentMethod === 'qris'
-          ? 'QRIS'
-          : 'Tunai (Cash)';
+        order.paymentStatus === 'unpaid' && !order.paymentMethod
+          ? 'Belum Ditentukan'
+          : getPaymentMethodLabel(order.paymentMethod, 'excel');
 
       const paymentStatusLabel = order.paymentStatus === 'paid' ? 'LUNAS' : 'BELUM LUNAS';
 
@@ -683,7 +685,7 @@ export function buildFinancialReportSheets({
 
   sheet3Rows.push([
     {
-      value: 'QRIS (Pembayaran Digital)',
+      value: 'QRIS (Pembayaran Digital Toko)',
     },
     {
       type: Number,
@@ -693,6 +695,23 @@ export function buildFinancialReportSheets({
     },
     {
       value: calcPercentage(metrics.qrisAmount, metrics.totalRealCashIn),
+      align: 'center',
+    },
+  ]);
+
+  const selfScanQrisAmount = metrics.selfScanQrisAmount || 0;
+  sheet3Rows.push([
+    {
+      value: 'Scan Qris Sendiri',
+    },
+    {
+      type: Number,
+      value: selfScanQrisAmount,
+      format: '#,##0',
+      align: 'right',
+    },
+    {
+      value: calcPercentage(selfScanQrisAmount, metrics.totalRealCashIn),
       align: 'center',
     },
   ]);

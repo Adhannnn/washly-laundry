@@ -44,6 +44,216 @@ var laundryServiceKeywordRegex = regexp.MustCompile(`(?i)\b(cuci|kering|setrika|
 var soapRetailKeywordRegex = regexp.MustCompile(`(?i)(sabun|deterjen|detergent|rinso|daia|soklin|so\s*klin|attack|boom|vanish|softergent)`)
 var pureRetailItemKeywordRegex = regexp.MustCompile(`(?i)(sabun|deterjen|detergent|rinso|daia|soklin|so\s*klin|attack|boom|vanish|pewangi|parfum|perfume|softener|pelembut|pelicin|downy|molto|kispray|trika|aqua|le\s*minerale|minerale|air\s*mineral|teh\s*botol|teh\s*pucuk|frestea|pocari|larutan|nutrisari|nescafe|minuman)`)
 
+const selfScanQrisPaymentMethod = "Scan Qris Sendiri"
+
+var selfScanQrisDenyRegex = regexp.MustCompile(`(?i)\b(dropp?(\s+off)?|drop[\s_-]?off|dropoff|titip(an)?|gosok|setrika|iron|express|kilat|plastik|kresek|hanger|bedcover|selimut|karpet|sepatu|helm|gorden|boneka|tas|jaket|jas|sabun|deterjen|pewangi|parfum|minuman|snack|retail|lipat|komplit|complete|satuan)\b`)
+var selfScanQrisAllowedNameRegex = regexp.MustCompile(`(?i)^(cuci\s+basah|cuci\s+kering|kering(\s+saja)?)$`)
+var selfScanQrisQtyPrefixRegex = regexp.MustCompile(`(?i)^\d+\s*x\s+`)
+var selfScanQrisParenSuffixRegex = regexp.MustCompile(`(?i)\(\s*(maks\.?\s*)?(\d+([.,]\d+)?\s*kg|mesin|self[\s-]?service)\s*\)`)
+var selfScanQrisSepRegex = regexp.MustCompile(`[+&/_-]+`)
+var selfScanQrisSpaceRegex = regexp.MustCompile(`\s+`)
+var selfScanQrisCuciKeringPlusRegex = regexp.MustCompile(`(?i)cuci\s*\+\s*kering`)
+
+func isSelfScanQrisMethod(raw string) bool {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	if lower == "" {
+		return false
+	}
+	return (strings.Contains(lower, "qris") && (strings.Contains(lower, "sendiri") || strings.Contains(lower, "self"))) ||
+		lower == "scan_qris_sendiri" ||
+		lower == "self_scan_qris"
+}
+
+func normalizePaymentMethod(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if isSelfScanQrisMethod(trimmed) {
+		return selfScanQrisPaymentMethod
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.Contains(lower, "qris") {
+		return "qris"
+	}
+	if strings.Contains(lower, "cash") || strings.Contains(lower, "tunai") {
+		return "cash"
+	}
+	return trimmed
+}
+
+func normalizeSelfScanServiceName(rawName string) string {
+	s := strings.ToLower(strings.TrimSpace(rawName))
+	s = selfScanQrisQtyPrefixRegex.ReplaceAllString(s, "")
+	s = selfScanQrisParenSuffixRegex.ReplaceAllString(s, " ")
+	s = selfScanQrisSepRegex.ReplaceAllString(s, " ")
+	s = selfScanQrisSpaceRegex.ReplaceAllString(s, " ")
+	return strings.TrimSpace(s)
+}
+
+func isSelfScanQrisEligibleService(id, name, code, category, itemType string) bool {
+	if strings.EqualFold(strings.TrimSpace(itemType), "product") {
+		return false
+	}
+	rawName := strings.TrimSpace(name)
+	rawID := strings.TrimSpace(id)
+	rawCode := strings.TrimSpace(code)
+	rawCat := strings.TrimSpace(category)
+
+	if isDropOffText(rawName) || isDropOffText(rawID) || isDropOffText(rawCode) || isDropOffText(rawCat) {
+		return false
+	}
+	if selfScanQrisDenyRegex.MatchString(rawName) ||
+		selfScanQrisDenyRegex.MatchString(rawID) ||
+		selfScanQrisDenyRegex.MatchString(rawCode) ||
+		selfScanQrisDenyRegex.MatchString(rawCat) {
+		return false
+	}
+	if rawName != "" {
+		return selfScanQrisAllowedNameRegex.MatchString(normalizeSelfScanServiceName(rawName))
+	}
+	switch strings.ToLower(rawID) {
+	case "wash_wet", "wash_dry", "dry_only", "srv_cuci_basah", "srv_cuci_kering", "srv_kering":
+		return true
+	default:
+		return false
+	}
+}
+
+func isSelfScanQrisEligibleOrder(
+	orderType, serviceName, serviceType string,
+	selectedServices []interface{},
+	retailItems []interface{},
+	isExpress, ironOption bool,
+	dropOffFee float64,
+) bool {
+	ot := strings.ToLower(strings.TrimSpace(orderType))
+	if ot == "retail_only" || ot == "drop_off" || isExpress || ironOption || dropOffFee > 0 {
+		return false
+	}
+
+	for _, itRaw := range retailItems {
+		if itMap, ok := itRaw.(map[string]interface{}); ok {
+			parsed := parseRetailItemPayload(itMap)
+			if parsed.Qty > 0 {
+				return false
+			}
+		}
+	}
+
+	activeServices := 0
+	for _, sRaw := range selectedServices {
+		sMap, ok := sRaw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		itemType, _ := sMap["item_type"].(string)
+		if itemType == "" {
+			itemType, _ = sMap["itemType"].(string)
+		}
+		if strings.EqualFold(strings.TrimSpace(itemType), "product") {
+			return false
+		}
+		qty, okQty := getFloat(sMap["quantity"])
+		if !okQty {
+			qty, okQty = getFloat(sMap["qty"])
+		}
+		if okQty && qty <= 0 {
+			continue
+		}
+		activeServices++
+		sID, _ := sMap["id"].(string)
+		if sID == "" {
+			sID, _ = sMap["service_id"].(string)
+		}
+		sName, _ := sMap["name"].(string)
+		if sName == "" {
+			sName, _ = sMap["item_name"].(string)
+		}
+		sCode, _ := sMap["code"].(string)
+		sCat, _ := sMap["category"].(string)
+		if !isSelfScanQrisEligibleService(sID, sName, sCode, sCat, itemType) {
+			return false
+		}
+	}
+
+	if activeServices > 0 {
+		return true
+	}
+
+	// Fallback for legacy payloads without selected_services array
+	fallback := strings.TrimSpace(serviceName)
+	if fallback == "" || isPureRetailServiceName(fallback) {
+		return false
+	}
+	if isSelfScanQrisEligibleService(serviceType, fallback, "", "", "service") {
+		return true
+	}
+	safeCombined := selfScanQrisCuciKeringPlusRegex.ReplaceAllString(fallback, "Cuci kering")
+	parts := strings.Split(safeCombined, "+")
+	validParts := 0
+	for _, p := range parts {
+		trimmed := strings.TrimSpace(p)
+		if trimmed == "" {
+			continue
+		}
+		validParts++
+		if !isSelfScanQrisEligibleService("", trimmed, "", "", "service") {
+			return false
+		}
+	}
+	return validParts > 0
+}
+
+func isSelfScanQrisEligibleFromDB(ctx context.Context, db *database.DB, orderID string) (bool, error) {
+	var orderType string
+	var isExpress, ironOption bool
+	err := db.Pool.QueryRow(ctx, `
+		SELECT COALESCE(order_type, 'laundry_only'), COALESCE(is_express, false), COALESCE(iron_option, false)
+		FROM orders
+		WHERE id = $1
+	`, orderID).Scan(&orderType, &isExpress, &ironOption)
+	if err != nil {
+		return false, err
+	}
+	ot := strings.ToLower(strings.TrimSpace(orderType))
+	if ot == "retail_only" || ot == "drop_off" || isExpress || ironOption {
+		return false, nil
+	}
+
+	rows, err := db.Pool.Query(ctx, `
+		SELECT oi.item_type, COALESCE(oi.service_id, ''), oi.product_id, COALESCE(oi.item_name, ''), COALESCE(s.code, ''), COALESCE(s.category, ''), COALESCE(oi.qty, 0)
+		FROM order_items oi
+		LEFT JOIN services s ON s.id = oi.service_id
+		WHERE oi.order_id = $1
+	`, orderID)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+
+	serviceCount := 0
+	for rows.Next() {
+		var itemType, svcID, itemName, svcCode, svcCat string
+		var prodID *string
+		var qty float64
+		if scanErr := rows.Scan(&itemType, &svcID, &prodID, &itemName, &svcCode, &svcCat, &qty); scanErr != nil {
+			return false, scanErr
+		}
+		if qty <= 0 {
+			continue
+		}
+		if isRetailOrderItem(itemType, prodID, itemName) {
+			return false, nil
+		}
+		serviceCount++
+		if !isSelfScanQrisEligibleService(svcID, itemName, svcCode, svcCat, itemType) {
+			return false, nil
+		}
+	}
+	return serviceCount > 0, nil
+}
+
 func isDropOffText(text string) bool {
 	clean := strings.ToLower(strings.TrimSpace(text))
 	if clean == "" || clean == "customer_drop" || clean == "none" {
@@ -577,12 +787,7 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	if paymentMethod == "" {
 		paymentMethod, _ = body["paymentMethod"].(string)
 	}
-	normMethod := strings.ToLower(strings.TrimSpace(paymentMethod))
-	if strings.Contains(normMethod, "qris") {
-		paymentMethod = "qris"
-	} else if strings.Contains(normMethod, "cash") || strings.Contains(normMethod, "tunai") {
-		paymentMethod = "cash"
-	}
+	paymentMethod = normalizePaymentMethod(paymentMethod)
 
 	paymentStatus, _ := body["payment_status"].(string)
 	if paymentStatus == "" {
@@ -743,6 +948,21 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		productionStatus = "completed"
 		nowCompleted := time.Now()
 		completedAtPtr = &nowCompleted
+	}
+
+	if paymentStatus != "unpaid" && isSelfScanQrisMethod(paymentMethod) {
+		serviceTypeStr, _ := body["service_type"].(string)
+		if serviceTypeStr == "" {
+			serviceTypeStr, _ = body["serviceType"].(string)
+		}
+		dropOffFee, _ := getFloat(body["drop_off_fee"])
+		if dropOffFee == 0 {
+			dropOffFee, _ = getFloat(body["dropOffFee"])
+		}
+		if !isSelfScanQrisEligibleOrder(orderType, serviceName, serviceTypeStr, selectedServicesRaw, retailItemsRaw, isExpress, ironOption, dropOffFee) {
+			utils.RespondError(w, http.StatusBadRequest, "Metode pembayaran Scan Qris Sendiri hanya berlaku untuk layanan Cuci basah, Cuci kering, dan/atau Kering saja (tanpa Drop Off, Gosok, Plastik, atau produk retail).")
+			return
+		}
 	}
 
 	// Insert order header and capture exact DB created_at timestamp
@@ -1315,11 +1535,21 @@ func (h *OrderHandler) UpdateOrderPayment(w http.ResponseWriter, r *http.Request
 			paymentMethod = "cash"
 		}
 	}
-	normMethod := strings.ToLower(strings.TrimSpace(paymentMethod))
-	if strings.Contains(normMethod, "qris") {
-		paymentMethod = "qris"
-	} else if strings.Contains(normMethod, "cash") || strings.Contains(normMethod, "tunai") {
+	paymentMethod = normalizePaymentMethod(paymentMethod)
+	if paymentMethod == "" {
 		paymentMethod = "cash"
+	}
+
+	if paymentStatus != "unpaid" && isSelfScanQrisMethod(paymentMethod) {
+		eligible, eligErr := isSelfScanQrisEligibleFromDB(r.Context(), h.DB, id)
+		if eligErr != nil {
+			utils.RespondError(w, http.StatusNotFound, "Pesanan tidak ditemukan.")
+			return
+		}
+		if !eligible {
+			utils.RespondError(w, http.StatusBadRequest, "Metode pembayaran Scan Qris Sendiri hanya berlaku untuk layanan Cuci basah, Cuci kering, dan/atau Kering saja (tanpa Drop Off, Gosok, Plastik, atau produk retail).")
+			return
+		}
 	}
 
 	amountPaid, _ := getFloat(rawBody["amount_paid"])
@@ -1500,12 +1730,7 @@ func (h *OrderHandler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 	if paymentMethod == "" {
 		paymentMethod, _ = body["paymentMethod"].(string)
 	}
-	normMethod := strings.ToLower(strings.TrimSpace(paymentMethod))
-	if strings.Contains(normMethod, "qris") {
-		paymentMethod = "qris"
-	} else if strings.Contains(normMethod, "cash") || strings.Contains(normMethod, "tunai") {
-		paymentMethod = "cash"
-	}
+	paymentMethod = normalizePaymentMethod(paymentMethod)
 
 	paymentStatus, _ := body["payment_status"].(string)
 	if paymentStatus == "" {
@@ -1520,6 +1745,47 @@ func (h *OrderHandler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	if paymentStatus == "unpaid" {
 		paymentMethod = ""
+	} else if isSelfScanQrisMethod(paymentMethod) {
+		dropOffFee, _ := getFloat(body["drop_off_fee"])
+		if dropOffFee == 0 {
+			dropOffFee, _ = getFloat(body["dropOffFee"])
+		}
+		var eligible bool
+		if hasServices {
+			svcNameStr, _ := body["service_name"].(string)
+			if svcNameStr == "" {
+				svcNameStr, _ = body["serviceName"].(string)
+			}
+			svcTypeStr, _ := body["service_type"].(string)
+			if svcTypeStr == "" {
+				svcTypeStr, _ = body["serviceType"].(string)
+			}
+			eligible = isSelfScanQrisEligibleOrder(orderType, svcNameStr, svcTypeStr, selectedServicesRaw, retailItemsRaw, isExpress, ironOption, dropOffFee)
+			if eligible && !hasRetail {
+				var existingRetailCount int
+				_ = h.DB.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM order_items WHERE order_id = $1 AND item_type = 'product' AND qty > 0`, id).Scan(&existingRetailCount)
+				if existingRetailCount > 0 {
+					eligible = false
+				}
+			}
+		} else {
+			dbElig, dbErr := isSelfScanQrisEligibleFromDB(r.Context(), h.DB, id)
+			eligible = dbErr == nil && dbElig
+			if eligible && hasRetail {
+				for _, itRaw := range retailItemsRaw {
+					if itMap, ok := itRaw.(map[string]interface{}); ok {
+						if parseRetailItemPayload(itMap).Qty > 0 {
+							eligible = false
+							break
+						}
+					}
+				}
+			}
+		}
+		if !eligible {
+			utils.RespondError(w, http.StatusBadRequest, "Metode pembayaran Scan Qris Sendiri hanya berlaku untuk layanan Cuci basah, Cuci kering, dan/atau Kering saja (tanpa Drop Off, Gosok, Plastik, atau produk retail).")
+			return
+		}
 	}
 
 	tx, err := h.DB.Pool.Begin(r.Context())
@@ -1871,8 +2137,8 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("Pragma", "no-cache")
 
 	var (
-		todayRev, monthRev, cashRev, qrisRev, transferRev float64
-		todayKg, monthKg                                 float64
+		todayRev, monthRev, cashRev, qrisRev, selfScanQrisRev, transferRev float64
+		todayKg, monthKg                                                   float64
 		todayExp, monthExp                               float64
 		activeCount, readyCount, unpaidCount             int
 		unpaidTotal                                      float64
@@ -1914,7 +2180,7 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 				(SELECT SUM(o.total_amount) FROM orders o, bounds b WHERE o.created_at >= b.month_start AND o.created_at < b.month_end AND o.production_status != 'canceled'),
 				0
 			),
-			-- 3. Cash collected today (from today's orders)
+			-- 3. Cash collected today (from today's orders, strictly excluding QRIS & Scan Qris Sendiri)
 			COALESCE(
 				(SELECT SUM(LEAST(o.total_amount, CASE WHEN o.payment_status = 'paid' AND (o.amount_paid IS NULL OR o.amount_paid = 0) THEN o.total_amount ELSE COALESCE(o.amount_paid, 0) END)) 
 				 FROM orders o, bounds b 
@@ -1922,12 +2188,13 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 				   AND NOT (LOWER(COALESCE(o.payment_method, '')) LIKE '%qris%')),
 				0
 			),
-			-- 4. QRIS collected today (from today's orders)
+			-- 4. Store QRIS collected today (strictly excluding Scan Qris Sendiri)
 			COALESCE(
 				(SELECT SUM(LEAST(o.total_amount, CASE WHEN o.payment_status = 'paid' AND (o.amount_paid IS NULL OR o.amount_paid = 0) THEN o.total_amount ELSE COALESCE(o.amount_paid, 0) END)) 
 				 FROM orders o, bounds b 
 				 WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled' 
-				   AND LOWER(COALESCE(o.payment_method, '')) LIKE '%qris%'),
+				   AND LOWER(COALESCE(o.payment_method, '')) LIKE '%qris%'
+				   AND NOT (LOWER(COALESCE(o.payment_method, '')) LIKE '%sendiri%' OR LOWER(COALESCE(o.payment_method, '')) LIKE '%self%')),
 				0
 			),
 			-- 5. Transfer collected today (deprecated/removed, always 0)
@@ -2179,7 +2446,18 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 				SELECT SUM(amount)
 				FROM expenses
 				WHERE LOWER(category) = 'retail_stock' OR LOWER(category) LIKE '%retail%' OR LOWER(COALESCE(notes, '')) LIKE '%retail%'
-			), 0)
+			), 0),
+			-- 30. Self-scan QRIS (Scan Qris Sendiri) collected today (separated from Cash and Store QRIS)
+			COALESCE(
+				(SELECT SUM(LEAST(o.total_amount, CASE WHEN o.payment_status = 'paid' AND (o.amount_paid IS NULL OR o.amount_paid = 0) THEN o.total_amount ELSE COALESCE(o.amount_paid, 0) END))
+				 FROM orders o, bounds b
+				 WHERE o.created_at >= b.today_start AND o.created_at < b.today_end AND o.production_status != 'canceled'
+				   AND (
+					(LOWER(COALESCE(o.payment_method, '')) LIKE '%qris%' AND (LOWER(COALESCE(o.payment_method, '')) LIKE '%sendiri%' OR LOWER(COALESCE(o.payment_method, '')) LIKE '%self%'))
+					OR LOWER(TRIM(COALESCE(o.payment_method, ''))) IN ('scan_qris_sendiri', 'self_scan_qris')
+				   )),
+				0
+			)
 	`
 
 	if err := h.DB.Pool.QueryRow(r.Context(), query).Scan(
@@ -2212,6 +2490,7 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 		&totalRetailQty,
 		&todayRetailExp,
 		&totalRetailExp,
+		&selfScanQrisRev,
 	); err != nil {
 		log.Printf("❌ ERROR querying dashboard summary: %v", err)
 		utils.RespondError(w, http.StatusInternalServerError, "Gagal memuat ringkasan dashboard: "+err.Error())
@@ -2239,11 +2518,13 @@ func (h *OrderHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 		UnpaidTotalSnake:        unpaidTotal,
 		LowStockItemsCount:      lowStockCount,
 		LowStockSnake:           lowStockCount,
-		CashRevenue:             cashRev,
-		CashRevenueSnake:        cashRev,
-		QrisRevenue:             qrisRev,
-		QrisRevenueSnake:        qrisRev,
-		TransferRevenue:         transferRev,
+		CashRevenue:              cashRev,
+		CashRevenueSnake:         cashRev,
+		QrisRevenue:              qrisRev,
+		QrisRevenueSnake:         qrisRev,
+		SelfScanQrisRevenue:      selfScanQrisRev,
+		SelfScanQrisRevenueSnake: selfScanQrisRev,
+		TransferRevenue:          transferRev,
 		TransferRevSnake:        transferRev,
 		TodayUnpaidRevenue:      todayUnpaidRev,
 		TodayUnpaidRevSnake:     todayUnpaidRev,

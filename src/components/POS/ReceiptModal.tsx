@@ -16,6 +16,7 @@ import {
 } from '../../utils/formatters';
 import { isIronServiceItem } from '../../utils/orderWorkflow';
 import { isPureRetailOrder } from '../../utils/retailMetrics';
+import { getPaymentMethodLabel } from '../../utils/paymentMethods';
 import { printerService, PrinterState } from '../../services/printerService';
 import { notify } from '../../services/notification';
 
@@ -350,7 +351,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 }`}
               >
                 {order.paymentStatus === 'paid' ? (
-                  <>LUNAS ({order.paymentMethod?.toLowerCase() === 'qris' ? 'QRIS' : 'TUNAI'})</>
+                  <>LUNAS ({getPaymentMethodLabel(order.paymentMethod, 'receipt')})</>
                 ) : (
                   <>BELUM LUNAS (BAYAR NANTI)</>
                 )}
