@@ -2,6 +2,7 @@
 
 import { LaundryOrder, StoreProfile } from '../types';
 import { isIronServiceItem } from './orderWorkflow';
+import { getPaymentMethodLabel } from './paymentMethods';
 
 export const formatRupiah = (amount: number): string => {
   return new Intl.NumberFormat('id-ID', {
@@ -244,7 +245,7 @@ ${retailDetails}
 ${order.soapFee > 0 ? `• Biaya Sabun: ${formatRupiah(order.soapFee)}\n` : ''}${order.dropOffFee > 0 ? `• Biaya Drop-off: ${formatRupiah(order.dropOffFee)}\n` : ''}${order.retailTotal > 0 ? `• Retail/Minuman: ${formatRupiah(order.retailTotal)}\n` : ''}${order.discount > 0 ? `• Diskon: -${formatRupiah(order.discount)}\n` : ''}*TOTAL:* *${formatRupiah(order.totalAmount)}*
 ${
   order.paymentStatus === 'paid'
-    ? `*Metode Bayar:* ${(order.paymentMethod?.toLowerCase() === 'qris' ? 'QRIS' : 'TUNAI')} (${statusBayar})`
+    ? `*Metode Bayar:* ${getPaymentMethodLabel(order.paymentMethod, 'receipt')} (${statusBayar})`
     : `*Status Bayar:* ${statusBayar}`
 }
 ----------------------------------------

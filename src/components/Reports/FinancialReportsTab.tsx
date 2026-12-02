@@ -52,6 +52,13 @@ import {
   WIB_TIME_ZONE,
 } from '../../utils/formatters';
 import {
+  SELF_SCAN_QRIS_METHOD,
+  getPaymentMethodLabel,
+  isSelfScanQrisMethod,
+  isStoreQrisMethod,
+  normalizePaymentMethod,
+} from '../../utils/paymentMethods';
+import {
   classifyRetailReportCategory,
   getOrderRetailSummary,
   isPureRetailOrder,
@@ -209,8 +216,11 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
       }
 
       // Filter Payment Method
-      if (filterPaymentMethod !== 'all' && order.paymentMethod !== filterPaymentMethod) {
-        return false;
+      if (filterPaymentMethod !== 'all') {
+        const normOrderMethod = normalizePaymentMethod(order.paymentMethod, order.paymentStatus);
+        if (normOrderMethod !== filterPaymentMethod) {
+          return false;
+        }
       }
 
       // Filter Service Type (laundry vs retail-containing/pure retail)
@@ -272,6 +282,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
 
     let cashAmount = 0;
     let qrisAmount = 0;
+    let selfScanQrisAmount = 0;
 
     // Service Breakdown
     const serviceBreakdownMap = new Map<string, { count: number; kg: number; revenue: number }>();
@@ -316,7 +327,8 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
         totalRealCashIn += order.totalAmount;
 
         // Breakdown payment method for actual collected money
-        if (order.paymentMethod === 'qris') qrisAmount += order.totalAmount;
+        if (isSelfScanQrisMethod(order.paymentMethod)) selfScanQrisAmount += order.totalAmount;
+        else if (isStoreQrisMethod(order.paymentMethod)) qrisAmount += order.totalAmount;
         else cashAmount += order.totalAmount;
       } else {
         unpaidOrdersCount += 1;
@@ -327,7 +339,8 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
         totalUnpaidReceivables += remaining;
 
         if (received > 0) {
-          if (order.paymentMethod === 'qris') qrisAmount += received;
+          if (isSelfScanQrisMethod(order.paymentMethod)) selfScanQrisAmount += received;
+          else if (isStoreQrisMethod(order.paymentMethod)) qrisAmount += received;
           else cashAmount += received;
         }
       }
@@ -446,6 +459,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
       unpaidOrdersCount,
       cashAmount,
       qrisAmount,
+      selfScanQrisAmount,
       estimatedHppTotal,
       estimatedGrossProfit,
       serviceBreakdown,
@@ -474,19 +488,22 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
     let totalLaundryKg = 0;
     let cashAmount = 0;
     let qrisAmount = 0;
+    let selfScanQrisAmount = 0;
 
     todayOrders.forEach((order) => {
       totalGrossRevenue += order.totalAmount;
       if (order.paymentStatus === 'paid') {
         totalRealCashIn += order.totalAmount;
-        if (order.paymentMethod === 'qris') qrisAmount += order.totalAmount;
+        if (isSelfScanQrisMethod(order.paymentMethod)) selfScanQrisAmount += order.totalAmount;
+        else if (isStoreQrisMethod(order.paymentMethod)) qrisAmount += order.totalAmount;
         else cashAmount += order.totalAmount;
       } else {
         const received = order.amountPaid || 0;
         totalRealCashIn += received;
         totalUnpaidReceivables += Math.max(0, order.totalAmount - received);
         if (received > 0) {
-          if (order.paymentMethod === 'qris') qrisAmount += received;
+          if (isSelfScanQrisMethod(order.paymentMethod)) selfScanQrisAmount += received;
+          else if (isStoreQrisMethod(order.paymentMethod)) qrisAmount += received;
           else cashAmount += received;
         }
       }
@@ -510,6 +527,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
       totalUnpaidReceivables,
       cashAmount,
       qrisAmount,
+      selfScanQrisAmount,
       cashBalanceInDrawer,
     };
   }, [orders, expenses]);
@@ -528,6 +546,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
       totalUnpaidReceivables: metrics.totalUnpaidReceivables,
       cashAmount: metrics.cashAmount,
       qrisAmount: metrics.qrisAmount,
+      selfScanQrisAmount: metrics.selfScanQrisAmount,
       cashBalanceInDrawer,
     };
   }, [periodLabel, metrics]);
@@ -630,7 +649,11 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
         escapeCsv(retailSummary.revenue),
         escapeCsv(ord.discount || 0),
         escapeCsv(ord.totalAmount || 0),
-        escapeCsv(ord.paymentMethod.toUpperCase()),
+        escapeCsv(
+          ord.paymentStatus === 'unpaid' && !ord.paymentMethod
+            ? 'BELUM DITENTUKAN'
+            : getPaymentMethodLabel(ord.paymentMethod, 'receipt')
+        ),
         escapeCsv(ord.paymentStatus === 'paid' ? 'LUNAS' : 'BELUM LUNAS'),
         escapeCsv(ord.amountPaid || 0),
         escapeCsv(sisaPiutang),
@@ -727,6 +750,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
         totalUnpaidReceivables: activeClosingData.totalUnpaidReceivables,
         cashAmount: activeClosingData.cashAmount,
         qrisAmount: activeClosingData.qrisAmount,
+        selfScanQrisAmount: activeClosingData.selfScanQrisAmount,
         cashBalanceInDrawer: activeClosingData.cashBalanceInDrawer,
       });
       notify('success', 'Struk Dicetak', 'Struk tutup kasir berhasil dikirim ke printer thermal Eppos.');
@@ -828,7 +852,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
                   <td className="p-1.5 text-right font-bold text-emerald-800 w-1/4 border-r border-slate-300">
                     {formatRupiah(metrics.cashAmount)}
                   </td>
-                  <td className="p-1.5 font-semibold text-slate-700 w-1/4">• QRIS (Digital):</td>
+                  <td className="p-1.5 font-semibold text-slate-700 w-1/4">• QRIS (Toko):</td>
                   <td className="p-1.5 text-right font-semibold text-slate-900 w-1/4">
                     {formatRupiah(metrics.qrisAmount)}
                   </td>
@@ -838,9 +862,9 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
                   <td className="p-1.5 text-right font-bold text-rose-700 border-r border-slate-300">
                     -{formatRupiah(metrics.totalPeriodExpenses)}
                   </td>
-                  <td className="p-1.5 font-semibold text-slate-700">Total Non-Tunai (QRIS):</td>
-                  <td className="p-1.5 text-right font-semibold text-slate-900">
-                    {formatRupiah(metrics.qrisAmount)}
+                  <td className="p-1.5 font-semibold text-slate-700">• Scan Qris Sendiri:</td>
+                  <td className="p-1.5 text-right font-semibold text-indigo-800">
+                    {formatRupiah(metrics.selfScanQrisAmount)}
                   </td>
                 </tr>
                 <tr className="border-b border-slate-200 bg-slate-50/60 font-bold">
@@ -850,7 +874,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
                   </td>
                   <td className="p-1.5 text-slate-900">Total Non-Tunai:</td>
                   <td className="p-1.5 text-right text-slate-900">
-                    {formatRupiah(metrics.qrisAmount)}
+                    {formatRupiah(metrics.qrisAmount + metrics.selfScanQrisAmount)}
                   </td>
                 </tr>
                 <tr className="bg-slate-50/40 text-[11px]">
@@ -1080,6 +1104,7 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
               <option value="all">Semua Metode Pembayaran</option>
               <option value="cash">Tunai (Cash Fisik)</option>
               <option value="qris">QRIS (Scan Barcode)</option>
+              <option value={SELF_SCAN_QRIS_METHOD}>Scan Qris Sendiri</option>
             </select>
           </div>
 
@@ -1301,8 +1326,30 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
                   }}
                 />
               </div>
-              <p className="text-[10px] text-slate-400 mt-1 text-right">
+              <p className="text-[10px] text-slate-500 mt-1 text-right">
                 {metrics.totalRealCashIn > 0 ? ((metrics.qrisAmount / metrics.totalRealCashIn) * 100).toFixed(0) : 0}% dari total uang masuk
+              </p>
+            </div>
+
+            {/* Scan Qris Sendiri */}
+            <div className="p-3 bg-indigo-50/40 rounded-xl border border-indigo-100">
+              <div className="flex justify-between items-center text-xs">
+                <span className="font-semibold text-indigo-950 flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-indigo-600"></span>
+                  Scan Qris Sendiri
+                </span>
+                <span className="font-bold text-indigo-950">{formatRupiah(metrics.selfScanQrisAmount)}</span>
+              </div>
+              <div className="w-full bg-indigo-100 h-1.5 rounded-full mt-2 overflow-hidden">
+                <div
+                  className="bg-indigo-600 h-full rounded-full transition-all"
+                  style={{
+                    width: `${metrics.totalRealCashIn > 0 ? (metrics.selfScanQrisAmount / metrics.totalRealCashIn) * 100 : 0}%`,
+                  }}
+                />
+              </div>
+              <p className="text-[10px] text-slate-600 mt-1 text-right">
+                {metrics.totalRealCashIn > 0 ? ((metrics.selfScanQrisAmount / metrics.totalRealCashIn) * 100).toFixed(0) : 0}% dari total uang masuk
               </p>
             </div>
           </div>
@@ -1611,8 +1658,16 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
                     </td>
 
                     <td className="py-3 px-4 text-center">
-                      <span className="inline-block px-2 py-0.5 rounded text-[11px] font-semibold uppercase bg-slate-100 text-slate-700 border border-slate-200">
-                        {order.paymentMethod}
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded text-[11px] font-semibold border ${
+                          isSelfScanQrisMethod(order.paymentMethod)
+                            ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                            : 'bg-slate-100 text-slate-700 border-slate-200 uppercase'
+                        }`}
+                      >
+                        {order.paymentStatus === 'unpaid' && !order.paymentMethod
+                          ? '-'
+                          : getPaymentMethodLabel(order.paymentMethod)}
                       </span>
                     </td>
 
@@ -1797,12 +1852,16 @@ export const FinancialReportsTab: React.FC<FinancialReportsTabProps> = ({
               <div className="space-y-1 text-[11px] bg-slate-50/70 p-2 rounded-lg border border-slate-200/50">
                 <p className="font-bold text-[10px] text-slate-500 uppercase tracking-wider">NON-TUNAI (DIGITAL):</p>
                 <div className="flex justify-between text-slate-600">
-                  <span>• QRIS (Digital):</span>
+                  <span>• QRIS (Toko):</span>
                   <span>{formatRupiah(activeClosingData.qrisAmount)}</span>
+                </div>
+                <div className="flex justify-between text-indigo-800">
+                  <span>• Scan Qris Sendiri:</span>
+                  <span>{formatRupiah(activeClosingData.selfScanQrisAmount)}</span>
                 </div>
                 <div className="flex justify-between font-bold text-slate-800 border-t border-slate-200/80 pt-0.5">
                   <span>Total Non-Tunai:</span>
-                  <span>{formatRupiah(activeClosingData.qrisAmount)}</span>
+                  <span>{formatRupiah(activeClosingData.qrisAmount + activeClosingData.selfScanQrisAmount)}</span>
                 </div>
               </div>
 

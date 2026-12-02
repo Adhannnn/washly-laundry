@@ -232,10 +232,12 @@ type DashboardSummary struct {
 	UnpaidTotalSnake   float64 `json:"unpaid_total_amount"`
 	LowStockItemsCount int     `json:"lowStockItemsCount"`
 	LowStockSnake      int     `json:"low_stock_items_count"`
-	CashRevenue        float64 `json:"cashRevenue"`
-	CashRevenueSnake   float64 `json:"cash_revenue"`
-	QrisRevenue        float64 `json:"qrisRevenue"`
-	QrisRevenueSnake   float64 `json:"qris_revenue"`
+	CashRevenue              float64 `json:"cashRevenue"`
+	CashRevenueSnake         float64 `json:"cash_revenue"`
+	QrisRevenue              float64 `json:"qrisRevenue"`
+	QrisRevenueSnake         float64 `json:"qris_revenue"`
+	SelfScanQrisRevenue      float64 `json:"selfScanQrisRevenue"`
+	SelfScanQrisRevenueSnake float64 `json:"self_scan_qris_revenue"`
 	TodayExpense       float64 `json:"todayExpense"`
 	TodayExpenseSnake  float64 `json:"today_expense"`
 	MonthExpense       float64 `json:"monthExpense"`

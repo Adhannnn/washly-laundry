@@ -132,6 +132,7 @@ func InitTables(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) err
 	);
 	CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(production_status);
 	CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at);
+	CREATE INDEX IF NOT EXISTS idx_orders_payment_method ON orders(payment_method);
 
 	-- Backward-compatibility column migrations for existing orders table
 	ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_token VARCHAR(32);
@@ -818,6 +819,28 @@ func backfillHistoricalRetailData(ctx context.Context, pool *pgxpool.Pool) {
 				UPDATE stock_mutations SET mutation_type = 'out_sale' WHERE LOWER(TRIM(mutation_type)) = 'sale';
 				UPDATE stock_mutations SET mutation_type = 'in' WHERE LOWER(TRIM(mutation_type)) IN ('purchase', 'restock', 'return', 'cancel_return');
 				UPDATE stock_mutations SET mutation_type = 'out_wash' WHERE LOWER(TRIM(mutation_type)) = 'usage';
+			`,
+		},
+		{
+			name: "normalize-self-scan-qris-payment-method",
+			sql: `
+				UPDATE orders
+				SET payment_method = 'Scan Qris Sendiri'
+				WHERE payment_method IS NOT NULL
+				  AND payment_method != 'Scan Qris Sendiri'
+				  AND (
+					(LOWER(TRIM(payment_method)) LIKE '%qris%' AND (LOWER(TRIM(payment_method)) LIKE '%sendiri%' OR LOWER(TRIM(payment_method)) LIKE '%self%'))
+					OR LOWER(TRIM(payment_method)) IN ('scan_qris_sendiri', 'self_scan_qris')
+				  );
+
+				UPDATE order_payments
+				SET payment_method = 'Scan Qris Sendiri'
+				WHERE payment_method IS NOT NULL
+				  AND payment_method != 'Scan Qris Sendiri'
+				  AND (
+					(LOWER(TRIM(payment_method)) LIKE '%qris%' AND (LOWER(TRIM(payment_method)) LIKE '%sendiri%' OR LOWER(TRIM(payment_method)) LIKE '%self%'))
+					OR LOWER(TRIM(payment_method)) IN ('scan_qris_sendiri', 'self_scan_qris')
+				  );
 			`,
 		},
 	}

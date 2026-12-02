@@ -1,6 +1,7 @@
 import { LaundryOrder, StoreProfile } from '../types';
 import { formatRupiah, formatDateTime } from '../utils/formatters';
 import { isIronServiceItem } from '../utils/orderWorkflow';
+import { getPaymentMethodLabel } from '../utils/paymentMethods';
 
 export interface PrinterState {
   connected: boolean;
@@ -353,8 +354,8 @@ class PrinterService {
 
     const isPaid = order.paymentStatus === 'paid';
     const statusLabel = isPaid ? 'LUNAS' : 'BELUM LUNAS';
-    const methodLabel = (order.paymentMethod || 'cash').toUpperCase();
-    b.twoColumns('Status Bayar', `${statusLabel} (${methodLabel})`);
+    const methodLabel = isPaid ? getPaymentMethodLabel(order.paymentMethod, 'receipt') : '-';
+    b.twoColumns('Status Bayar', isPaid ? `${statusLabel} (${methodLabel})` : statusLabel);
 
     if (order.amountPaid && order.amountPaid > 0) {
       b.bold(false);
@@ -392,6 +393,7 @@ class PrinterService {
     totalUnpaidReceivables: number;
     cashAmount: number;
     qrisAmount: number;
+    selfScanQrisAmount?: number;
     cashBalanceInDrawer: number;
     storeProfile: StoreProfile;
   }): Promise<boolean> {
@@ -449,8 +451,13 @@ class PrinterService {
     b.divider();
 
     // 5. Pembayaran Digital / Non-Tunai
+    const selfScanAmt = data.selfScanQrisAmount || 0;
     b.bold(true).text('NON-TUNAI (DIGITAL):').feed().bold(false);
-    b.twoColumns('QRIS', formatRupiah(data.qrisAmount));
+    b.twoColumns('QRIS (Toko)', formatRupiah(data.qrisAmount));
+    b.twoColumns('Scan Qris Sendiri', formatRupiah(selfScanAmt));
+    b.bold(true);
+    b.twoColumns('Total Non-Tunai', formatRupiah(data.qrisAmount + selfScanAmt));
+    b.bold(false);
 
     b.divider();
 
