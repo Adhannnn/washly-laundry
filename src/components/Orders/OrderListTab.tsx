@@ -4,7 +4,6 @@ import {
   Send,
   Printer,
   ArrowRight,
-  Trash2,
   Banknote,
   QrCode,
   MessageSquare,
@@ -60,7 +59,6 @@ interface OrderListTabProps {
     orderId: string,
     updatedData: Partial<LaundryOrder>
   ) => Promise<any> | void;
-  onDeleteOrder: (orderId: string) => Promise<void> | void;
   onSelectOrder: (order: LaundryOrder, mode?: 'receipt' | 'tag') => void;
   expenses?: DailyExpense[];
 }
@@ -84,7 +82,6 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
   onUpdateStatus,
   onUpdatePayment,
   onUpdateOrder,
-  onDeleteOrder,
   onSelectOrder,
   expenses = [],
 }) => {
@@ -160,7 +157,6 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
 
   // Status & action loading states to prevent double requests
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // WhatsApp resend state
   const [resendingId, setResendingId] = useState<string | null>(null);
@@ -281,21 +277,6 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
   const handleCancelOrder = async (order: LaundryOrder) => {
     if (confirm(`Batalkan pesanan ${order.invoiceNo}? Transaksi yang dibatalkan tidak akan dihitung ke omset dan kas.`)) {
       await handleUpdateStatus(order.id, 'canceled');
-    }
-  };
-
-  const handleDeleteOrder = async (order: LaundryOrder) => {
-    if (deletingId) return;
-    if (confirm(`Hapus pesanan ${order.invoiceNo}?`)) {
-      setDeletingId(order.id);
-      try {
-        await onDeleteOrder(order.id);
-        await fetchServerOrders(currentPage, orderTab, paymentFilter, debouncedSearch);
-      } catch {
-        // Notifications handled centrally
-      } finally {
-        setDeletingId(null);
-      }
     }
   };
 
@@ -704,49 +685,43 @@ export const OrderListTab: React.FC<OrderListTabProps> = ({
 
                         {/* Print Struk */}
                         <button
+                          type="button"
                           onClick={() => onSelectOrder(order, 'receipt')}
-                          className="p-1.5 rounded text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+                          className="p-1.5 rounded text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
                           title="Cetak Struk Nota"
+                          aria-label={`Cetak struk nota ${order.invoiceNo}`}
                         >
                           <Printer size={14} />
                         </button>
 
                         {/* Edit Nota (Tetap 1 Nota) */}
                         <button
+                          type="button"
                           onClick={() => setEditingOrder(order)}
-                          className="p-1.5 rounded text-slate-600 hover:bg-cyan-50 hover:text-cyan-800 transition-colors"
+                          className="p-1.5 rounded text-slate-600 hover:bg-cyan-50 hover:text-cyan-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
                           title="Edit Nota (Ubah layanan, berat, data pelanggan, atau pembayaran)"
+                          aria-label={`Edit nota ${order.invoiceNo}`}
                         >
                           <Edit3 size={14} />
                         </button>
-
 
                         {/* Cancel order button if not already canceled/completed */}
                         {order.status !== 'canceled' && order.status !== 'completed' && (
                           <button
                             type="button"
+                            disabled={updatingStatusId !== null}
                             onClick={() => handleCancelOrder(order)}
-                            className="p-1.5 rounded text-amber-500 hover:text-amber-700 hover:bg-amber-50 transition-colors"
+                            className="p-1.5 rounded text-amber-600 hover:text-amber-800 hover:bg-amber-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
                             title="Batalkan transaksi ini (keluarkan dari omset)"
+                            aria-label={`Batalkan pesanan ${order.invoiceNo}`}
                           >
-                            <XCircle size={14} />
+                            {updatingStatusId === order.id ? (
+                              <Loader2 size={14} className="animate-spin text-amber-700" />
+                            ) : (
+                              <XCircle size={14} />
+                            )}
                           </button>
                         )}
-
-                        {/* Delete button */}
-                        <button
-                          type="button"
-                          disabled={deletingId === order.id}
-                          onClick={() => handleDeleteOrder(order)}
-                          className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                          title="Hapus pesanan"
-                        >
-                          {deletingId === order.id ? (
-                            <Loader2 size={14} className="animate-spin text-rose-600" />
-                          ) : (
-                            <Trash2 size={14} />
-                          )}
-                        </button>
                       </div>
                     </td>
                   </tr>

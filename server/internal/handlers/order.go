@@ -46,13 +46,53 @@ var pureRetailItemKeywordRegex = regexp.MustCompile(`(?i)(sabun|deterjen|deterge
 
 const selfScanQrisPaymentMethod = "Scan Qris Sendiri"
 
-var selfScanQrisDenyRegex = regexp.MustCompile(`(?i)\b(dropp?(\s+off)?|drop[\s_-]?off|dropoff|titip(an)?|gosok|setrika|iron|express|kilat|plastik|kresek|hanger|bedcover|selimut|karpet|sepatu|helm|gorden|boneka|tas|jaket|jas|sabun|deterjen|pewangi|parfum|minuman|snack|retail|lipat|komplit|complete|satuan)\b`)
-var selfScanQrisAllowedNameRegex = regexp.MustCompile(`(?i)^(cuci\s+basah|cuci\s+kering|kering(\s+saja)?)$`)
+var selfScanQrisDenyRegex = regexp.MustCompile(`(?i)\b(dropp?(\s+off)?|drop[\s_-]?off|dropoff|titip(an)?|gosok|setrika|iron|express|kilat|plastik|kresek|hanger|bedcover|selimut|karpet|sepatu|helm|gorden|boneka|tas|jaket|jas|sabun|deterjen|pewangi|parfum|minuman|snack|retail|lipat|komplit|complete|satuan|antar|jemput|delivery)\b`)
+var selfScanQrisMetaDenyRegex = regexp.MustCompile(`(?i)\b(dropp?(\s+off)?|drop[\s_-]?off|dropoff|titip(an)?|gosok|setrika|iron|express|kilat|plastik|kresek|hanger|bedcover|selimut|karpet|sepatu|helm|gorden|boneka|tas|jaket|jas|sabun|deterjen|pewangi|parfum|minuman|snack|retail|lipat|komplit|complete|antar|jemput|delivery)\b`)
+var selfScanQrisAllowedNameRegex = regexp.MustCompile(`(?i)^(cuci\s+basah|cuci\s+kering|kering)(\s+(saja|aja))?$`)
 var selfScanQrisQtyPrefixRegex = regexp.MustCompile(`(?i)^\d+\s*x\s+`)
-var selfScanQrisParenSuffixRegex = regexp.MustCompile(`(?i)\(\s*(maks\.?\s*)?(\d+([.,]\d+)?\s*kg|mesin|self[\s-]?service)\s*\)`)
+var selfScanQrisCuciParenRegex = regexp.MustCompile(`(?i)\bcuci\s*\(\s*(?:cuci\s+)?(basah|kering)\s*\)`)
+var selfScanQrisParenRegex = regexp.MustCompile(`\(([^()]*)\)`)
+var selfScanQrisTokenSplitRegex = regexp.MustCompile(`[\s/,.-]+`)
+var selfScanQrisNumUnitTokenRegex = regexp.MustCompile(`(?i)^\d+(?:[.,]\d+)?(?:kg|mesin|menit|mnt|jam)?$`)
 var selfScanQrisSepRegex = regexp.MustCompile(`[+&/_-]+`)
 var selfScanQrisSpaceRegex = regexp.MustCompile(`\s+`)
+var selfScanQrisCuciDanKeringRegex = regexp.MustCompile(`(?i)\bcuci\s+dan\s+kering\b`)
 var selfScanQrisCuciKeringPlusRegex = regexp.MustCompile(`(?i)cuci\s*\+\s*kering`)
+
+var selfScanQrisBenignTokens = map[string]bool{
+	"maks":         true,
+	"max":          true,
+	"kapasitas":    true,
+	"per":          true,
+	"sd":           true,
+	"hingga":       true,
+	"hanya":        true,
+	"mengeringkan": true,
+	"reguler":      true,
+	"regular":      true,
+	"standar":      true,
+	"standard":     true,
+	"mandiri":      true,
+	"self":         true,
+	"service":      true,
+	"mesin":        true,
+	"kg":           true,
+	"menit":        true,
+	"mnt":          true,
+	"jam":          true,
+	"saja":         true,
+	"aja":          true,
+}
+
+func isBenignSelfScanQualifierToken(token string) bool {
+	if token == "" {
+		return true
+	}
+	if selfScanQrisBenignTokens[token] {
+		return true
+	}
+	return selfScanQrisNumUnitTokenRegex.MatchString(token)
+}
 
 func isSelfScanQrisMethod(raw string) bool {
 	lower := strings.ToLower(strings.TrimSpace(raw))
@@ -85,10 +125,35 @@ func normalizePaymentMethod(raw string) string {
 func normalizeSelfScanServiceName(rawName string) string {
 	s := strings.ToLower(strings.TrimSpace(rawName))
 	s = selfScanQrisQtyPrefixRegex.ReplaceAllString(s, "")
-	s = selfScanQrisParenSuffixRegex.ReplaceAllString(s, " ")
+	s = selfScanQrisCuciParenRegex.ReplaceAllString(s, "cuci $1")
+	s = selfScanQrisParenRegex.ReplaceAllStringFunc(s, func(match string) string {
+		inner := strings.TrimSpace(match[1 : len(match)-1])
+		tokens := selfScanQrisTokenSplitRegex.Split(inner, -1)
+		hasToken := false
+		for _, tok := range tokens {
+			if tok == "" {
+				continue
+			}
+			hasToken = true
+			if !isBenignSelfScanQualifierToken(tok) {
+				return match
+			}
+		}
+		if hasToken {
+			return " "
+		}
+		return match
+	})
 	s = selfScanQrisSepRegex.ReplaceAllString(s, " ")
 	s = selfScanQrisSpaceRegex.ReplaceAllString(s, " ")
-	return strings.TrimSpace(s)
+	s = strings.TrimSpace(s)
+	s = selfScanQrisCuciDanKeringRegex.ReplaceAllString(s, "cuci kering")
+
+	words := strings.Fields(s)
+	for len(words) > 1 && isBenignSelfScanQualifierToken(words[len(words)-1]) {
+		words = words[:len(words)-1]
+	}
+	return strings.TrimSpace(strings.Join(words, " "))
 }
 
 func isSelfScanQrisEligibleService(id, name, code, category, itemType string) bool {
@@ -104,9 +169,9 @@ func isSelfScanQrisEligibleService(id, name, code, category, itemType string) bo
 		return false
 	}
 	if selfScanQrisDenyRegex.MatchString(rawName) ||
-		selfScanQrisDenyRegex.MatchString(rawID) ||
-		selfScanQrisDenyRegex.MatchString(rawCode) ||
-		selfScanQrisDenyRegex.MatchString(rawCat) {
+		selfScanQrisMetaDenyRegex.MatchString(rawID) ||
+		selfScanQrisMetaDenyRegex.MatchString(rawCode) ||
+		selfScanQrisMetaDenyRegex.MatchString(rawCat) {
 		return false
 	}
 	if rawName != "" {
@@ -120,15 +185,40 @@ func isSelfScanQrisEligibleService(id, name, code, category, itemType string) bo
 	}
 }
 
+func isSelfScanQrisEligibleServiceOrCombined(id, name, code, category, itemType string) bool {
+	if isSelfScanQrisEligibleService(id, name, code, category, itemType) {
+		return true
+	}
+	rawName := strings.TrimSpace(name)
+	if rawName == "" || !strings.Contains(rawName, "+") {
+		return false
+	}
+	safeCombined := selfScanQrisCuciKeringPlusRegex.ReplaceAllString(rawName, "Cuci kering")
+	parts := strings.Split(safeCombined, "+")
+	validParts := 0
+	for _, p := range parts {
+		trimmed := strings.TrimSpace(p)
+		if trimmed == "" {
+			continue
+		}
+		validParts++
+		if !isSelfScanQrisEligibleService("", trimmed, "", "", itemType) {
+			return false
+		}
+	}
+	return validParts > 0
+}
+
 func isSelfScanQrisEligibleOrder(
 	orderType, serviceName, serviceType string,
 	selectedServices []interface{},
 	retailItems []interface{},
-	isExpress, ironOption bool,
+	expressFee float64,
+	ironOption bool,
 	dropOffFee float64,
 ) bool {
 	ot := strings.ToLower(strings.TrimSpace(orderType))
-	if ot == "retail_only" || ot == "drop_off" || isExpress || ironOption || dropOffFee > 0 {
+	if ot == "retail_only" || ot == "drop_off" || expressFee > 0 || ironOption || dropOffFee > 0 {
 		return false
 	}
 
@@ -186,38 +276,22 @@ func isSelfScanQrisEligibleOrder(
 	if fallback == "" || isPureRetailServiceName(fallback) {
 		return false
 	}
-	if isSelfScanQrisEligibleService(serviceType, fallback, "", "", "service") {
-		return true
-	}
-	safeCombined := selfScanQrisCuciKeringPlusRegex.ReplaceAllString(fallback, "Cuci kering")
-	parts := strings.Split(safeCombined, "+")
-	validParts := 0
-	for _, p := range parts {
-		trimmed := strings.TrimSpace(p)
-		if trimmed == "" {
-			continue
-		}
-		validParts++
-		if !isSelfScanQrisEligibleService("", trimmed, "", "", "service") {
-			return false
-		}
-	}
-	return validParts > 0
+	return isSelfScanQrisEligibleServiceOrCombined(serviceType, fallback, "", "", "service")
 }
 
 func isSelfScanQrisEligibleFromDB(ctx context.Context, db *database.DB, orderID string) (bool, error) {
 	var orderType string
-	var isExpress, ironOption bool
+	var ironOption bool
 	err := db.Pool.QueryRow(ctx, `
-		SELECT COALESCE(order_type, 'laundry_only'), COALESCE(is_express, false), COALESCE(iron_option, false)
+		SELECT COALESCE(order_type, 'laundry_only'), COALESCE(iron_option, false)
 		FROM orders
 		WHERE id = $1
-	`, orderID).Scan(&orderType, &isExpress, &ironOption)
+	`, orderID).Scan(&orderType, &ironOption)
 	if err != nil {
 		return false, err
 	}
 	ot := strings.ToLower(strings.TrimSpace(orderType))
-	if ot == "retail_only" || ot == "drop_off" || isExpress || ironOption {
+	if ot == "retail_only" || ot == "drop_off" || ironOption {
 		return false, nil
 	}
 
@@ -247,7 +321,7 @@ func isSelfScanQrisEligibleFromDB(ctx context.Context, db *database.DB, orderID 
 			return false, nil
 		}
 		serviceCount++
-		if !isSelfScanQrisEligibleService(svcID, itemName, svcCode, svcCat, itemType) {
+		if !isSelfScanQrisEligibleServiceOrCombined(svcID, itemName, svcCode, svcCat, itemType) {
 			return false, nil
 		}
 	}
@@ -959,9 +1033,17 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		if dropOffFee == 0 {
 			dropOffFee, _ = getFloat(body["dropOffFee"])
 		}
-		if !isSelfScanQrisEligibleOrder(orderType, serviceName, serviceTypeStr, selectedServicesRaw, retailItemsRaw, isExpress, ironOption, dropOffFee) {
+		expressFee, _ := getFloat(body["express_fee"])
+		if expressFee == 0 {
+			expressFee, _ = getFloat(body["expressFee"])
+		}
+		if !isSelfScanQrisEligibleOrder(orderType, serviceName, serviceTypeStr, selectedServicesRaw, retailItemsRaw, expressFee, ironOption, dropOffFee) {
 			utils.RespondError(w, http.StatusBadRequest, "Metode pembayaran Scan Qris Sendiri hanya berlaku untuk layanan Cuci basah, Cuci kering, dan/atau Kering saja (tanpa Drop Off, Gosok, Plastik, atau produk retail).")
 			return
+		}
+		// Prevent stale duration-based is_express=true from persisting on regular self-service wash/dry orders
+		if expressFee <= 0 {
+			isExpress = false
 		}
 	}
 
@@ -1750,8 +1832,14 @@ func (h *OrderHandler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 		if dropOffFee == 0 {
 			dropOffFee, _ = getFloat(body["dropOffFee"])
 		}
+		expressFee, _ := getFloat(body["express_fee"])
+		if expressFee == 0 {
+			expressFee, _ = getFloat(body["expressFee"])
+		}
 		var eligible bool
-		if hasServices {
+		if expressFee > 0 {
+			eligible = false
+		} else if hasServices {
 			svcNameStr, _ := body["service_name"].(string)
 			if svcNameStr == "" {
 				svcNameStr, _ = body["serviceName"].(string)
@@ -1760,7 +1848,7 @@ func (h *OrderHandler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 			if svcTypeStr == "" {
 				svcTypeStr, _ = body["serviceType"].(string)
 			}
-			eligible = isSelfScanQrisEligibleOrder(orderType, svcNameStr, svcTypeStr, selectedServicesRaw, retailItemsRaw, isExpress, ironOption, dropOffFee)
+			eligible = isSelfScanQrisEligibleOrder(orderType, svcNameStr, svcTypeStr, selectedServicesRaw, retailItemsRaw, expressFee, ironOption, dropOffFee)
 			if eligible && !hasRetail {
 				var existingRetailCount int
 				_ = h.DB.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM order_items WHERE order_id = $1 AND item_type = 'product' AND qty > 0`, id).Scan(&existingRetailCount)
@@ -1785,6 +1873,9 @@ func (h *OrderHandler) UpdateOrder(w http.ResponseWriter, r *http.Request) {
 		if !eligible {
 			utils.RespondError(w, http.StatusBadRequest, "Metode pembayaran Scan Qris Sendiri hanya berlaku untuk layanan Cuci basah, Cuci kering, dan/atau Kering saja (tanpa Drop Off, Gosok, Plastik, atau produk retail).")
 			return
+		}
+		if expressFee <= 0 {
+			isExpress = false
 		}
 	}
 

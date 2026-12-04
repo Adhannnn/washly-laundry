@@ -699,36 +699,7 @@ export function App() {
     }
   };
 
-  // 5. Delete Order
-  const handleDeleteOrder = async (orderId: string) => {
-    try {
-      await api.deleteOrder(orderId);
-      setOrders((prev) => prev.filter((o) => o.id !== orderId));
-      storage.deleteOrder(orderId);
-      setInventory(storage.getInventory());
-      setSummary(storage.getDashboardSummary());
-      await Promise.all([
-        refreshOrders(true),
-        refreshSummary(true),
-        refreshInventory(true),
-        refreshMovements(true),
-      ]);
-      notify('success', 'Pesanan Dihapus', 'Data pesanan telah dihapus dari database.');
-    } catch (err: any) {
-      console.error('[Delete Order Error]:', err);
-      storage.deleteOrder(orderId);
-      setOrders((prev) => prev.filter((o) => o.id !== orderId));
-      setSummary(storage.getDashboardSummary());
-      notify(
-        'error',
-        'Gagal Menghapus Pesanan',
-        err.message || 'Gagal menghapus pesanan dari database server.'
-      );
-      throw err;
-    }
-  };
-
-  // 6. Inventory actions
+  // 5. Inventory actions
   const handleAddInventoryItem = async (item: Omit<InventoryItem, 'id' | 'updatedAt'>) => {
     try {
       await api.addInventoryItem(item);
@@ -1321,7 +1292,6 @@ export function App() {
                 onUpdateStatus={handleUpdateOrderStatus}
                 onUpdatePayment={handleUpdateOrderPayment}
                 onUpdateOrder={handleUpdateOrder}
-                onDeleteOrder={handleDeleteOrder}
                 onSelectOrder={handleOpenReceipt}
                 expenses={expenses}
               />

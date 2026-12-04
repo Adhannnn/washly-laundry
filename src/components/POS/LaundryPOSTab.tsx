@@ -692,8 +692,7 @@ export const LaundryPOSTab: React.FC<LaundryPOSTabProps> = ({
     const isExpressOrder = selectedServices.some(
       (s) =>
         s.name.toLowerCase().includes('express') ||
-        s.name.toLowerCase().includes('kilat') ||
-        (s.estDurationMinutes && s.estDurationMinutes <= 720)
+        s.name.toLowerCase().includes('kilat')
     );
 
     // Deteksi apakah pelanggan membeli sabun cuci / deterjen dari retail (termasuk Rinso, Daia, SoKlin, kategori kustom)
