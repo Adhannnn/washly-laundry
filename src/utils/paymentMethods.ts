@@ -3,7 +3,10 @@ import type { LaundryOrder, OrderItemRetail, PaymentMethod, SelectedServiceItem 
 export const SELF_SCAN_QRIS_METHOD = 'Scan Qris Sendiri' as const;
 
 const SELF_SCAN_QRIS_DENY_REGEX =
-  /\b(dropp?(\s+off)?|drop[\s_-]?off|dropoff|titip(an)?|gosok|setrika|iron|express|kilat|plastik|kresek|hanger|bedcover|selimut|karpet|sepatu|helm|gorden|boneka|tas|jaket|jas|sabun|deterjen|pewangi|parfum|minuman|snack|retail|lipat|komplit|complete|satuan)\b/i;
+  /\b(dropp?(\s+off)?|drop[\s_-]?off|dropoff|titip(an)?|gosok|setrika|iron|express|kilat|plastik|kresek|hanger|bedcover|selimut|karpet|sepatu|helm|gorden|boneka|tas|jaket|jas|sabun|deterjen|pewangi|parfum|minuman|snack|retail|lipat|komplit|complete|satuan|antar|jemput|delivery)\b/i;
+
+const SELF_SCAN_QRIS_META_DENY_REGEX =
+  /\b(dropp?(\s+off)?|drop[\s_-]?off|dropoff|titip(an)?|gosok|setrika|iron|express|kilat|plastik|kresek|hanger|bedcover|selimut|karpet|sepatu|helm|gorden|boneka|tas|jaket|jas|sabun|deterjen|pewangi|parfum|minuman|snack|retail|lipat|komplit|complete|antar|jemput|delivery)\b/i;
 
 const matchesDropOffTextLocal = (text?: string | null): boolean => {
   const clean = String(text || '').trim().toLowerCase();
@@ -28,7 +31,38 @@ const isPureRetailServiceNameLocal = (name?: string | null): boolean => {
   );
 };
 
-const SELF_SCAN_QRIS_ALLOWED_NAME_REGEX = /^(cuci\s+basah|cuci\s+kering|kering(\s+saja)?)$/i;
+const SELF_SCAN_QRIS_ALLOWED_NAME_REGEX = /^(cuci\s+basah|cuci\s+kering|kering)(\s+(saja|aja))?$/i;
+
+const SELF_SCAN_QRIS_BENIGN_TOKENS = new Set([
+  'maks',
+  'max',
+  'kapasitas',
+  'per',
+  'sd',
+  'hingga',
+  'hanya',
+  'mengeringkan',
+  'reguler',
+  'regular',
+  'standar',
+  'standard',
+  'mandiri',
+  'self',
+  'service',
+  'mesin',
+  'kg',
+  'menit',
+  'mnt',
+  'jam',
+  'saja',
+  'aja',
+]);
+
+const isBenignSelfScanQualifierToken = (token: string): boolean => {
+  if (!token) return true;
+  if (SELF_SCAN_QRIS_BENIGN_TOKENS.has(token)) return true;
+  return /^\d+(?:[.,]\d+)?(?:kg|mesin|menit|mnt|jam)?$/i.test(token);
+};
 
 const SELF_SCAN_QRIS_ALLOWED_IDS = new Set([
   'wash_wet',
@@ -117,13 +151,32 @@ export const getPaymentMethodLabel = (
 };
 
 const normalizeAllowedServiceName = (rawName: string): string => {
-  return rawName
+  let normalized = rawName
     .toLowerCase()
+    .trim()
     .replace(/^\d+\s*x\s+/i, '')
-    .replace(/\(\s*(?:maks\.?\s*)?(?:\d+(?:[.,]\d+)?\s*kg|mesin|self[\s-]?service)\s*\)/gi, ' ')
+    .replace(/\bcuci\s*\(\s*(?:cuci\s+)?(basah|kering)\s*\)/gi, 'cuci $1')
+    .replace(/\(([^()]*)\)/g, (full, inner: string) => {
+      const tokens = inner
+        .toLowerCase()
+        .split(/[\s/,.-]+/)
+        .filter(Boolean);
+      if (tokens.length > 0 && tokens.every(isBenignSelfScanQualifierToken)) {
+        return ' ';
+      }
+      return full;
+    })
     .replace(/[+&/_-]+/g, ' ')
     .replace(/\s+/g, ' ')
-    .trim();
+    .trim()
+    .replace(/\bcuci\s+dan\s+kering\b/gi, 'cuci kering');
+
+  const words = normalized.split(' ').filter(Boolean);
+  while (words.length > 1 && isBenignSelfScanQualifierToken(words[words.length - 1])) {
+    words.pop();
+  }
+  normalized = words.join(' ').trim();
+  return normalized;
 };
 
 /**
@@ -152,9 +205,9 @@ export const isSelfScanQrisEligibleService = (service?: SelfScanQrisServiceCandi
 
   if (
     SELF_SCAN_QRIS_DENY_REGEX.test(rawName) ||
-    SELF_SCAN_QRIS_DENY_REGEX.test(rawId) ||
-    SELF_SCAN_QRIS_DENY_REGEX.test(rawCode) ||
-    SELF_SCAN_QRIS_DENY_REGEX.test(rawCategory)
+    SELF_SCAN_QRIS_META_DENY_REGEX.test(rawId) ||
+    SELF_SCAN_QRIS_META_DENY_REGEX.test(rawCode) ||
+    SELF_SCAN_QRIS_META_DENY_REGEX.test(rawCategory)
   ) {
     return false;
   }
@@ -185,6 +238,7 @@ export const checkSelfScanQrisEligibility = (params: {
   serviceName?: string | null;
   serviceType?: string | null;
   dropOffFee?: number | null;
+  expressFee?: number | null;
   isExpress?: boolean | null;
   ironOption?: boolean | null;
 }): SelfScanQrisEligibilityResult => {
@@ -203,7 +257,7 @@ export const checkSelfScanQrisEligibility = (params: {
       ineligibleItems: ['Layanan Drop Off'],
     };
   }
-  if (params.isExpress) {
+  if (Number(params.expressFee || 0) > 0) {
     return {
       eligible: false,
       reason: 'Scan Qris Sendiri tidak berlaku untuk layanan Express.',
@@ -314,6 +368,7 @@ export const checkOrderSelfScanQrisEligibility = (
     serviceName: order.serviceName,
     serviceType: order.serviceType,
     dropOffFee: order.dropOffFee,
+    expressFee: order.expressFee,
     isExpress: order.isExpress,
     ironOption: order.ironOption,
   });

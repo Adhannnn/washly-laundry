@@ -33,16 +33,21 @@ func TestIsSelfScanQrisEligibleService(t *testing.T) {
 	}{
 		{"srv_1", "Cuci basah", "CB", "Layanan Cuci"},
 		{"srv_2", "Cuci Basah", "CB", "Umum"},
+		{"srv_2b", "Cuci basah saja", "CB", "Satuan"},
 		{"srv_3", "Cuci kering", "CK", "Layanan Cuci"},
+		{"srv_3b", "Cuci Kering (Max 10 kg / mesin)", "CK", "Satuan"},
 		{"srv_4", "Cuci + Kering", "CK", "Layanan Cuci"},
+		{"srv_4b", "Cuci dan Kering", "CK", "Layanan Cuci"},
 		{"srv_5", "Kering", "KR", "Layanan Cuci"},
 		{"srv_6", "Kering Saja", "KR", "Umum"},
 		{"wash_wet", "Cuci basah (10 kg)", "CB", "Umum"},
+		{"wash_dry", "Cuci kering 10kg", "CK", "Layanan Cuci"},
+		{"dry_only", "Kering (Reguler)", "KR", "Layanan Cuci"},
 	}
 
 	for _, tc := range allowed {
 		if !isSelfScanQrisEligibleService(tc.id, tc.name, tc.code, tc.cat, "service") {
-			t.Errorf("expected service %q (id=%s) to be eligible for Scan Qris Sendiri", tc.name, tc.id)
+			t.Errorf("expected service %q (id=%s, cat=%s) to be eligible for Scan Qris Sendiri", tc.name, tc.id, tc.cat)
 		}
 	}
 
@@ -58,6 +63,8 @@ func TestIsSelfScanQrisEligibleService(t *testing.T) {
 		{"pls_1", "Plastik", "PL", "Umum", "service"},
 		{"cks_1", "Cuci kering setrika", "CKS", "Layanan Cuci", "service"},
 		{"ckl_1", "Cuci kering lipat", "CKL", "Layanan Cuci", "service"},
+		{"ckx_1", "Cuci kering express", "CKX", "Layanan Cuci", "service"},
+		{"cbk_1", "Cuci basah kilat", "CBK", "Layanan Cuci", "service"},
 		{"bc_1", "Bedcover Besar", "BC", "Satuan", "service"},
 		{"p_rinso", "Rinso Sabun Cair", "SB", "Umum", "product"},
 	}
@@ -77,11 +84,39 @@ func TestIsSelfScanQrisEligibleOrder(t *testing.T) {
 		"srv_cb",
 		[]interface{}{map[string]interface{}{"id": "srv_cb", "name": "Cuci basah", "quantity": float64(1)}},
 		nil,
-		false,
+		0,
 		false,
 		0,
 	) {
 		t.Errorf("expected single Cuci basah order to be eligible")
+	}
+
+	// 1b. Single allowed service (Cuci kering)
+	if !isSelfScanQrisEligibleOrder(
+		"laundry_only",
+		"1x Cuci kering",
+		"srv_ck",
+		[]interface{}{map[string]interface{}{"id": "srv_ck", "name": "Cuci kering", "quantity": float64(1)}},
+		nil,
+		0,
+		false,
+		0,
+	) {
+		t.Errorf("expected single Cuci kering order to be eligible")
+	}
+
+	// 1c. Single allowed service (Kering)
+	if !isSelfScanQrisEligibleOrder(
+		"laundry_only",
+		"1x Kering",
+		"srv_kr",
+		[]interface{}{map[string]interface{}{"id": "srv_kr", "name": "Kering", "quantity": float64(1)}},
+		nil,
+		0,
+		false,
+		0,
+	) {
+		t.Errorf("expected single Kering order to be eligible")
 	}
 
 	// 2. Multiple allowed services combined (Cuci basah + Cuci kering + Kering)
@@ -95,11 +130,25 @@ func TestIsSelfScanQrisEligibleOrder(t *testing.T) {
 			map[string]interface{}{"id": "srv_kr", "name": "Kering", "quantity": float64(1)},
 		},
 		nil,
-		false,
+		0,
 		false,
 		0,
 	) {
 		t.Errorf("expected combination of Cuci basah + Cuci kering + Kering to be eligible")
+	}
+
+	// 2b. Legacy combined service string without selectedServices array
+	if !isSelfScanQrisEligibleOrder(
+		"laundry_only",
+		"1x Cuci basah + 1x Cuci + Kering + 1x Kering",
+		"srv_cb",
+		nil,
+		nil,
+		0,
+		false,
+		0,
+	) {
+		t.Errorf("expected legacy combined Cuci basah + Cuci + Kering + Kering to be eligible")
 	}
 
 	// 3. Mixed allowed + disallowed service (Cuci kering + Plastik)
@@ -112,7 +161,7 @@ func TestIsSelfScanQrisEligibleOrder(t *testing.T) {
 			map[string]interface{}{"id": "srv_pls", "name": "Plastik", "quantity": float64(1)},
 		},
 		nil,
-		false,
+		0,
 		false,
 		0,
 	) {
@@ -129,7 +178,7 @@ func TestIsSelfScanQrisEligibleOrder(t *testing.T) {
 			map[string]interface{}{"id": "srv_dok", "name": "Drop off kering", "quantity": float64(1)},
 		},
 		nil,
-		false,
+		0,
 		false,
 		0,
 	) {
@@ -143,7 +192,7 @@ func TestIsSelfScanQrisEligibleOrder(t *testing.T) {
 		"srv_ck",
 		[]interface{}{map[string]interface{}{"id": "srv_ck", "name": "Cuci kering", "quantity": float64(1)}},
 		[]interface{}{map[string]interface{}{"itemId": "p_rinso", "name": "Rinso Sabun Cair", "quantity": float64(1), "unitPrice": float64(2000)}},
-		false,
+		0,
 		false,
 		0,
 	) {
@@ -157,10 +206,24 @@ func TestIsSelfScanQrisEligibleOrder(t *testing.T) {
 		"custom",
 		nil,
 		[]interface{}{map[string]interface{}{"itemId": "p_aqua", "name": "Aqua 600ml", "quantity": float64(1)}},
-		false,
+		0,
 		false,
 		0,
 	) {
 		t.Errorf("expected pure retail order to be DISALLOWED")
+	}
+
+	// 7. Explicit express surcharge fee must be DISALLOWED
+	if isSelfScanQrisEligibleOrder(
+		"laundry_only",
+		"1x Cuci basah",
+		"srv_cb",
+		[]interface{}{map[string]interface{}{"id": "srv_cb", "name": "Cuci basah", "quantity": float64(1)}},
+		nil,
+		5000,
+		false,
+		0,
+	) {
+		t.Errorf("expected order with express fee > 0 to be DISALLOWED")
 	}
 }
